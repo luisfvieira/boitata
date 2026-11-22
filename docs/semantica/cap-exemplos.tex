@@ -1,0 +1,176 @@
+\section{Exemplos derivados}
+\label{sec:exemplos}
+
+Esta seção deriva à mão, com as regras desta parte, transações sobre os três exemplos do plano
+(\texttt{examples/}). Os resultados finais (storage, saldos, eventos, dados de revert) foram
+confirmados no EVM com os dois geradores de código pelo teste
+\texttt{tests/semantica/test/Examples.t.sol}. Endereços: $U$, $V$ e $M$ são EOAs; os contratos
+ficam em $D$ (Adoption), $T$ (MyToken), $B$ (banco) e $K$ (atacante). Os inteiros estão em
+wei quando se trata de ether ($1\ \text{ether} = 10^{18}$).
+
+\subsection{Adoption}
+
+\paragraph{Estado inicial.} $\sigma_0.A(D) = \langle 0, \texttt{Adoption}, \{\texttt{adopters}
+\mapsto \sx{fix}[0^{16}]\} \rangle$ e $U$ é uma EOA.
+
+\paragraph{Transação 1:} $\langle U, D, 0, \sx{fn}(\texttt{adopt(uint256)}, [\tuint{256}],
+[3]), \mathit{blk} \rangle$. A transação é válida. Pela regra M3, a função
+\texttt{adopt} existe, $v = 0$ e $\mathsf{trad}$ devolve $[3]$. Com
+$\Phi = \langle D, \texttt{Adoption}, U, 0, \kwm{false}, \mathit{blk} \rangle$ e
+$\rho_0 = [\texttt{petId} \mapsto 3, y \mapsto 0]$, sendo $y$ o retorno sem nome, a
+cadeia $\Downarrow_{\mathsf{F}}$ sem modificadores (F-Corpo) executa o corpo:
+
+\begin{enumerate}[nosep]
+  \item \texttt{require(petId <= 15, "invalid pet")}, por S-Req: E-Bin com E-Lugar(\texttt{petId})
+        $= 3$ e E-Lit $= 15$ dá $\mathsf{op}(\texttt{<=}, \tuint{256}, 3, 15) = \kwm{true}$; a
+        mensagem é avaliada mesmo assim e dá $\sx{Error}(\texttt{invalid pet})$; o resultado é
+        $\sx{norm}$.
+  \item \texttt{adopters[petId] = msg.sender}, por S-Atr. A derivação completa está abaixo. Ela
+        produz $\sigma_1 = \mathsf{escreve}(\sigma_0, D, (\texttt{adopters}, [3]), U)$.
+  \item \texttt{return petId}, por S-Ret: $\rho[y \mapsto 3]$ e resultado $\sx{ret}$, que F-Corpo
+        aceita.
+\end{enumerate}
+
+\noindent O resultado de M3 é $\sx{ok}([\tuint{256}], [3])$ com estado $\sigma_1$. Com
+$\Sigma_1 = (h, \sigma_0)$, $\rho_1 = \rho_0$ e $p_a = (\texttt{adopters}, \cdot)$, a derivação do
+passo~2 é:
+
+{\small
+\begin{mathpar}
+\inferrule*[right=S-Atr]{
+  \inferrule*[right=E-Amb]{ }{\Phi \vdash \langle \sx{sender} \mid \rho_1, \Sigma_1 \rangle \Downarrow \langle U \mid \Sigma_1 \rangle}
+  \\
+  \inferrule*[right=L-IdxS]{
+    \inferrule*[right=E-Lugar]{\inferrule*[right=L-Estado]{ }{\Downarrow_{\mathsf{L}} \sx{st}(p_a)}}{\Phi \vdash \langle \texttt{adopters} \mid \rho_1, \Sigma_1 \rangle \Downarrow \langle \sx{ptr}(p_a) \mid \Sigma_1 \rangle}
+    \\
+    \inferrule*[right=E-Lugar]{\inferrule*[right=L-Var]{ }{\Downarrow_{\mathsf{L}} \sx{var}(\texttt{petId})}}{\Phi \vdash \langle \texttt{petId} \mid \rho_1, \Sigma_1 \rangle \Downarrow \langle 3 \mid \Sigma_1 \rangle}
+    \\
+    3 < 16
+  }{\Phi \vdash \langle \texttt{adopters[petId]} \mid \rho_1, \Sigma_1 \rangle \Downarrow_{\mathsf{L}} \langle \sx{st}(\texttt{adopters}, [3]) \mid \Sigma_1 \rangle}
+  \\
+  \mathsf{grava}(\sx{st}(\texttt{adopters}, [3]), \taddr, \taddr, U, \rho_1, \Sigma_1) = (\rho_1, (h, \sigma_1))
+}{\Phi; \Psi \vdash \langle \texttt{adopters[petId]} := \sx{sender} \mid \rho_1, \Sigma_1 \rangle \Downarrow \langle \sx{norm} \mid \rho_1, (h, \sigma_1) \rangle}
+\end{mathpar}
+}
+
+\paragraph{Transação 2:} \texttt{adopt(16)}. Em S-Req, a condição dá $\kwm{false}$, então o
+resultado é $\varepsilon = \sx{Error}(\texttt{invalid pet})$ em $\sx{rev}(\varepsilon)$. O revert
+propaga por S-SeqAb e F-Corpo, e M3 dá $\sx{falha}(\varepsilon)$ com o estado $\sigma_1$
+(T5).
+
+\subsection{MyToken}
+
+\paragraph{Implantação} $\langle U, T, \texttt{MyToken}, [\sx{str}(\texttt{Tok}),
+\sx{str}(\texttt{TK}), 100], 0, \mathit{blk} \rangle$. Ela segue os passos da
+seção~\ref{sec:transacoes}:
+\begin{enumerate}[nosep]
+  \item Cria-se $T$ com código $\bot$ e storage padrão: $\texttt{name}, \texttt{symbol}
+        \mapsto \sx{str}(\epsilon)$; $\texttt{totalSupply}, \texttt{minter} \mapsto 0$;
+        $\texttt{balanceOf}, \texttt{allowance} \mapsto \sx{map}(\emptyset)$. A constante
+        \texttt{decimals} não ocupa storage: a elaboração a substitui pelo valor.
+  \item Com $v = 0$, o construtor não \kw{payable} é aceito, e não há inicializadores.
+  \item No construtor, com $\Phi = \langle T, \texttt{MyToken}, U, 0, \kwm{false},
+        \mathit{blk} \rangle$: três S-Atr gravam $\texttt{name} \mapsto \sx{str}(\texttt{Tok})$,
+        $\texttt{symbol} \mapsto \sx{str}(\texttt{TK})$ e $\texttt{minter} \mapsto U$. O último
+        é a imutável, gravada no storage pela regra L-Imut da tipagem.
+  \item \texttt{\_mint(msg.sender, initialSupply)}, por S-Do e E-Call, com
+        $\rho_f = [\texttt{to} \mapsto U, \texttt{value} \mapsto 100]$ e o mesmo $\Phi$:
+        \begin{itemize}[nosep]
+          \item \texttt{if (to == address(0))} dá $\kwm{false}$ (S-If);
+          \item \texttt{totalSupply += value}, elaborado como
+                $\texttt{totalSupply} := \texttt{totalSupply} \mathbin{+_{\mathsf{chk}}}
+                \texttt{value}$, dá $\mathsf{ajusta}_{\mathsf{chk}}(\tuint{256}, 0 + 100) = 100$;
+          \item \texttt{balanceOf[to] += value}: L-Map dá o lugar
+                $\sx{st}(\texttt{balanceOf}, \{U\})$; a leitura da chave ausente dá 0
+                (padrão), e a gravação, 100;
+          \item o \texttt{emit} de \texttt{Transfer} (S-Emit) acrescenta
+                $(T, \texttt{Transfer}, [0, U, 100])$ ao log.
+        \end{itemize}
+  \item No sucesso, o código de $T$ passa a ser \texttt{MyToken}. No estado $\sigma_1$,
+        $\sum \texttt{balanceOf} = 100 = \texttt{totalSupply}$.
+\end{enumerate}
+
+\paragraph{Transação} $\langle U, T, 0, \sx{fn}(\texttt{transfer(address,uint256)}, \dots,
+[V, 30]) \rangle$. Por M3, a função tem $\rho = [\texttt{to} \mapsto V, \texttt{value}
+\mapsto 30, y \mapsto \kwm{false}]$. S-Do e E-Call executam
+\texttt{\_transfer(msg.sender, to, value)} com $[\texttt{from} \mapsto U, \texttt{to} \mapsto V,
+\texttt{value} \mapsto 30]$:
+\begin{itemize}[nosep]
+  \item \texttt{available = balanceOf[from]} (S-Decl) liga \texttt{available} a 100;
+  \item a condição \texttt{available < value} é falsa;
+  \item \texttt{balanceOf[from] = available - value} grava 70;
+  \item \texttt{balanceOf[to] += value} grava $0 + 30 = 30$;
+  \item S-Emit registra \texttt{Transfer}.
+\end{itemize}
+Depois, \texttt{return true} (S-Ret). Resultado: $\sx{ok}([\tbool], [\kwm{true}])$, com
+$\texttt{balanceOf} = \{U \mapsto 70, V \mapsto 30\}$.
+
+\paragraph{Transação} \texttt{transfer(V, 80)}. Agora \texttt{available} é 70, e a condição
+\texttt{70 < 80} é verdadeira. O comando
+\texttt{revert InsufficientBalance(from, available, value)} (S-Rev) dá
+\[
+\sx{rev}(\sx{Custom}(\texttt{InsufficientBalance(address,uint256,uint256)}, [U, 70, 80])).
+\]
+O revert atravessa E-Call (a chamada interna não é fronteira de atomicidade), S-Do e
+F-Corpo. M3 devolve $\sx{falha}(\dots)$ e o estado anterior, de modo que o invariante
+$\sum \texttt{balanceOf} = \texttt{totalSupply}$ continua valendo.
+
+\subsection{Bank: reentrância}
+
+\paragraph{Estado.} $B$ é o \texttt{VulnerableBank} e $K$ é o \texttt{Attacker} implantado com
+\texttt{bank} $= B$. A transação $\langle V, B, 5\ \text{ether}, \texttt{deposit()} \rangle$
+(M3; \texttt{deposit} é \kw{payable}) transfere 5 ether e grava
+$\texttt{balances}[V] = 5$ ether. Escrevemos $\mathsf{s}(x)$ para o saldo de $x$ em ether.
+Partimos de $\mathsf{s}(B) = 5$ e $\mathsf{s}(K) = 0$.
+
+\paragraph{Ataque:} $\langle M, K, 1\ \text{ether}, \texttt{attack()} \rangle$. M3 transfere
+1 ether para $K$ e executa \texttt{attack}:
+\begin{enumerate}[nosep]
+  \item \texttt{bank.deposit\{value: msg.value\}()}, por E-Ext. O destino $B$ tem código, e
+        $\mathit{est} = \kwm{false}$ porque \texttt{deposit} não é \kw{view}. M3 transfere
+        1 ether de $K$ para $B$ ($\mathsf{s}(B) = 6$, $\mathsf{s}(K) = 0$), grava
+        $\texttt{balances}[K] = 1$ e emite \texttt{Deposit}.
+  \item \texttt{bank.withdraw()}, por E-Ext e M3. Chamemos essa execução de $W_1$; nela,
+        $\Phi.\mathit{sender} = K$:
+        \begin{itemize}[nosep]
+          \item \texttt{amount = balances[msg.sender]} dá 1 ether.
+          \item S-Low com destino $K$ e valor 1 ether: $\vdash_{\mathsf{msg}}$ com dados
+                vazios; por M6, $K$ tem \texttt{receive}. A transferência deixa
+                $\mathsf{s}(B) = 5$ e $\mathsf{s}(K) = 1$.
+          \item O \texttt{receive} de $K$ executa com $\Phi.\mathit{value} = 1$ ether. A
+                condição \texttt{address(bank).balance >= msg.value \&\& reentries < 10} vale
+                $5 \geq 1 \wedge 0 < 10$. Então ele grava \texttt{reentries} $= 1$ e chama
+                \texttt{bank.withdraw()} (E-Ext), iniciando $W_2$.
+          \item Em $W_2$, \texttt{amount = balances[K]} \emph{ainda} vale 1 ether, porque $W_1$
+                só zera depois da chamada. O mesmo ciclo se repete.
+        \end{itemize}
+  \item A recursão produz $W_1, \dots, W_6$. Depois do pagamento feito por $W_i$,
+        $\mathsf{s}(B) = 6 - i$ e $\mathsf{s}(K) = i$. O \texttt{receive} reentra enquanto
+        $6 - i \geq 1$, ou seja, para $i = 1, \dots, 5$, e incrementa \texttt{reentries} a cada
+        vez. Depois de $W_6$, $\mathsf{s}(B) = 0$, a condição é falsa e o \texttt{receive}
+        termina sem reentrar.
+  \item O desempilhamento vai de $W_6$ até $W_1$. Em cada $W_i$, a chamada de baixo nível
+        devolve $\kwm{true}$, \texttt{balances[K] = 0} é gravado (já era 0 a partir de
+        $W_6$), e \texttt{Withdrawal(K, 1 ether)} é emitido. Todos os quadros terminam com
+        sucesso.
+\end{enumerate}
+\noindent Estado final: $\mathsf{s}(B) = 0$, $\mathsf{s}(K) = 6$, \texttt{reentries} $= 5$,
+$\texttt{balances}[V] = 5$ ether e $\texttt{balances}[K] = 0$. O log tem 7 eventos: um
+\texttt{Deposit} e seis \texttt{Withdrawal}. O invariante \texttt{address(this).balance >= soma
+dos saldos} fica \emph{violado}, com $0 < 5$, que é exatamente o contraexemplo que o motor PBT
+deve encontrar (F8).
+
+\paragraph{O mesmo ataque contra o \texttt{Bank} correto.} Em $W_1$, \texttt{balances[K] = 0}
+é gravado \emph{antes} da chamada. O \texttt{receive} reentra e, em $W_2$, \texttt{amount} vale
+0. \texttt{revert NothingToWithdraw()} dá $\sx{rev}(\sx{Custom}(\texttt{NothingToWithdraw()},
+[\,]))$, e daí:
+\begin{itemize}[nosep]
+  \item M3 devolve $\sx{falha}$ para a chamada de alto nível feita no \texttt{receive}, que
+        reverte com os mesmos dados (E-Ext, \emph{bubbling});
+  \item o \texttt{receive} falha, então a chamada de baixo nível de $W_1$ devolve
+        $\kwm{false}$, com o estado restaurado ao de antes da transferência (S-Low, M6);
+  \item $W_1$ executa \texttt{revert TransferFailed()};
+  \item a falha sobe por \texttt{attack} até a transação, que reverte com
+        $\sx{Custom}(\texttt{TransferFailed()}, [\,])$ e deixa intacto o estado posterior ao
+        depósito de $V$ (T5), inclusive o ether de $M$.
+\end{itemize}

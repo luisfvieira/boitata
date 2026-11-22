@@ -172,7 +172,8 @@ caso contrário. Reapontar um ponteiro de storage não escreve em storage.
   \item $\pi = \tau$ é tipo valor e $\theta \convi \tau$;
   \item $\pi = \at{\tau}{\lstor}$, $k = \mathsf{ptr}$ e $\theta = \at{\tau}{\lstor}$ (o ponteiro é reapontado);
   \item $\pi = \at{\tau}{\lstor}$, $k \in \{\mathsf{estado}, \mathsf{cam}_{\lstor}\}$,
-        $\neg\mathsf{temMap}(\tau)$, e $\theta = \at{\tau}{\ell}$ para algum $\ell$, ou
+        $\neg\mathsf{temMap}(\tau)$, e $\theta = \at{\tau}{\lstor}$, ou $\theta =
+        \at{\tau}{\lmem}$ com $\neg\mathsf{temArrStruct}(\tau)$ (\rref{R-STRUCT-ARRAY-COPY}), ou
         $\tau = \tstring$ e $\theta = \tslit{s}$ (cópia profunda para storage);
   \item $\pi = \at{\tau}{\lmem}$ e $\theta \passa \pi$ (cópia de storage ou compartilhamento).
 \end{itemize}

@@ -123,6 +123,7 @@ identificador & restrição (e motivo) \\
 \rdef{R-ADDRESS-LITERAL} & Sem literais de endereço (hexadecimais de 40 dígitos). \\
 \rdef{R-HEX-STRING} & Sem literais \texttt{hex"\dots"}. \\
 \rdef{R-ARRAY-COPY} & Cópias e atribuições entre arrays exigem tipos idênticos. \\
+\rdef{R-STRUCT-ARRAY-COPY} & Sem cópia de memory para storage (atribuição, \texttt{push}, inicializador) de um tipo que contém array de structs. O gerador legado não implementa essa cópia (``not supported in legacy''); só o via-IR aceita, o que violaria P1. Rejeita também \texttt{S[][]}, que o legado aceita: a regra simples é conservadora. \\
 \rdef{R-TERNARY-REF} & Os ramos do condicional têm tipo valor. \\
 \rdef{R-CATCH-BYTES} & Sem \texttt{catch (bytes memory d)} (exigiria codificação ABI dos dados de revert). \\
 \rdef{R-FALLBACK-ARGS} & \texttt{fallback} sem parâmetros nem retorno. \\

@@ -1,0 +1,25 @@
+# Fatos de execução da semântica
+
+Testes Foundry que confirmam no EVM cada comportamento de execução usado pela semântica do
+MiniSol (Parte II de `docs/semantica/minisol.tex`). Eles são o equivalente, para a Fase 2, do
+corpus `tests/minisol/` da Fase 1: a especificação cita cada teste pelo nome (por exemplo,
+[Storage: `test_danglingAfterPop`]), e `scripts/check-corpus.py` verifica que todo teste citado
+existe.
+
+```sh
+./run-both.sh          # roda com o gerador legado e com o via-IR
+```
+
+Os testes não usam forge-std: `test/Base.sol` declara as poucas cheatcodes necessárias e os
+utilitários de verificação de retorno e de dados de revert. Todo fato precisa valer **nos dois
+geradores** (princípio P1). Um fato que dependa do gerador é uma divergência e precisa ser
+registrado na seção de fidelidade da especificação.
+
+| Arquivo | Assunto |
+|---------|---------|
+| `Arithmetic.t.sol` | aritmética checked/unchecked, divisão, resto, potência, deslocamentos, conversões, Panic |
+| `Storage.t.sol` | ponteiros pendentes, `push`/`pop`, `delete` com mapeamentos, cópias, limites |
+| `Memory.t.sol` | compartilhamento, cópias storage↔memory, `delete` em memory, valores padrão, alocação |
+| `Control.t.sol` | modificadores e `return`, `require`, dados de revert, laços, ordem de inicialização |
+| `Calls.t.sol` | chamadas externas, bubbling, `try`/`catch`, valor, `STATICCALL`, decodificação, despacho, contas sem código, construção, eventos |
+| `Examples.t.sol` | resultados das derivações à mão dos exemplos (Adoption, MyToken, Bank) |

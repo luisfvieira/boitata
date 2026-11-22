@@ -89,14 +89,11 @@ identificador & recurso \\
 \subsection{Pendências para outras fases}
 
 \begin{itemize}[nosep]
-  \item \textbf{F2.} A semântica precisa fixar: cópia versus compartilhamento
-        (P-Mem e $\mathsf{compat}$); caminhos de storage e ponteiros; \kw{delete} em memory
-        (atribui um objeto novo e não altera o anterior); avaliação incondicional dos argumentos
-        de \texttt{require}; códigos de \texttt{Panic} (\texttt{0x01}, \texttt{0x11},
-        \texttt{0x12}, \texttt{0x21}, \texttt{0x31}, \texttt{0x32}, \texttt{0x41}); modo
-        estático das chamadas \kw{view}/\kw{pure}; chamadas a endereços sem código; ordem
-        de inicialização (inicializadores na ordem de declaração e depois o construtor);
-        e a conjectura de independência de ordem.
+  \item \textbf{F2} (resolvido na Parte~II): cópia versus compartilhamento, caminhos de storage
+        e ponteiros, \kw{delete} em memory, avaliação dos argumentos de \texttt{require}, códigos
+        de \texttt{Panic}, modo estático, chamadas a endereços sem código e ordem de
+        inicialização. A conjectura de independência de ordem passa para a F3 (QuickChick) e
+        para a F9.
   \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
         (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os

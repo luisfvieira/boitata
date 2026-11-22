@@ -1,0 +1,156 @@
+\section{Operações auxiliares}
+\label{sec:auxiliares}
+
+\subsection{Aritmética}
+\label{sec:aritmetica}
+
+Para um tipo inteiro $\tau$ de $N$ bits, $\mathsf{cabe}(\tau, z)$ testa se $z$ está na faixa de
+$\tau$, e $\mathsf{wrap}(\tau, z)$ reduz $z$ à faixa em complemento de dois:
+\[
+\mathsf{wrap}(\tuint{N}, z) = z \bmod 2^N \qquad
+\mathsf{wrap}(\tint{N}, z) = ((z + 2^{N-1}) \bmod 2^N) - 2^{N-1}.
+\]
+Para $\tbytes{M}$, usa-se $\mathsf{wrap}(\tbytes{M}, z) = z \bmod 2^{8M}$. A função
+$\mathsf{ajusta}_{\mathsf{m}}(\tau, z)$ é $z$ se $\mathsf{cabe}(\tau, z)$; senão é
+$\sx{rev}(\sx{Panic}(\texttt{0x11}))$ no modo $\mathsf{chk}$ e $\mathsf{wrap}(\tau, z)$ no modo
+$\mathsf{wrap}$. A operação $\mathsf{op}_{\mathsf{m}}(\oplus, \tau, z_1, z_2)$ é:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+$\oplus$ & resultado \\
+\midrule
+\texttt{+ - *} & $\mathsf{ajusta}_{\mathsf{m}}(\tau, z_1 \oplus z_2)$ \hfill [Arithmetic: \texttt{test\_checkedOverflow}] \\
+\texttt{/} & $\sx{Panic}(\texttt{0x12})$ se $z_2 = 0$ (também em \textsf{wrap}); senão $\mathsf{ajusta}_{\mathsf{m}}(\tau, \mathsf{trunc}(z_1 / z_2))$, com arredondamento para zero. Só $\mathsf{min}/(-1)$ sai da faixa \hfill [\texttt{test\_divisionAndModulo}, \texttt{test\_divisionByZero}] \\
+\texttt{\%} & $\sx{Panic}(\texttt{0x12})$ se $z_2 = 0$; senão $z_1 - z_2 \cdot \mathsf{trunc}(z_1 / z_2)$ (sinal do dividendo) \\
+\texttt{**} & $\mathsf{ajusta}_{\mathsf{m}}(\tau, z_1^{z_2})$, com $0^0 = 1$ \hfill [\texttt{test\_exponentiation}] \\
+\texttt{<{}<} & $\mathsf{wrap}(\tau, z_1 \cdot 2^{z_2})$: deslocamentos nunca verificam estouro \hfill [\texttt{test\_shifts}] \\
+\texttt{>{}>} & $\lfloor z_1 / 2^{z_2} \rfloor$, com arredondamento para $-\infty$ \\
+\texttt{\& | \^{}} & $\mathsf{wrap}(\tau, \mathsf{u}(z_1) \oplus_{\mathsf{bit}} \mathsf{u}(z_2))$, com $\mathsf{u}(z) = z \bmod 2^N$ (complemento de dois) \hfill [\texttt{test\_unary}] \\
+\texttt{== != < <= > >=} & comparação dos inteiros (ou igualdade de booleanos) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent O tipo $\tau$ é o tipo anotado da operação, ou seja, o tipo comum ou o tipo da base
+em \texttt{**}, \texttt{<{}<} e \texttt{>{}>}. Em \texttt{**}, $z_1^{z_2}$ é a potência
+matemática; o interpretador a calcula com exponenciação modular e detecção de estouro. Os
+unários são: $\texttt{-}z = \mathsf{ajusta}_{\mathsf{m}}(\tau, -z)$ (\texttt{-min} estoura
+em \textsf{chk}); $\texttt{\textasciitilde}z = \mathsf{wrap}(\tau, -z-1)$ para tipos com sinal
+e $2^N - 1 - z$ para tipos sem sinal e $\tbytes{M}$; e \texttt{!} é a negação booleana.
+
+\subsection{Conversões}
+\label{sec:sem-conversoes}
+
+$\mathsf{conv}(\tau_1, \tau_2, z)$, para conversões aceitas pela tipagem
+(seção~\ref{sec:tipos}):
+\begin{itemize}[nosep]
+  \item inteiro para inteiro: $\mathsf{wrap}(\tau_2, z)$. O mesmo cálculo cobre truncamento,
+        reinterpretação de sinal na mesma largura e extensão de sinal
+        [Arithmetic: \texttt{test\_conversions}];
+  \item $\tbytes{M} \to \tbytes{M'}$: $\lfloor z / 2^{8(M - M')} \rfloor$ se $M' < M$ (trunca à
+        direita), e $z \cdot 2^{8(M' - M)}$ se $M' \geq M$ (completa com zeros à direita);
+  \item $\tuint{8M} \leftrightarrow \tbytes{M}$, $\taddr \leftrightarrow \tuint{160}$,
+        $\taddr \leftrightarrow \tbytes{20}$, contrato $\leftrightarrow$ $\taddr$ e
+        $\sx{payable}$: identidade;
+  \item inteiro sem sinal $\to \tenum{E}$: $z$ se $z < |E|$, senão $\sx{rev}(\sx{Panic}(\texttt{0x21}))$;
+        $\tenum{E} \to$ inteiro: identidade [\texttt{test\_indexAndEnum}].
+\end{itemize}
+O acesso a um byte é $z[i] = \lfloor z / 2^{8(M-1-i)} \rfloor \bmod 256$ se $i < M$, e
+$\sx{rev}(\sx{Panic}(\texttt{0x32}))$ caso contrário.
+
+\subsection{Operações de storage}
+\label{sec:ops-storage}
+
+Seja $\mathit{st}_a = \sigma.A(a).\mathit{st}$. As operações abaixo são definidas por recursão
+sobre o tipo (anotado) do valor:
+\begin{itemize}[nosep]
+  \item $\mathsf{lê}(\sigma, a, p)$ segue o caminho $p$ em $\mathit{st}_a$. Uma posição ausente
+        de $\sx{dyn}$ ou $\sx{map}$ vale o padrão do tipo.
+  \item $\mathsf{escreve}(\sigma, a, p, \mathit{sv})$ é a atualização funcional correspondente.
+  \item $\mathsf{len}(\sigma, a, p)$ é $n$ para $\sx{fix}[\dots]$ de $n$ elementos e para
+        $\sx{dyn}_\tau(n, E)$.
+  \item $\mathsf{prof}_S(\mathit{sv})$ converte para valor profundo; em $\sx{dyn}_\tau(n, E)$,
+        usa só as posições $< n$. Não se aplica a tipos com mapeamento (a tipagem garante).
+\end{itemize}
+
+\paragraph{Limpeza.} $\mathsf{limpa}(\tau, \mathit{sv})$ dá a semântica de \kw{delete} e de
+\texttt{pop}. Ela zera tudo, \emph{exceto o conteúdo de mapeamentos}
+[Storage: \texttt{test\_deleteKeepsMapping}]:
+\[
+\begin{array}{rcl}
+\mathsf{limpa}(\tau, v) & = & \mathsf{zero}(\tau) \quad \text{(escalares e strings)} \\
+\mathsf{limpa}(\tstruct{S}, \langle \mathit{sv}_i \rangle) & = & \langle \mathsf{limpa}(\tau_i, \mathit{sv}_i) \rangle \\
+\mathsf{limpa}(\tarr{\tau}{n}, \sx{fix}[\mathit{sv}_i]) & = & \sx{fix}[\mathsf{limpa}(\tau, \mathit{sv}_i)] \\
+\mathsf{limpa}(\tdarr{\tau}, \sx{dyn}_\tau(n, E)) & = & \sx{dyn}_\tau(0, E') \quad \text{(ver abaixo)} \\
+\mathsf{limpa}(\tmap{\tau_k}{\tau}, \sx{map}_\tau(K)) & = & \sx{map}_\tau(K)
+\end{array}
+\]
+onde $E'(i) = \mathsf{limpa}(\tau, E(i))$ para $i < n$ e $E'(i) = E(i)$ para $i \geq n$.
+Assim, \texttt{delete} de um array de structs com mapeamento seguido de \texttt{push()} expõe o
+mapeamento antigo, como no EVM [\texttt{test\_popPushKeepsMapping},
+\texttt{test\_deleteArrayKeepsMapping}].
+
+\paragraph{Atribuição.} $\mathsf{atrib}(\tau, \mathit{sv}, d)$ grava o valor profundo $d$ sobre
+o valor antigo $\mathit{sv}$. O caso interessante é o de arrays dinâmicos: com $d = [d_0, \dots,
+d_{m-1}]$,
+\[
+\mathsf{atrib}(\tdarr{\tau}, \sx{dyn}_\tau(n, E), d) = \sx{dyn}_\tau(m, E'), \quad
+E'(i) = \begin{cases}
+  \mathsf{atrib}(\tau, E(i), d_i) & i < m \\
+  \mathsf{limpa}(\tau, E(i)) & m \leq i < n \\
+  E(i) & i \geq \max(m, n)
+\end{cases}
+\]
+Encolher o array zera o excedente [Storage: \texttt{test\_danglingAfterShrink}]. Para structs e arrays fixos, a atribuição é
+feita componente a componente; para escalares e strings, o valor é substituído. Tipos com
+mapeamento não são atribuíveis (tipagem).
+
+\paragraph{\texttt{push} e \texttt{pop}.} Com $\mathit{sv} = \sx{dyn}_\tau(n, E)$:
+\[
+\begin{array}{rcl}
+\mathsf{push}(\mathit{sv}) & = & \sx{dyn}_\tau(n+1, E) \quad \text{(não zera a posição } n\text{)} \\
+\mathsf{push}(\mathit{sv}, d) & = & \sx{dyn}_\tau(n+1, E[n \mapsto \mathsf{atrib}(\tau, E(n), d)]) \\
+\mathsf{pop}(\mathit{sv}) & = & \sx{rev}(\sx{Panic}(\texttt{0x31})) \text{ se } n = 0;
+  \text{ senão } \sx{dyn}_\tau(n-1, E[n-1 \mapsto \mathsf{limpa}(\tau, E(n-1))])
+\end{array}
+\]
+
+\subsection{A fronteira ABI}
+\label{sec:abi}
+
+A codificação ABI em bytes está fora do MiniSol, mas as chamadas externas precisam dos seus
+efeitos observáveis: o despacho por seletor e as validações na decodificação. Para isso o
+MiniSol usa uma ABI \emph{abstrata} sobre valores profundos.
+
+\paragraph{Tipos canônicos e assinaturas.} $\mathsf{can}(\tau)$ é o tipo ABI de $\tau$:
+$\taddr$ para $\taddrp$ e contratos; $\tuint{8}$ para enums; tuplas para structs;
+componente a componente para arrays; e o próprio tipo nos demais casos. A assinatura de uma
+função, getter ou erro é $\mathsf{sig}(f) = f(\mathsf{can}(\tau_1), \dots, \mathsf{can}(\tau_n))$.
+Duas funções com a mesma assinatura têm o mesmo seletor, e o despacho compara assinaturas
+(a colisão de seletores de 4 bytes não é modelada).
+
+\paragraph{Palavras.} Para tipos valor, $\mathsf{enc}(\tau, z)$ dá a palavra de 256 bits do
+ABI: $z$ para inteiros sem sinal, endereços e enums; $z \bmod 2^{256}$ para inteiros com
+sinal; $0/1$ para booleanos; e $z \cdot 2^{8(32-M)}$ para $\tbytes{M}$ (alinhado à esquerda).
+$\mathsf{dec}(\tau, w)$ é a operação inversa e \emph{valida}: falha se $w$ não representa um
+valor de $\tau$. Por exemplo, $w \geq 2^N$ para $\tuint{N}$, bits sujos à direita para
+$\tbytes{M}$, $w \notin \{0, 1\}$ para \texttt{bool}, e $w \geq |E|$ para enums.
+
+\paragraph{Compatibilidade.} $\mathsf{trad}(\vec\tau_o, \vec d, \vec\tau_d)$ traduz valores
+profundos produzidos com os tipos $\vec\tau_o$ para os tipos esperados $\vec\tau_d$, ou falha.
+Para tipos valor, aplica $\mathsf{dec}(\tau_d, \mathsf{enc}(\tau_o, d))$. Para tipos referência,
+exige a mesma forma (string com string, array com array do mesmo tipo de construtor, struct
+com struct do mesmo número de campos) e traduz componente a componente. Se $|\vec\tau_d| >
+|\vec\tau_o|$ (faltam valores), falha; valores excedentes são ignorados, como faz o
+decodificador ABI. Consequências confirmadas:
+\begin{itemize}[nosep]
+  \item retorno \texttt{uint256} igual a 300, esperado como \texttt{uint8}, falha; o chamador
+        reverte [Calls: \texttt{test\_returnDecoding}];
+  \item retorno ausente quando se espera um valor falha;
+  \item {[}\texttt{test\_argumentDecoding}{]} argumento 5 para um parâmetro enum de 2 membros
+        falha no chamado.
+\end{itemize}
+Para formas diferentes de tipos referência, a falha é uma aproximação: o decodificador real
+pode aceitar alguns casos exóticos (seção~\ref{sec:fidelidade}).

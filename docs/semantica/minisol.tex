@@ -14,9 +14,10 @@
 \usepackage[hidelinks]{hyperref}
 
 \input{macros}
+\setlength{\emergencystretch}{3em}
 
-\title{MiniSol: sintaxe e sistema de tipos\\[0.3em]
-  \large Especificação --- Fase 1 do solpbt}
+\title{MiniSol: sintaxe, tipos e semântica\\[0.3em]
+  \large Especificação --- Fases 1 e 2 do solpbt}
 \author{Projeto solpbt}
 \date{Alvo: Solidity 0.8.39 \quad$\cdot$\quad versão de novembro de 2026}
 
@@ -29,13 +30,16 @@
   abstrata do núcleo (o que é formalizado em Rocq), os tipos, as conversões e as regras de
   tipagem, e as restrições estáticas que o MiniSol impõe além das do compilador. O princípio
   central é que o MiniSol é um subconjunto \emph{fiel}: todo programa aceito também é aceito
-  pelo \texttt{solc}~0.8.39, e terá a mesma semântica nos dois geradores de código. A semântica
-  operacional (Fase~2) será acrescentada a este documento.
+  pelo \texttt{solc}~0.8.39 e tem a mesma semântica nos dois geradores de código. A segunda
+  parte define a semântica operacional de passos grandes: storage, memória, chamadas internas e
+  externas, transações, revert atômico, ether e eventos. Cada fato de execução que ela usa é
+  confirmado por um teste executável no EVM.
 \end{abstract}
 
 \tableofcontents
 \bigskip
 
+\part{Sintaxe e tipos (Fase 1)}
 \input{cap-introducao}
 \input{cap-lexico}
 \input{cap-sintaxe-concreta}
@@ -44,5 +48,12 @@
 \input{cap-tipagem}
 \input{cap-restricoes}
 \input{cap-cobertura}
+\input{cap-dominios}
+\input{cap-auxiliares}
+\input{cap-sem-expressoes}
+\input{cap-sem-comandos}
+\input{cap-sem-chamadas}
+\input{cap-fidelidade}
+\input{cap-exemplos}
 
 \end{document}

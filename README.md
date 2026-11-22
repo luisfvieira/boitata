@@ -4,10 +4,11 @@ Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com
 formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
-**Status:** Fase 1 concluída. A especificação do MiniSol (gramática, tipos e regras de tipagem)
-está em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex), com o corpus de casos
-aceitos e rejeitados em [`tests/minisol/`](tests/minisol/) e exemplos em
-[`examples/`](examples/). O código ainda é o "hello world" da Fase 0 (aritmética `uint256`
+**Status:** Fases 1 e 2 concluídas. A especificação do MiniSol (gramática, tipos e regras de tipagem)
+e a semântica operacional estão em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
+O corpus de casos aceitos e rejeitados está em [`tests/minisol/`](tests/minisol/), os testes que
+confirmam no EVM os fatos de execução da semântica estão em [`tests/semantica/`](tests/semantica/)
+e os exemplos em [`examples/`](examples/). O código ainda é o "hello world" da Fase 0 (aritmética `uint256`
 percorrendo a cadeia Rocq → extração → Haskell → CI).
 
 ## Toolchain
@@ -31,6 +32,7 @@ cabal test all           # testes Haskell (depois do make)
 cabal run solpbt         # demo
 (cd ci/smoke && forge test)
 scripts/check-corpus.py   # corpus do MiniSol e exemplos contra o solc 0.8.39
+tests/semantica/run-both.sh  # fatos de execução da semântica (legado e via-IR)
 make -C docs/semantica    # especificação em PDF
 ```
 
@@ -45,6 +47,7 @@ O código extraído é gerado, não versionado e nunca editado à mão
 | `hs/solpbt-core/` | Código extraído + wrappers Haskell |
 | `hs/solpbt-cli/` | Executável `solpbt` |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
+| `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |
 | `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank) |
 | `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
 | `docs/` | Plano, decisões (ADRs), especificação do MiniSol em LaTeX |

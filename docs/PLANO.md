@@ -73,6 +73,7 @@ solpbt/
   examples/        Adoption · MyToken · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
+  tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
   scripts/         setup-toolchain.sh · check-corpus.py
 ```
@@ -96,6 +97,13 @@ solpbt/
 de ether, aritmética checked nunca dá wrap.
 
 Conjecturas são testadas com **QuickChick** antes de serem provadas.
+
+**Semântica em papel (F2)** ([ADR 0005](decisoes/0005-semantica-minisol.md)): a Parte II de
+`docs/semantica/minisol.tex` define a semântica de passos grandes que a F3 transcreve, com os
+teoremas acima enunciados sobre os seus juízos. Storage é uma árvore de valores com ponteiros
+como caminhos, memória é um heap com alocação determinística, e as chamadas externas cruzam uma
+ABI abstrata. Cada fato de execução usado está confirmado no EVM pelos testes de
+`tests/semantica/`, rodados no CI com os geradores legado e via-IR.
 
 **Base de confiança (sem prova):** kernel do Coq, extração, GHC, realizadores de mapas, e o
 Haskell fora do núcleo (EDSL, parser, pretty-printer, motor PBT), coberto por testes.
