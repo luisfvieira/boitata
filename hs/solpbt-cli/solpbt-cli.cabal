@@ -1,0 +1,15 @@
+cabal-version:      3.0
+name:               solpbt-cli
+version:            0.1.0.0
+synopsis:           Executável solpbt
+license:            NONE
+build-type:         Simple
+
+executable solpbt
+  default-language: GHC2021
+  ghc-options:      -Wall
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  build-depends:
+    , base         >=4.18 && <5
+    , solpbt-core

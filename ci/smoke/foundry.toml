@@ -1,0 +1,7 @@
+# Projeto de fumaça da toolchain Solidity (F0): valida solc + forge no CI.
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = []
+solc_version = "0.8.39"

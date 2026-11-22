@@ -62,8 +62,9 @@ solpbt/
   coq/             Syntax.v · Types.v · Values.v · State.v · Semantics.v (relacional)
                    Interp.v (funcional, fuel) · Typecheck.v · Soundness.v · Completeness.v
                    Properties.v (teoremas da seção 3) · Extract.v
+  cabal.project    pacotes em hs/*
   hs/
-    solpbt-core/   código extraído + wrappers (Data.Map, Integer, API de execução)
+    solpbt-core/   código extraído (extracted/, gerado) + wrappers (Data.Map, Integer, API de execução)
     solpbt-edsl/   AST tipada com GADTs/DataKinds + elaboração para Core
     solpbt-syntax/ AST não tipada, parser (megaparsec), pretty-printer (prettyprinter)
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
@@ -71,6 +72,8 @@ solpbt/
     solpbt-difftest/ teste diferencial (só CI)
   examples/        Adoption · MyToken · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
+  ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
+  scripts/         setup-toolchain.sh
 ```
 
 ## 3. Formalização em Coq
@@ -160,7 +163,11 @@ binários do `solc`. Este plano fica no projeto "Solidity-Ethereum-Mono1" do cla
 Backend EVM (via hevm) para contratos fora do MiniSol; herança; bibliotecas; assembly inline;
 `delegatecall`; criação de contratos por contrato; gas exato; ABI encoding no interpretador.
 
-## 9. Questões em aberto (resolver na F0)
+## 9. Questões resolvidas na F0
 
-- Coq 8.x ou Rocq 9.x (default: versão estável mais recente compatível com QuickChick).
-- Limite de desempenho do checkpoint do M1.
+- **Coq 8.x ou Rocq 9.x:** Rocq 9.3 + QuickChick 2.2.0. Versões de toda a toolchain em
+  [ADR 0001](decisoes/0001-toolchain.md).
+- **Limite de desempenho do checkpoint do M1:** 1 000 tx/s no MyToken, com a metodologia
+  definida em [ADR 0003](decisoes/0003-limite-desempenho-m1.md).
+- **Extração:** o código extraído não é versionado; os realizadores do projeto ficam em
+  `coq/ExtrSolPbt.v` ([ADR 0002](decisoes/0002-extracao.md)).

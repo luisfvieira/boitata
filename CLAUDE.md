@@ -22,7 +22,8 @@ a formalização em Coq, o escopo do MiniSol e as fases F0–F12.
   branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
 - Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.
 - Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI).
-- Testes: `cabal test` (Haskell), `make -C coq` (Coq), golden tests em `hs/solpbt-syntax/test/golden`,
+- Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
+  `cabal test all` (Haskell, na raiz), golden tests em `hs/solpbt-syntax/test/golden`,
   teste diferencial em `hs/solpbt-difftest` (solc + forge).
 - Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.
 - Código e identificadores em inglês; documentação em português.

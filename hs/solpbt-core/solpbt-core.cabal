@@ -1,0 +1,31 @@
+cabal-version:      3.0
+name:               solpbt-core
+version:            0.1.0.0
+synopsis:           Núcleo do solpbt: código extraído do Rocq e wrappers Haskell
+license:            NONE
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+
+library
+  import:           shared
+  -- extracted/ é gerado por `make -C coq` e não é versionado (ADR 0002).
+  hs-source-dirs:   src extracted
+  exposed-modules:  SolPbt.Core.Hello
+  other-modules:    Extracted
+  build-depends:    base >=4.18 && <5
+
+test-suite solpbt-core-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , QuickCheck        >=2.14
+    , solpbt-core
+    , tasty             >=1.4
+    , tasty-hunit       >=0.10
+    , tasty-quickcheck  >=0.10
