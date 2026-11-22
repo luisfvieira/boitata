@@ -1,13 +1,28 @@
 (** * Extract — extração para Haskell
 
     Gera [hs/solpbt-core/extracted/Extracted.hs]. O arquivo gerado não é
-    versionado nem editado à mão (ver ADR 0002); regenere com [make -C coq]. *)
+    versionado nem editado à mão (ADR 0002); regenere com [make -C coq]. O
+    [Makefile] só acrescenta as linhas de [import] exigidas pelos
+    realizadores (ADR 0006). *)
 
-From SolPbt Require Import ExtrSolPbt Hello.
+From Stdlib Require Import ZArith String List.
+From SolPbt Require Import ExtrSolPbt Maps Syntax Values State Interp Typing Typecheck.
+
+(** Expostos só para os testes dos realizadores de [Z.quot] e [Z.rem]. *)
+Definition z_quot (a b : Z) : Z := Z.quot a b.
+Definition z_rem (a b : Z) : Z := Z.rem a b.
 
 Extraction Language Haskell.
 (* O caminho abaixo é relativo a coq/, de onde o make roda o rocq. *)
 Set Warnings "-extraction-default-directory".
 
 Extraction "../hs/solpbt-core/extracted/Extracted.hs"
-  uint256_modulus uint256_max in_uint256 checked_add unchecked_add.
+  (* semântica funcional *)
+  interp_tx eval_e exec_s call
+  (* type checker *)
+  typecheck check_contract check_fun check_var check_ctor type_of check_stmt
+  (* valores e estado *)
+  fits_uint wrap_uint adjust eval_binop vtype_ok wf_ty zero_value
+  default_storage read_storage getter_path dispatch has_code
+  (* testes dos realizadores *)
+  z_quot z_rem.

@@ -9,10 +9,19 @@ QC_FILES := $(wildcard qc/*.v)
 
 .PHONY: all qc clean
 
+EXTRACTED := $(EXTRACTED_DIR)/Extracted.hs
+# Imports exigidos pelos realizadores de ExtrSolPbt.v; a extração do Rocq não sabe
+# gerá-los (ADR 0006). É a única alteração feita no arquivo extraído.
+EXTRA_IMPORTS := Data.Map.Strict Data.Bits Data.Char
+
 all: Makefile.coq | $(EXTRACTED_DIR)
 	@# Extract.vo pode estar atualizado mesmo sem o arquivo extraído (clone novo, clean parcial).
-	@test -f $(EXTRACTED_DIR)/Extracted.hs || rm -f Extract.vo
+	@test -f $(EXTRACTED) || rm -f Extract.vo
 	$(MAKE) -f Makefile.coq
+	@for m in $(EXTRA_IMPORTS); do \
+	  grep -q "^import qualified $$m$$" $(EXTRACTED) || \
+	    sed -i "s/^import qualified Prelude$$/import qualified Prelude\nimport qualified $$m/" $(EXTRACTED); \
+	done
 
 Makefile.coq: _CoqProject
 	$(ROCQ) makefile -f _CoqProject -o Makefile.coq

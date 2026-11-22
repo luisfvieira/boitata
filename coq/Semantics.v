@@ -1,0 +1,411 @@
+(** * Semantics — semântica relacional de passos grandes (fragmento M1)
+
+    Transcrição das seções "Semântica de expressões", "Semântica de comandos",
+    "Chamadas internas" e "Transações" da especificação. O esquema de
+    propagação de revert da seção "Juízos" vira regras explícitas ([*_Rev*]):
+    as premissas são avaliadas em ordem, e um revert interrompe a regra com o
+    estado daquele ponto. O estado devolvido com um revert é descartado pela
+    fronteira de atomicidade (a transação).
+
+    Juízos (com [F] o contexto do quadro, fixo numa chamada interna):
+    - [eval_expr F rho sg e r sg']     expressões, [r : xres value];
+    - [eval_place F rho sg e r sg']    lugares, [r : xres place];
+    - [eval_list F rho sg es r sg']    argumentos, da esquerda para a direita;
+    - [call_fun F sg f vs r sg']       chamada interna (E-Call/F-Corpo);
+    - [exec_stmt F ys rho sg s o rho' sg']  comandos, com [ys] os nomes dos
+      retornos da função em execução (a continuação Ψ, sem modificadores);
+    - [exec_stmts ...]                 sequências;
+    - [exec_tx P sg t res sg']         transações. *)
+
+From Stdlib Require Import ZArith String List Bool.
+From SolPbt Require Import Maps Syntax Values State.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Inductive eval_expr (F : frame)
+  : locals -> state -> expr -> xres value -> state -> Prop :=
+| E_Lit : forall rho sg t v,
+    eval_expr F rho sg (ELit t v) (XOk v) sg
+| E_Env : forall rho sg a,
+    eval_expr F rho sg (EEnv a) (XOk (env_value F a)) sg
+| E_Place : forall rho sg e l sg' v,
+    is_place e = true ->
+    eval_place F rho sg e (XOk l) sg' ->
+    load F rho sg' l = Some v ->
+    eval_expr F rho sg e (XOk v) sg'
+| E_PlaceRev : forall rho sg e err sg',
+    is_place e = true ->
+    eval_place F rho sg e (XRev err) sg' ->
+    eval_expr F rho sg e (XRev err) sg'
+| E_Un : forall rho sg op e v sg' v',
+    eval_expr F rho sg e (XOk v) sg' ->
+    eval_unop op v = Some v' ->
+    eval_expr F rho sg (EUn op e) (XOk v') sg'
+| E_UnRev : forall rho sg op e err sg',
+    eval_expr F rho sg e (XRev err) sg' ->
+    eval_expr F rho sg (EUn op e) (XRev err) sg'
+| E_Bin : forall rho sg op t m e1 e2 v1 sg1 v2 sg2 r,
+    eval_expr F rho sg e1 (XOk v1) sg1 ->
+    eval_expr F rho sg1 e2 (XOk v2) sg2 ->
+    eval_binop op t m v1 v2 = Some r ->
+    eval_expr F rho sg (EBin op t m e1 e2) r sg2
+| E_BinRev1 : forall rho sg op t m e1 e2 err sg1,
+    eval_expr F rho sg e1 (XRev err) sg1 ->
+    eval_expr F rho sg (EBin op t m e1 e2) (XRev err) sg1
+| E_BinRev2 : forall rho sg op t m e1 e2 v1 sg1 err sg2,
+    eval_expr F rho sg e1 (XOk v1) sg1 ->
+    eval_expr F rho sg1 e2 (XRev err) sg2 ->
+    eval_expr F rho sg (EBin op t m e1 e2) (XRev err) sg2
+| E_AndF : forall rho sg e1 e2 sg1,
+    eval_expr F rho sg e1 (XOk (VBool false)) sg1 ->
+    eval_expr F rho sg (EAnd e1 e2) (XOk (VBool false)) sg1
+| E_AndT : forall rho sg e1 e2 sg1 b sg2,
+    eval_expr F rho sg e1 (XOk (VBool true)) sg1 ->
+    eval_expr F rho sg1 e2 (XOk (VBool b)) sg2 ->
+    eval_expr F rho sg (EAnd e1 e2) (XOk (VBool b)) sg2
+| E_AndRev1 : forall rho sg e1 e2 err sg1,
+    eval_expr F rho sg e1 (XRev err) sg1 ->
+    eval_expr F rho sg (EAnd e1 e2) (XRev err) sg1
+| E_AndRev2 : forall rho sg e1 e2 sg1 err sg2,
+    eval_expr F rho sg e1 (XOk (VBool true)) sg1 ->
+    eval_expr F rho sg1 e2 (XRev err) sg2 ->
+    eval_expr F rho sg (EAnd e1 e2) (XRev err) sg2
+| E_OrT : forall rho sg e1 e2 sg1,
+    eval_expr F rho sg e1 (XOk (VBool true)) sg1 ->
+    eval_expr F rho sg (EOr e1 e2) (XOk (VBool true)) sg1
+| E_OrF : forall rho sg e1 e2 sg1 b sg2,
+    eval_expr F rho sg e1 (XOk (VBool false)) sg1 ->
+    eval_expr F rho sg1 e2 (XOk (VBool b)) sg2 ->
+    eval_expr F rho sg (EOr e1 e2) (XOk (VBool b)) sg2
+| E_OrRev1 : forall rho sg e1 e2 err sg1,
+    eval_expr F rho sg e1 (XRev err) sg1 ->
+    eval_expr F rho sg (EOr e1 e2) (XRev err) sg1
+| E_OrRev2 : forall rho sg e1 e2 sg1 err sg2,
+    eval_expr F rho sg e1 (XOk (VBool false)) sg1 ->
+    eval_expr F rho sg1 e2 (XRev err) sg2 ->
+    eval_expr F rho sg (EOr e1 e2) (XRev err) sg2
+| E_Call : forall rho sg f args vs sg1 v sg2,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    call_fun F sg1 f vs (XOk [v]) sg2 ->
+    eval_expr F rho sg (ECall f args) (XOk v) sg2
+| E_CallRev : forall rho sg f args vs sg1 err sg2,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    call_fun F sg1 f vs (XRev err) sg2 ->
+    eval_expr F rho sg (ECall f args) (XRev err) sg2
+| E_CallArgsRev : forall rho sg f args err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    eval_expr F rho sg (ECall f args) (XRev err) sg1
+
+with eval_place (F : frame)
+  : locals -> state -> expr -> xres place -> state -> Prop :=
+| L_Var : forall rho sg x,
+    eval_place F rho sg (EVar x) (XOk (PVar x)) sg
+| L_State : forall rho sg s,
+    eval_place F rho sg (EState s) (XOk (PSt s [])) sg
+| L_Map : forall rho sg e1 e2 s ks sg1 v sg2 k,
+    eval_expr F rho sg e1 (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e2 (XOk v) sg2 ->
+    key_of v = Some k ->
+    eval_place F rho sg (EIndex e1 e2) (XOk (PSt s (ks ++ [SelKey k]))) sg2
+| L_MapRev1 : forall rho sg e1 e2 err sg1,
+    eval_expr F rho sg e1 (XRev err) sg1 ->
+    eval_place F rho sg (EIndex e1 e2) (XRev err) sg1
+| L_MapRev2 : forall rho sg e1 e2 s ks sg1 err sg2,
+    eval_expr F rho sg e1 (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e2 (XRev err) sg2 ->
+    eval_place F rho sg (EIndex e1 e2) (XRev err) sg2
+
+with eval_list (F : frame)
+  : locals -> state -> list expr -> xres (list value) -> state -> Prop :=
+| EL_Nil : forall rho sg,
+    eval_list F rho sg [] (XOk []) sg
+| EL_Cons : forall rho sg e es v sg1 vs sg2,
+    eval_expr F rho sg e (XOk v) sg1 ->
+    eval_list F rho sg1 es (XOk vs) sg2 ->
+    eval_list F rho sg (e :: es) (XOk (v :: vs)) sg2
+| EL_ConsRev1 : forall rho sg e es err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    eval_list F rho sg (e :: es) (XRev err) sg1
+| EL_ConsRev2 : forall rho sg e es v sg1 err sg2,
+    eval_expr F rho sg e (XOk v) sg1 ->
+    eval_list F rho sg1 es (XRev err) sg2 ->
+    eval_list F rho sg (e :: es) (XRev err) sg2
+
+(** E-Call e F-Corpo: ambiente novo com parâmetros e retornos zerados; o
+    corpo termina com [norm] ou [ret]; o resultado são os retornos. *)
+with call_fun (F : frame)
+  : state -> ident -> list value -> xres (list value) -> state -> Prop :=
+| Call_Ok : forall sg f vs fd rho0 o rhof sg' rets,
+    find_fun (c_funs (fr_contract F)) f = Some fd ->
+    init_locals (fd_params fd) (fd_rets fd) vs = Some rho0 ->
+    exec_stmt F (map fst (fd_rets fd)) rho0 sg (SBlock (fd_body fd)) o rhof sg' ->
+    (o = ONorm \/ o = ORet) ->
+    get_rets rhof (fd_rets fd) = Some rets ->
+    call_fun F sg f vs (XOk rets) sg'
+| Call_Rev : forall sg f vs fd rho0 err rhof sg',
+    find_fun (c_funs (fr_contract F)) f = Some fd ->
+    init_locals (fd_params fd) (fd_rets fd) vs = Some rho0 ->
+    exec_stmt F (map fst (fd_rets fd)) rho0 sg (SBlock (fd_body fd)) (ORev err) rhof sg' ->
+    call_fun F sg f vs (XRev err) sg'
+
+with exec_stmt (F : frame)
+  : list ident -> locals -> state -> stmt -> outcome -> locals -> state -> Prop :=
+| S_Decl : forall ys rho sg t x e v sg1,
+    eval_expr F rho sg e (XOk v) sg1 ->
+    exec_stmt F ys rho sg (SDecl t x (Some e)) ONorm (SMap.set rho x v) sg1
+| S_DeclRev : forall ys rho sg t x e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SDecl t x (Some e)) (ORev err) rho sg1
+| S_Decl0 : forall ys rho sg t x,
+    exec_stmt F ys rho sg (SDecl t x None) ONorm (SMap.set rho x (zero_value t)) sg
+| S_Assign : forall ys rho sg lv e v sg1 l sg2 rho' sg3,
+    eval_expr F rho sg e (XOk v) sg1 ->
+    eval_place F rho sg1 lv (XOk l) sg2 ->
+    store F rho sg2 l v = Some (rho', sg3) ->
+    exec_stmt F ys rho sg (SAssign lv e) ONorm rho' sg3
+| S_AssignRev1 : forall ys rho sg lv e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SAssign lv e) (ORev err) rho sg1
+| S_AssignRev2 : forall ys rho sg lv e v sg1 err sg2,
+    eval_expr F rho sg e (XOk v) sg1 ->
+    eval_place F rho sg1 lv (XRev err) sg2 ->
+    exec_stmt F ys rho sg (SAssign lv e) (ORev err) rho sg2
+| S_Call : forall ys rho sg f args vs sg1 rets sg2,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    call_fun F sg1 f vs (XOk rets) sg2 ->
+    exec_stmt F ys rho sg (SCall f args) ONorm rho sg2
+| S_CallRev : forall ys rho sg f args vs sg1 err sg2,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    call_fun F sg1 f vs (XRev err) sg2 ->
+    exec_stmt F ys rho sg (SCall f args) (ORev err) rho sg2
+| S_CallArgsRev : forall ys rho sg f args err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SCall f args) (ORev err) rho sg1
+| S_Block : forall ys rho sg ss o rho' sg',
+    exec_stmts F ys rho sg ss o rho' sg' ->
+    exec_stmt F ys rho sg (SBlock ss) o (SMap.restrict rho' rho) sg'
+| S_Unchecked : forall ys rho sg ss o rho' sg',
+    exec_stmts F ys rho sg ss o rho' sg' ->
+    exec_stmt F ys rho sg (SUnchecked ss) o (SMap.restrict rho' rho) sg'
+| S_If : forall ys rho sg e s1 s2 b sg1 o rho' sg',
+    eval_expr F rho sg e (XOk (VBool b)) sg1 ->
+    exec_stmt F ys rho sg1 (if b then s1 else s2) o rho' sg' ->
+    exec_stmt F ys rho sg (SIf e s1 s2) o rho' sg'
+| S_IfRev : forall ys rho sg e s1 s2 err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SIf e s1 s2) (ORev err) rho sg1
+| S_WhileF : forall ys rho sg e s sg1,
+    eval_expr F rho sg e (XOk (VBool false)) sg1 ->
+    exec_stmt F ys rho sg (SWhile e s) ONorm rho sg1
+| S_WhileT : forall ys rho sg e s sg1 o rho1 sg2 o' rho' sg',
+    eval_expr F rho sg e (XOk (VBool true)) sg1 ->
+    exec_stmt F ys rho sg1 s o rho1 sg2 ->
+    (o = ONorm \/ o = OCont) ->
+    exec_stmt F ys rho1 sg2 (SWhile e s) o' rho' sg' ->
+    exec_stmt F ys rho sg (SWhile e s) o' rho' sg'
+| S_WhileExit : forall ys rho sg e s sg1 o rho' sg' o',
+    eval_expr F rho sg e (XOk (VBool true)) sg1 ->
+    exec_stmt F ys rho sg1 s o rho' sg' ->
+    loop_exit o = Some o' ->
+    exec_stmt F ys rho sg (SWhile e s) o' rho' sg'
+| S_WhileRev : forall ys rho sg e s err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SWhile e s) (ORev err) rho sg1
+| S_Break : forall ys rho sg,
+    exec_stmt F ys rho sg SBreak OBrk rho sg
+| S_Continue : forall ys rho sg,
+    exec_stmt F ys rho sg SContinue OCont rho sg
+| S_Return0 : forall ys rho sg,
+    exec_stmt F ys rho sg (SReturn None) ORet rho sg
+| S_Return : forall y rho sg e v sg1,
+    eval_expr F rho sg e (XOk v) sg1 ->
+    exec_stmt F [y] rho sg (SReturn (Some e)) ORet (SMap.set rho y v) sg1
+| S_ReturnRev : forall ys rho sg e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SReturn (Some e)) (ORev err) rho sg1
+| S_RequireT : forall ys rho sg e m sg1,
+    eval_expr F rho sg e (XOk (VBool true)) sg1 ->
+    exec_stmt F ys rho sg (SRequire e m) ONorm rho sg1
+| S_RequireF : forall ys rho sg e m sg1,
+    eval_expr F rho sg e (XOk (VBool false)) sg1 ->
+    exec_stmt F ys rho sg (SRequire e m) (ORev (msg_data m)) rho sg1
+| S_RequireRev : forall ys rho sg e m err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SRequire e m) (ORev err) rho sg1
+| S_Revert : forall ys rho sg m,
+    exec_stmt F ys rho sg (SRevert m) (ORev (msg_data m)) rho sg
+| S_AssertT : forall ys rho sg e sg1,
+    eval_expr F rho sg e (XOk (VBool true)) sg1 ->
+    exec_stmt F ys rho sg (SAssert e) ONorm rho sg1
+| S_AssertF : forall ys rho sg e sg1,
+    eval_expr F rho sg e (XOk (VBool false)) sg1 ->
+    exec_stmt F ys rho sg (SAssert e) (ORev (RPanic panic_assert)) rho sg1
+| S_AssertRev : forall ys rho sg e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SAssert e) (ORev err) rho sg1
+
+with exec_stmts (F : frame)
+  : list ident -> locals -> state -> list stmt -> outcome -> locals -> state -> Prop :=
+| SS_Nil : forall ys rho sg,
+    exec_stmts F ys rho sg [] ONorm rho sg
+| SS_Seq : forall ys rho sg s ss rho1 sg1 o rho2 sg2,
+    exec_stmt F ys rho sg s ONorm rho1 sg1 ->
+    exec_stmts F ys rho1 sg1 ss o rho2 sg2 ->
+    exec_stmts F ys rho sg (s :: ss) o rho2 sg2
+| SS_Abrupt : forall ys rho sg s ss o rho1 sg1,
+    exec_stmt F ys rho sg s o rho1 sg1 ->
+    o <> ONorm ->
+    exec_stmts F ys rho sg (s :: ss) o rho1 sg1.
+
+Scheme eval_expr_mut := Induction for eval_expr Sort Prop
+with eval_place_mut := Induction for eval_place Sort Prop
+with eval_list_mut := Induction for eval_list Sort Prop
+with call_fun_mut := Induction for call_fun Sort Prop
+with exec_stmt_mut := Induction for exec_stmt Sort Prop
+with exec_stmts_mut := Induction for exec_stmts Sort Prop.
+
+(** ** Inicializadores e construtor
+
+    Implantação, passos 3 e 4: inicializadores na ordem de declaração, como
+    atribuições [s := e_s] com ambiente local vazio; depois o corpo do
+    construtor (sem retornos). *)
+
+Inductive exec_inits (F : frame) : state -> list var_decl -> xres unit -> state -> Prop :=
+| I_Nil : forall sg,
+    exec_inits F sg [] (XOk tt) sg
+| I_Skip : forall sg vd vds r sg',
+    vd_init vd = None ->
+    exec_inits F sg vds r sg' ->
+    exec_inits F sg (vd :: vds) r sg'
+| I_Init : forall sg vd vds e v sg1 sg2 r sg',
+    vd_init vd = Some e ->
+    eval_expr F SMap.empty sg e (XOk v) sg1 ->
+    write_storage sg1 (fr_this F) (vd_name vd) [] v = Some sg2 ->
+    exec_inits F sg2 vds r sg' ->
+    exec_inits F sg (vd :: vds) r sg'
+| I_InitRev : forall sg vd vds e err sg1,
+    vd_init vd = Some e ->
+    eval_expr F SMap.empty sg e (XRev err) sg1 ->
+    exec_inits F sg (vd :: vds) (XRev err) sg1.
+
+Inductive exec_ctor (F : frame) : state -> option ctor_decl -> list value
+    -> xres unit -> state -> Prop :=
+| C_None : forall sg,
+    exec_ctor F sg None [] (XOk tt) sg
+| C_Ok : forall sg cd vs rho0 o rho' sg',
+    bind_params SMap.empty (cd_params cd) vs = Some rho0 ->
+    exec_stmt F [] rho0 sg (SBlock (cd_body cd)) o rho' sg' ->
+    (o = ONorm \/ o = ORet) ->
+    exec_ctor F sg (Some cd) vs (XOk tt) sg'
+| C_Rev : forall sg cd vs rho0 err rho' sg',
+    bind_params SMap.empty (cd_params cd) vs = Some rho0 ->
+    exec_stmt F [] rho0 sg (SBlock (cd_body cd)) (ORev err) rho' sg' ->
+    exec_ctor F sg (Some cd) vs (XRev err) sg'.
+
+(** ** Transações
+
+    Chamada (regras M2–M4 a partir de uma EOA, sem valor) e implantação. Em
+    todo revert, o estado final é o estado *anterior* à transação. *)
+
+Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
+| Tx_CallInvalid : forall sg from to f args b,
+    tx_valid_common sg from b && valid_addr to = false ->
+    exec_tx P sg (TxCall from to f args b) TxInvalid sg
+(** M2: destino sem código. *)
+| Tx_NoCode : forall sg from to f args b,
+    tx_valid_common sg from b && valid_addr to = true ->
+    has_code sg to = false ->
+    exec_tx P sg (TxCall from to f args b) (TxSuccess []) sg
+(** M3: função [public]/[external]. *)
+| Tx_Fun : forall sg from to f args b acc cn C fd rets sg',
+    tx_valid_common sg from b && valid_addr to = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntFun fd) ->
+    args_ok (fd_params fd) args = true ->
+    call_fun (mkFrame to C from b) sg f args (XOk rets) sg' ->
+    exec_tx P sg (TxCall from to f args b) (TxSuccess rets) sg'
+| Tx_FunRev : forall sg from to f args b acc cn C fd err sg',
+    tx_valid_common sg from b && valid_addr to = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntFun fd) ->
+    args_ok (fd_params fd) args = true ->
+    call_fun (mkFrame to C from b) sg f args (XRev err) sg' ->
+    exec_tx P sg (TxCall from to f args b) (TxReverted err) sg
+(** Argumentos que não decodificam para os tipos do chamado. *)
+| Tx_FunBadArgs : forall sg from to f args b acc cn C fd,
+    tx_valid_common sg from b && valid_addr to = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntFun fd) ->
+    args_ok (fd_params fd) args = false ->
+    exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
+(** M4: getter. *)
+| Tx_Getter : forall sg from to f args b acc cn C vd ks v,
+    tx_valid_common sg from b && valid_addr to = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntGetter vd) ->
+    getter_path (vd_type vd) args = Some ks ->
+    read_storage sg to (vd_name vd) ks = Some (SVal v) ->
+    exec_tx P sg (TxCall from to f args b) (TxSuccess [v]) sg
+| Tx_GetterBadArgs : forall sg from to f args b acc cn C vd,
+    tx_valid_common sg from b && valid_addr to = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntGetter vd) ->
+    getter_path (vd_type vd) args = None ->
+    exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
+(** Sem entrada com esse nome (no M1 não há [fallback]). *)
+| Tx_NoEntry : forall sg from to f args b acc cn C,
+    tx_valid_common sg from b && valid_addr to = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = None ->
+    exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
+(** Implantação. *)
+| Tx_DeployInvalid : forall sg from a c args b,
+    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = false ->
+    exec_tx P sg (TxDeploy from a c args b) TxInvalid sg
+| Tx_DeployUnknown : forall sg from a c args b,
+    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    find_contract P c = None ->
+    exec_tx P sg (TxDeploy from a c args b) TxInvalid sg
+| Tx_DeployBadArgs : forall sg from a c args b C,
+    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    find_contract P c = Some C ->
+    args_ok (ctor_params C) args = false ->
+    exec_tx P sg (TxDeploy from a c args b) (TxReverted RNone) sg
+| Tx_Deploy : forall sg from a c args b C sg1 sg2,
+    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    find_contract P c = Some C ->
+    args_ok (ctor_params C) args = true ->
+    exec_inits (mkFrame a C from b)
+      (ZMap.set sg a (mkAccount None (default_storage (c_vars C))))
+      (c_vars C) (XOk tt) sg1 ->
+    exec_ctor (mkFrame a C from b) sg1 (c_ctor C) args (XOk tt) sg2 ->
+    exec_tx P sg (TxDeploy from a c args b) (TxSuccess []) (set_code sg2 a c)
+| Tx_DeployInitRev : forall sg from a c args b C err sg1,
+    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    find_contract P c = Some C ->
+    args_ok (ctor_params C) args = true ->
+    exec_inits (mkFrame a C from b)
+      (ZMap.set sg a (mkAccount None (default_storage (c_vars C))))
+      (c_vars C) (XRev err) sg1 ->
+    exec_tx P sg (TxDeploy from a c args b) (TxReverted err) sg
+| Tx_DeployCtorRev : forall sg from a c args b C sg1 err sg2,
+    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    find_contract P c = Some C ->
+    args_ok (ctor_params C) args = true ->
+    exec_inits (mkFrame a C from b)
+      (ZMap.set sg a (mkAccount None (default_storage (c_vars C))))
+      (c_vars C) (XOk tt) sg1 ->
+    exec_ctor (mkFrame a C from b) sg1 (c_ctor C) args (XRev err) sg2 ->
+    exec_tx P sg (TxDeploy from a c args b) (TxReverted err) sg.

@@ -22,6 +22,10 @@ de execução.
   código extraído; altere o `.v` e regenere.
 - Na parte executável do Coq, use apenas definições simplesmente tipadas (sem tipos dependentes
   que gerem `unsafeCoerce` na extração).
+- Mapas finitos no Coq só pelas operações de `coq/Maps.v` (`empty`, `get`, `set`, `restrict`),
+  que a extração realiza com `Data.Map`. Nunca dependa da representação em lista (ADR 0006).
+- A formalização cobre por enquanto o fragmento do marco M1. O restante do MiniSol (F3b) entra
+  depois do checkpoint de desempenho, na ordem do ADR 0006.
 - Teoremas obrigatórios (seção 3 do plano) não podem ter `Admitted` na branch principal. Em
   branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
 - Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.

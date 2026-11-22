@@ -1,0 +1,231 @@
+(** * Syntax — sintaxe abstrata anotada do MiniSol (fragmento M1)
+
+    Transcrição da seção "Sintaxe abstrata do núcleo" de
+    [docs/semantica/minisol.tex], na forma *anotada* sobre a qual a semântica
+    da Parte II é definida: literais já calculados e com tipo, operações
+    aritméticas com tipo e modo ([Chk]/[Wrap]) e nomes resolvidos.
+
+    Esta é a F3 restrita ao marco M1 (ADR 0006): tipos [bool], [uintN],
+    [address] e [mapping]; variáveis locais e de estado; funções com chamadas
+    internas; [if], [while], [break], [continue], [return], [unchecked],
+    [require], [revert] e [assert] com mensagem literal; construtor e
+    inicializadores; transações de chamada e de implantação. *)
+
+From Stdlib Require Import ZArith String List.
+Import ListNotations.
+
+Definition ident := string.
+
+(** ** Tipos *)
+
+Inductive ty : Type :=
+| TBool
+| TUint (n : Z)            (** [uintN]; bem formado se [N ∈ {8, 16, ..., 256}] *)
+| TAddress
+| TMapping (k v : ty).     (** só em storage; [k] é tipo valor *)
+
+(** ** Valores
+
+    Todos os tipos valor exceto [bool] são inteiros. [VPtr s ks] é um caminho
+    de storage relativo ao contrato em execução: a variável de estado [s]
+    seguida dos seletores [ks] (seção "Storage" da especificação). No M1 o
+    único seletor é a chave de mapeamento, já codificada como inteiro. *)
+
+Inductive selector : Type :=
+| SelKey (k : Z).
+
+Inductive value : Type :=
+| VBool (b : bool)
+| VInt (z : Z)
+| VPtr (s : ident) (ks : list selector).
+
+(** ** Expressões *)
+
+Inductive env_var : Type :=
+| EvSender | EvTimestamp | EvNumber | EvPrevrandao.
+
+Inductive unop : Type := UNot.
+
+Inductive binop : Type :=
+| BAdd | BSub | BMul | BDiv | BMod
+| BEq | BNe | BLt | BLe | BGt | BGe.
+
+Inductive mode : Type := Chk | Wrap.
+
+Inductive expr : Type :=
+| ELit (t : ty) (v : value)
+| EVar (x : ident)
+| EState (s : ident)
+| EEnv (a : env_var)
+| EUn (op : unop) (e : expr)
+| EBin (op : binop) (t : ty) (m : mode) (e1 e2 : expr)  (** [t]: tipo dos operandos *)
+| EAnd (e1 e2 : expr)
+| EOr (e1 e2 : expr)
+| EIndex (e1 e2 : expr)                                 (** [e1[e2]], [e1] mapeamento *)
+| ECall (f : ident) (args : list expr).                 (** chamada interna *)
+
+(** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
+    são lugares com raiz numa variável (R-LVALUE). *)
+Definition is_place (e : expr) : bool :=
+  match e with
+  | EVar _ | EState _ | EIndex _ _ => true
+  | _ => false
+  end.
+
+(** ** Comandos *)
+
+(** Mensagem de [require]/[revert]: nenhuma, ou uma string literal. *)
+Inductive rmsg : Type :=
+| MNone
+| MStr (s : string).
+
+Inductive stmt : Type :=
+| SDecl (t : ty) (x : ident) (init : option expr)
+| SAssign (lv e : expr)
+| SCall (f : ident) (args : list expr)     (** [do f(args)]: chamada como comando *)
+| SBlock (ss : list stmt)
+| SUnchecked (ss : list stmt)
+| SIf (e : expr) (s1 s2 : stmt)
+| SWhile (e : expr) (s : stmt)
+| SBreak
+| SContinue
+| SReturn (e : option expr)
+| SRequire (e : expr) (m : rmsg)
+| SRevert (m : rmsg)
+| SAssert (e : expr).
+
+(** ** Declarações *)
+
+Inductive visibility : Type := Public | External | Internal | Private.
+
+(** [payable] fica fora do M1, que não modela ether. *)
+Inductive mutability : Type := Pure | View | Nonpayable.
+
+Record var_decl : Type := mkVar {
+  vd_name : ident;
+  vd_type : ty;
+  vd_vis : visibility;
+  vd_init : option expr
+}.
+
+(** Retornos sem nome recebem nomes ocultos na elaboração. *)
+Record fun_decl : Type := mkFun {
+  fd_name : ident;
+  fd_params : list (ident * ty);
+  fd_rets : list (ident * ty);
+  fd_vis : visibility;
+  fd_mut : mutability;
+  fd_body : list stmt        (** o corpo é sempre um bloco *)
+}.
+
+Record ctor_decl : Type := mkCtor {
+  cd_params : list (ident * ty);
+  cd_body : list stmt
+}.
+
+Record contract : Type := mkContract {
+  c_name : ident;
+  c_vars : list var_decl;
+  c_funs : list fun_decl;
+  c_ctor : option ctor_decl
+}.
+
+Definition program : Type := list contract.
+
+(** ** Busca de declarações *)
+
+Fixpoint find_fun (fs : list fun_decl) (f : ident) : option fun_decl :=
+  match fs with
+  | [] => None
+  | fd :: fs' => if String.eqb (fd_name fd) f then Some fd else find_fun fs' f
+  end.
+
+Fixpoint find_var (vs : list var_decl) (s : ident) : option var_decl :=
+  match vs with
+  | [] => None
+  | vd :: vs' => if String.eqb (vd_name vd) s then Some vd else find_var vs' s
+  end.
+
+Fixpoint find_contract (P : program) (c : ident) : option contract :=
+  match P with
+  | [] => None
+  | C :: P' => if String.eqb (c_name C) c then Some C else find_contract P' c
+  end.
+
+(** ** Princípio de indução para expressões
+
+    [ECall] contém uma lista de expressões; o princípio gerado pelo Rocq não
+    dá hipótese de indução para os argumentos. *)
+
+Section ExprInd.
+  Variable P : expr -> Prop.
+  Hypothesis HLit : forall t v, P (ELit t v).
+  Hypothesis HVar : forall x, P (EVar x).
+  Hypothesis HState : forall s, P (EState s).
+  Hypothesis HEnv : forall a, P (EEnv a).
+  Hypothesis HUn : forall op e, P e -> P (EUn op e).
+  Hypothesis HBin : forall op t m e1 e2, P e1 -> P e2 -> P (EBin op t m e1 e2).
+  Hypothesis HAnd : forall e1 e2, P e1 -> P e2 -> P (EAnd e1 e2).
+  Hypothesis HOr : forall e1 e2, P e1 -> P e2 -> P (EOr e1 e2).
+  Hypothesis HIndex : forall e1 e2, P e1 -> P e2 -> P (EIndex e1 e2).
+  Hypothesis HCall : forall f args, Forall P args -> P (ECall f args).
+
+  Fixpoint expr_ind' (e : expr) : P e :=
+    match e with
+    | ELit t v => HLit t v
+    | EVar x => HVar x
+    | EState s => HState s
+    | EEnv a => HEnv a
+    | EUn op e1 => HUn op e1 (expr_ind' e1)
+    | EBin op t m e1 e2 => HBin op t m e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | EAnd e1 e2 => HAnd e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | EOr e1 e2 => HOr e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | EIndex e1 e2 => HIndex e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | ECall f args =>
+        HCall f args
+          ((fix go (l : list expr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (expr_ind' a) (go l')
+              end) args)
+    end.
+End ExprInd.
+
+Section StmtInd.
+  Variable P : stmt -> Prop.
+  Hypothesis HDecl : forall t x init, P (SDecl t x init).
+  Hypothesis HAssign : forall lv e, P (SAssign lv e).
+  Hypothesis HCall : forall f args, P (SCall f args).
+  Hypothesis HBlock : forall ss, Forall P ss -> P (SBlock ss).
+  Hypothesis HUnchecked : forall ss, Forall P ss -> P (SUnchecked ss).
+  Hypothesis HIf : forall e s1 s2, P s1 -> P s2 -> P (SIf e s1 s2).
+  Hypothesis HWhile : forall e s, P s -> P (SWhile e s).
+  Hypothesis HBreak : P SBreak.
+  Hypothesis HContinue : P SContinue.
+  Hypothesis HReturn : forall e, P (SReturn e).
+  Hypothesis HRequire : forall e m, P (SRequire e m).
+  Hypothesis HRevert : forall m, P (SRevert m).
+  Hypothesis HAssert : forall e, P (SAssert e).
+
+  Fixpoint stmt_ind' (s : stmt) : P s :=
+    let fix go (l : list stmt) : Forall P l :=
+      match l with
+      | [] => Forall_nil P
+      | a :: l' => Forall_cons a (stmt_ind' a) (go l')
+      end in
+    match s with
+    | SDecl t x init => HDecl t x init
+    | SAssign lv e => HAssign lv e
+    | SCall f args => HCall f args
+    | SBlock ss => HBlock ss (go ss)
+    | SUnchecked ss => HUnchecked ss (go ss)
+    | SIf e s1 s2 => HIf e s1 s2 (stmt_ind' s1) (stmt_ind' s2)
+    | SWhile e s1 => HWhile e s1 (stmt_ind' s1)
+    | SBreak => HBreak
+    | SContinue => HContinue
+    | SReturn e => HReturn e
+    | SRequire e m => HRequire e m
+    | SRevert m => HRevert m
+    | SAssert e => HAssert e
+    end.
+End StmtInd.

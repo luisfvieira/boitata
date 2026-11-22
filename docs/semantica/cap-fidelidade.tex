@@ -35,8 +35,9 @@ programas ou cenários que dependam delas.
 
 \subsection{Teoremas}
 
-Os teoremas obrigatórios da seção~3 do plano, enunciados sobre os juízos desta parte. Na F3,
-os enunciados serão ajustados à forma exata das definições em Coq.
+Os teoremas obrigatórios da seção~3 do plano, enunciados sobre os juízos desta parte. A F3
+os provou em Rocq para o fragmento do marco M1 (ADR~0006); a correspondência está na
+seção~\ref{sec:rocq}.
 
 \begin{enumerate}[label=\textbf{T\arabic*.}, nosep, leftmargin=*]
   \item \textbf{Correção do interpretador.} Para expressões, comandos, chamadas de mensagem e
@@ -71,3 +72,48 @@ os enunciados serão ajustados à forma exata das definições em Coq.
   \item independência de ordem (seção~\ref{sec:disciplina}).
 \end{itemize}
 Cada um será testado com QuickChick antes da prova (CLAUDE.md).
+
+\subsection{Correspondência com a formalização em Rocq}
+\label{sec:rocq}
+
+A F3 transcreve esta parte para \texttt{coq/}, por enquanto no fragmento do marco M1:
+\texttt{bool}, $\tuint{N}$, \texttt{address}, mapeamentos, funções e chamadas internas,
+\texttt{require}/\texttt{revert}/\texttt{assert} com mensagem literal, laços, construtor e
+transações (ADR~0006). A sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as
+regras com $\convi$ ou $\passa$ exigem ali tipos idênticos, porque as conversões já estão
+explícitas. O restante do MiniSol entra na F3b, depois do checkpoint de desempenho do M1.
+
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.36\textwidth}>{\raggedright\arraybackslash}p{0.58\textwidth}@{}}
+\toprule
+especificação & Rocq \\
+\midrule
+valores, storage, $\Phi$, $\varepsilon$, $o$ & \texttt{Values.v}, \texttt{State.v} \\
+$\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
+  \texttt{Semantics.v}: \texttt{eval\_expr}, \texttt{eval\_place}, \texttt{call\_fun}, \texttt{exec\_stmt}, \texttt{exec\_tx} \\
+interpretador com fuel & \texttt{Interp.v}: \texttt{eval\_e}, \texttt{exec\_s}, \texttt{interp\_tx} \\
+regras T-*, L-*, S-*, F-*, R-EFFECTS, R-SHADOW & \texttt{Typing.v} \\
+type checker & \texttt{Typecheck.v}: \texttt{typecheck} \\
+T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
+T2 e completude & \texttt{Completeness.v}: \texttt{exec\_tx\_det}, \texttt{interp\_tx\_complete} \\
+T3 & \texttt{TypeSafety.v}: \texttt{interp\_tx\_safe} \\
+T4 & \texttt{Typecheck.v}: \texttt{typecheck\_correct} \\
+T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Diferenças de forma, todas equivalentes para programas bem tipados:
+\begin{itemize}[nosep]
+  \item \textsf{carrega} escolhe entre ler o valor e devolver o caminho pela forma da árvore
+        de storage, e não pelo tipo anotado da expressão;
+  \item o esquema de propagação de revert vira uma regra por premissa que pode reverter, e
+        \texttt{require}/\texttt{assert} têm uma regra para cada valor da condição;
+  \item o corpo de funções e construtores é uma lista de comandos, executada como bloco;
+  \item T3 é enunciado sobre o interpretador: para programa bem tipado e estado bem formado,
+        o resultado nunca é \texttt{Stuck}, e o estado final continua bem formado;
+  \item T2 sai da completude do interpretador, provada na forma ``o resultado vale para todo
+        fuel a partir de um certo $n$''.
+\end{itemize}
+

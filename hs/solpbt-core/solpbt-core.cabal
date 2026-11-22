@@ -11,20 +11,26 @@ common shared
 
 -- Código gerado por `make -C coq` e não versionado (ADR 0002). Biblioteca
 -- interna e privada: só os wrappers SolPbt.Core.* a usam; -w porque o código
--- extraído não segue o -Wall do projeto.
+-- extraído não segue o -Wall do projeto. `containers` realiza os mapas finitos
+-- (ADR 0006).
 library extracted
   default-language: Haskell2010
   hs-source-dirs:   extracted
   exposed-modules:  Extracted
-  build-depends:    base >=4.18 && <5
+  build-depends:
+    , base        >=4.18 && <5
+    , containers  >=0.6
   ghc-options:      -w
 
 library
   import:           shared
   hs-source-dirs:   src
-  exposed-modules:  SolPbt.Core.Hello
+  exposed-modules:
+    SolPbt.Core.Examples
+    SolPbt.Core.Interp
   build-depends:
     , base                   >=4.18 && <5
+    , containers             >=0.6
     , solpbt-core:extracted
 
 test-suite solpbt-core-test
@@ -34,6 +40,7 @@ test-suite solpbt-core-test
   main-is:          Main.hs
   build-depends:
     , base
+    , containers
     , QuickCheck        >=2.14
     , solpbt-core
     , tasty             >=1.4

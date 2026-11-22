@@ -59,9 +59,10 @@ interpretador, um gerador de código Solidity e a integração com o QuickCheck.
 solpbt/
   CLAUDE.md
   docs/            PLANO.md · semantica/ (LaTeX: minisol.tex) · decisoes/ (ADRs)
-  coq/             Syntax.v · Types.v · Values.v · State.v · Semantics.v (relacional)
-                   Interp.v (funcional, fuel) · Typecheck.v · Soundness.v · Completeness.v
-                   Properties.v (teoremas da seção 3) · Extract.v
+  coq/             Maps.v · Syntax.v · Values.v · State.v · Semantics.v (relacional)
+                   Interp.v (funcional, fuel) · Typing.v · Typecheck.v · Soundness.v
+                   Completeness.v · TypeSafety.v · Properties.v · ExtrSolPbt.v · Extract.v
+                   qc/ (QuickChick)
   cabal.project    pacotes em hs/*
   hs/
     solpbt-core/   código extraído (extracted/, gerado) + wrappers (Data.Map, Integer, API de execução)
@@ -70,7 +71,7 @@ solpbt/
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
     solpbt-cli/    executável `solpbt`
     solpbt-difftest/ teste diferencial (só CI)
-  examples/        Adoption · MyToken · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
+  examples/        Adoption · MyToken (+ MyTokenM1) · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
@@ -105,8 +106,28 @@ como caminhos, memória é um heap com alocação determinística, e as chamadas
 ABI abstrata. Cada fato de execução usado está confirmado no EVM pelos testes de
 `tests/semantica/`, rodados no CI com os geradores legado e via-IR.
 
-**Base de confiança (sem prova):** kernel do Coq, extração, GHC, realizadores de mapas, e o
-Haskell fora do núcleo (EDSL, parser, pretty-printer, motor PBT), coberto por testes.
+**Formalização no fragmento M1 (F3)** ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md)): os
+cinco teoremas obrigatórios estão provados sem axiomas para o fragmento do marco M1:
+`bool`, `uintN`, `address`, `mapping`, funções e chamadas internas, `require`/`revert`/`assert`,
+laços, construtor e transações. A completude do interpretador também está provada, e o
+determinismo sai dela. A sintaxe Rocq é a forma anotada da especificação. Os mapas finitos
+são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, depois do
+checkpoint de desempenho do M1.
+
+| Teorema | Arquivo | Enunciado principal |
+|---------|---------|---------------------|
+| 1. Correção do interpretador | `Soundness.v` | `interp_tx_sound` |
+| 2. Determinismo | `Completeness.v` | `exec_tx_det` (e um por juízo) |
+| 3. Segurança de tipos | `TypeSafety.v` | `interp_tx_safe` |
+| 4. Correção do type checker | `Typecheck.v` | `typecheck_correct` |
+| 5. Atomicidade do revert | `Properties.v` | `tx_revert_atomic` |
+| Completude (desejável) | `Completeness.v` | `interp_tx_complete` |
+| Checked sem wrap (desejável) | `Values.v` | `checked_no_wrap` |
+
+**Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
+`coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
+comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
+motor PBT), coberto por testes.
 
 ## 4. Escopo do MiniSol
 
@@ -148,7 +169,7 @@ Haskell escrito à mão, com o extraído como oráculo diferencial). Nada se per
 | F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
-| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v` | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução | Testes unitários Adoption/MyToken passam |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, elaboração para Core | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
