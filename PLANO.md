@@ -1,0 +1,166 @@
+# Plano de implementação — Testes baseados em propriedades para contratos Solidity
+
+Base: monografia "Uso de testes baseados em propriedades para verificação de contratos
+inteligentes da plataforma Ethereum" (L. F. L. A. Vieira, orient. R. G. Ribeiro, UFOP, fev/2018).
+O documento é a **Monografia I** (proposta); não existe versão final. Decisões que o texto
+não tomou estão registradas aqui.
+
+**Motivação do trabalho original:** contratos inteligentes movimentam valores altos e são
+imutáveis depois de publicados, então erros precisam ser encontrados antes. Verificação formal
+e análise estática exigem especialistas que a maioria das equipes não tem. **Objetivo:** avaliar
+a eficácia de testes baseados em propriedades (QuickCheck) para encontrar falhas em contratos
+Solidity, por meio de uma EDSL Haskell tipada, uma semântica operacional formal com
+interpretador, um gerador de código Solidity e a integração com o QuickCheck.
+
+## 1. Decisões
+
+| # | Tema | Decisão |
+|---|------|---------|
+| D1 | Objetivo | Ferramenta útil no dia a dia para desenvolvedores Solidity |
+| D2 | Versão alvo | Solidity 0.8.x mais recente (aritmética checked por padrão; `unchecked` modelado). Acompanhar a 0.9 |
+| D3 | Escopo de execução | **Apenas o MiniSol** (interpretador formal). Backend EVM é trabalho futuro |
+| D4 | Chamadas entre contratos | Incluídas no MiniSol (reentrância, contratos atacantes) |
+| D5 | Herança | Fora do MiniSol inicial; trabalho futuro |
+| D6 | Entrada | **Ambas**: EDSL Haskell tipada e parser de `.sol` (subconjunto MiniSol) |
+| D7 | Propriedades | Interface principal em Solidity: funções `invariant_*` / `property_*` no contrato de teste, lidas pelo parser. API Haskell para casos avançados |
+| D8 | Estudo de caso | BlackJack escrito do zero (versão correta + variantes vulneráveis) |
+| D9 | Arquitetura formal | **Coq/Rocq é a fonte da verdade**: sintaxe, tipos, semântica e interpretador em Coq, extraídos para Haskell. O código que roda é o código provado |
+| D10 | Semântica | Regras em papel (LaTeX) = semântica **relacional** em Coq + semântica **funcional** (interpretador com fuel) + prova de que concordam |
+| D11 | Tipos | AST extrinsecamente tipada em Coq + relação de tipagem + type checker provado correto. GADTs só na EDSL Haskell |
+| D12 | Teoremas | Ver seção 3 |
+| D13 | Fidelidade ao Solidity real | Teste diferencial no CI contra `solc` + EVM (infraestrutura de teste, não recurso da ferramenta) |
+| D14 | Repositório e ambiente | GitHub; desenvolvimento no Claude Code local; toolchain default GHCup + cabal, opam para Coq/Rocq |
+
+## 2. Arquitetura
+
+```
+ .sol (MiniSol + invariant_*) ──parser──► AST não tipada ─┐
+                                                          ▼
+ EDSL Haskell tipada (GADTs) ──elaboração──────────► Core AST ──► type checker (Coq → Haskell)
+                                                          │
+                              ┌───────────────────────────┴──────────────┐
+                              ▼                                          ▼
+                Interpretador (Coq → Haskell)              Pretty-printer → .sol
+                              │
+                              ▼
+                      Motor PBT: geradores · sequências de transações · atores e
+                      contratos atacantes · ambiente (timestamp, value) · shrinking
+                              │
+                 relatório + contraexemplo exportado como teste Foundry
+
+ Só no CI (teste diferencial): programas e sequências aleatórios → resultado esperado pelo
+ interpretador → teste Foundry gerado → `solc` + `forge test` → divergência = bug na semântica,
+ na extração ou no pretty-printer.
+```
+
+### Estrutura do repositório
+
+```
+solpbt/
+  CLAUDE.md
+  docs/            PLANO.md · semantica/ (LaTeX) · decisoes/ (ADRs)
+  coq/             Syntax.v · Types.v · Values.v · State.v · Semantics.v (relacional)
+                   Interp.v (funcional, fuel) · Typecheck.v · Soundness.v · Completeness.v
+                   Properties.v (teoremas da seção 3) · Extract.v
+  hs/
+    solpbt-core/   código extraído + wrappers (Data.Map, Integer, API de execução)
+    solpbt-edsl/   AST tipada com GADTs/DataKinds + elaboração para Core
+    solpbt-syntax/ AST não tipada, parser (megaparsec), pretty-printer (prettyprinter)
+    solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
+    solpbt-cli/    executável `solpbt`
+    solpbt-difftest/ teste diferencial (só CI)
+  examples/        Adoption · MyToken · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
+  experiments/     mutação, comparação com Echidna/Foundry/Medusa
+```
+
+## 3. Formalização em Coq
+
+- **Semântica relacional** big-step: transcrição das regras do documento LaTeX.
+- **Semântica funcional**: interpretador com *fuel*; esgotamento gera `OutOfFuel`, distinto de `Revert`.
+- **Representações**: inteiros como `Z`, com checagem de faixa (checked) e módulo 2ⁿ (`unchecked`);
+  mapas por interface abstrata realizada com `Data.Map` na extração; `Z`/`N` → `Integer`.
+- **Extração**: só definições simplesmente tipadas na parte executável, para evitar `unsafeCoerce`.
+
+**Teoremas obrigatórios** (sem `Admitted` na branch principal):
+1. Correção do interpretador: `interp fuel s = Ok r -> s ⇓ r`.
+2. Determinismo da semântica relacional.
+3. Segurança de tipos: programa bem tipado termina em sucesso, `Revert` ou `OutOfFuel`, nunca em erro de tipo.
+4. Correção do type checker em relação à relação de tipagem.
+5. Atomicidade do revert: transação revertida deixa o estado global intacto.
+
+**Teoremas desejáveis:** completude (`s ⇓ r -> exists fuel, interp fuel s = Ok r`), conservação
+de ether, aritmética checked nunca dá wrap.
+
+Conjecturas são testadas com **QuickChick** antes de serem provadas.
+
+**Base de confiança (sem prova):** kernel do Coq, extração, GHC, realizadores de mapas, e o
+Haskell fora do núcleo (EDSL, parser, pretty-printer, motor PBT), coberto por testes.
+
+## 4. Escopo do MiniSol
+
+**Incluído:** `bool`, `uintN`/`intN` (8..256), `address`/`address payable`, `bytesN`; `mapping`,
+arrays fixos e dinâmicos, `struct`, `enum`; variáveis de estado; funções com visibilidade
+(`public`/`external`/`internal`/`private`) e mutabilidade (`view`/`pure`/`payable`); `constructor`;
+modificadores; `require`/`revert`/`assert`, erros customizados; `unchecked`; eventos e `emit`;
+`msg.sender`/`msg.value`/`block.timestamp`/`block.number`/`block.prevrandao`; saldos em ether;
+chamadas externas entre contratos, `receive`/`fallback`, `call{value:}`, propagação de revert e
+`try/catch`; laços.
+
+**Fora:** ver seção 8. O parser rejeita recursos fora do escopo com mensagem clara.
+
+Correções em relação à monografia: as definições de visibilidade da seção 2.3.2 estão erradas
+(seguir a documentação oficial); a EDSL restringe valores a tipos Solidity (`SolType a`);
+inteiros são de 256 bits, não `Int`.
+
+## 5. Fases
+
+**Marco M1: fatia vertical** (F0–F4 e F8 em versão mínima): `uint256`, `mapping`, `require`,
+funções, uma transação → Coq (relacional + funcional + correção) → extração → interpretador →
+PBT simples sobre o MyToken.
+**Checkpoint de desempenho no M1:** medir transações/s do interpretador extraído no MyToken
+contra um limite definido na F0. Se ficar abaixo, migrar para a arquitetura B (interpretador
+Haskell escrito à mão, com o extraído como oráculo diferencial). Nada se perde na troca.
+
+| Fase | Entregável | Pronto quando |
+|------|------------|---------------|
+| F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
+| F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
+| F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v` | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução | Testes unitários Adoption/MyToken passam |
+| F5 EDSL tipada | GADTs + DataKinds, combinadores, elaboração para Core | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
+| F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
+| F7 Parser | `.sol` (MiniSol) → AST → type checker → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |
+| F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
+| F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` | N mil programas sem divergência (ou divergências documentadas) |
+| F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |
+| F11 Estudos de caso e experimentos | BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
+| F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |
+
+## 6. Riscos
+
+- **Interpretador extraído lento para PBT.** Mitigação: checkpoint no M1 e saída para a arquitetura B.
+- **Esforço das provas com chamadas entre contratos** (recursão mútua, fuel, rollback).
+  Mitigação: M1 sem chamadas externas; provas podem atrasar em branches de trabalho.
+- **Semântica divergente do Solidity real.** Mitigação: teste diferencial contínuo no CI (F9).
+- **Escopo limitado ao MiniSol** reduz o uso no dia a dia. Mitigação: mensagens claras para
+  recursos não suportados; backend EVM planejado como trabalho futuro.
+- **Sobreposição com Echidna/Foundry/Medusa.** Diferencial: motor com semântica provada,
+  EDSL tipada e validação diferencial do modelo.
+
+## 7. Ambiente de desenvolvimento
+
+Desenvolvimento no **Claude Code** (terminal local), com o repositório no GitHub como fonte da
+verdade. O workspace em nuvem do claude.ai não alcança Hackage, opam, o cache do Nix nem os
+binários do `solc`. Este plano fica no projeto "Solidity-Ethereum-Mono1" do claude.ai e em
+`docs/PLANO.md` no repositório.
+
+## 8. Trabalho futuro
+
+Backend EVM (via hevm) para contratos fora do MiniSol; herança; bibliotecas; assembly inline;
+`delegatecall`; criação de contratos por contrato; gas exato; ABI encoding no interpretador.
+
+## 9. Questões em aberto (resolver na F0)
+
+- Coq 8.x ou Rocq 9.x (default: versão estável mais recente compatível com QuickChick).
+- Limite de desempenho do checkpoint do M1.

@@ -1,0 +1,28 @@
+# solpbt — contexto para o Claude Code
+
+Ferramenta de testes baseados em propriedades (estilo QuickCheck) para contratos Solidity,
+baseada na monografia de L. F. L. A. Vieira (UFOP, 2018) e atualizada para o ecossistema atual.
+**Leia `docs/PLANO.md` antes de qualquer tarefa**: ele tem as decisões (D1–D14), a arquitetura,
+a formalização em Coq, o escopo do MiniSol e as fases F0–F12.
+
+## Regras do projeto
+
+- Siga a ordem das fases e o marco M1 (fatia vertical) antes de ampliar o escopo. No fim do M1,
+  faça o checkpoint de desempenho descrito no plano antes de continuar.
+- Escopo: só o MiniSol. Backend EVM, herança e demais itens da seção 8 do plano são trabalho
+  futuro; não os implemente sem uma decisão nova registrada.
+- Alvo: Solidity 0.8.x mais recente. A semântica segue a documentação oficial do Solidity, não
+  as definições da monografia (a seção 2.3.2 dela tem erros de visibilidade).
+- Coq/Rocq é a fonte da verdade: sintaxe, tipos, type checker, semântica relacional e
+  interpretador ficam em `coq/` e são extraídos para `hs/solpbt-core/`. Nunca edite à mão o
+  código extraído; altere o `.v` e regenere.
+- Na parte executável do Coq, use apenas definições simplesmente tipadas (sem tipos dependentes
+  que gerem `unsafeCoerce` na extração).
+- Teoremas obrigatórios (seção 3 do plano) não podem ter `Admitted` na branch principal. Em
+  branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
+- Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.
+- Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI).
+- Testes: `cabal test` (Haskell), `make -C coq` (Coq), golden tests em `hs/solpbt-syntax/test/golden`,
+  teste diferencial em `hs/solpbt-difftest` (solc + forge).
+- Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.
+- Código e identificadores em inglês; documentação em português.
