@@ -9,7 +9,7 @@ que percorre a cadeia Rocq → extração → Haskell → CI.
 
 ## Toolchain
 
-Versões fixadas em [ADR 0001](docs/decisoes/0001-toolchain.md): Rocq 9.3 + QuickChick 2.2.0,
+Versões fixadas em [ADR 0001](docs/decisoes/0001-toolchain.md): Rocq 9.1 + QuickChick 2.2.0,
 GHC 9.10.3, cabal 3.16.1.0, Foundry (stable) com solc 0.8.39.
 
 Para instalar tudo no `$HOME`, sem sudo (cerca de 6 GB):

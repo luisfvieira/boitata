@@ -10,7 +10,7 @@ concurrency:
 
 # Versões fixadas: ver docs/decisoes/0001-toolchain.md
 env:
-  ROCQ_IMAGE: rocq/rocq-prover:9.3
+  ROCQ_IMAGE: rocq/rocq-prover:9.1
   QUICKCHICK_VERSION: 2.2.0
   GHC_VERSION: 9.10.3
   CABAL_VERSION: 3.16.1.0

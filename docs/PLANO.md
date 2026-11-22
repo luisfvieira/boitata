@@ -165,7 +165,7 @@ Backend EVM (via hevm) para contratos fora do MiniSol; herança; bibliotecas; as
 
 ## 9. Questões resolvidas na F0
 
-- **Coq 8.x ou Rocq 9.x:** Rocq 9.3 + QuickChick 2.2.0. Versões de toda a toolchain em
+- **Coq 8.x ou Rocq 9.x:** Rocq 9.1 + QuickChick 2.2.0 (9.2+ bloqueado pelo `coq-simple-io` publicado). Versões de toda a toolchain em
   [ADR 0001](decisoes/0001-toolchain.md).
 - **Limite de desempenho do checkpoint do M1:** 1 000 tx/s no MyToken, com a metodologia
   definida em [ADR 0003](decisoes/0003-limite-desempenho-m1.md).
