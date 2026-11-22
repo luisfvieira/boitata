@@ -1,0 +1,74 @@
+\section{Léxico}
+\label{sec:lexico}
+
+O texto-fonte é UTF-8. Espaços em branco e comentários separam tokens e são descartados:
+comentários de linha (\tm{//}\,\dots) e de bloco (\tm{/*}\,\dots\,\tm{*/}), incluindo os de
+NatSpec (\tm{///}, \tm{/**}). A linha \texttt{SPDX-License-Identifier} é um comentário comum.
+
+\subsection{Identificadores e palavras reservadas}
+
+Um identificador casa com \texttt{[A-Za-z\$\_][A-Za-z0-9\$\_]*}, exceto o token \tm{\_}
+isolado (o \emph{placeholder} dos modificadores) e as palavras abaixo. As palavras-chave usadas
+pelo MiniSol são:
+
+\begin{quote}\small\raggedright
+\kw{contract} \kw{interface} \kw{struct} \kw{enum} \kw{event} \kw{error} \kw{modifier}
+\kw{function} \kw{constructor} \kw{receive} \kw{fallback} \kw{returns} \kw{return} \kw{if}
+\kw{else} \kw{while} \kw{do} \kw{for} \kw{break} \kw{continue} \kw{emit} \kw{revert}
+\kw{try} \kw{catch} \kw{unchecked} \kw{delete} \kw{new} \kw{true} \kw{false} \kw{public}
+\kw{external} \kw{internal} \kw{private} \kw{pure} \kw{view} \kw{payable} \kw{constant}
+\kw{immutable} \kw{indexed} \kw{memory} \kw{storage} \kw{mapping} \kw{type} \kw{pragma}
+\kw{bool} \kw{address} \kw{string} \kw{uint} \kw{int} \kw{uint}$N$ \kw{int}$N$
+\kw{bytes}$M$ \kw{wei} \kw{gwei} \kw{ether} \kw{seconds} \kw{minutes} \kw{hours}
+\kw{days} \kw{weeks}.
+\end{quote}
+
+\noindent As demais palavras-chave e reservadas do Solidity (\kw{calldata}, \kw{is},
+\kw{abstract}, \kw{library}, \kw{using}, \kw{assembly}, \kw{virtual}, \kw{override},
+\kw{anonymous}, \kw{transient}, \kw{fixed}, \kw{ufixed}, \kw{after}, \kw{alias}, \kw{apply},
+\kw{auto}, \kw{byte}, \kw{case}, \kw{copyof}, \kw{default}, \kw{define}, \kw{final},
+\kw{implements}, \kw{in}, \kw{inline}, \kw{let}, \kw{macro}, \kw{match}, \kw{mutable},
+\kw{null}, \kw{of}, \kw{partial}, \kw{promise}, \kw{reference}, \kw{relocatable},
+\kw{sealed}, \kw{sizeof}, \kw{static}, \kw{supports}, \kw{switch}, \kw{typedef},
+\kw{typeof}, \kw{var}) também não podem ser identificadores. Quando aparecem, o parser
+indica o recurso correspondente fora do escopo (seção~\ref{sec:fora}).
+
+Os \textbf{nomes predefinidos} \tm{msg}, \tm{block}, \tm{tx}, \tm{this}, \tm{super},
+\tm{abi}, \tm{require}, \tm{assert}, \tm{revert}, \tm{keccak256}, \tm{sha256},
+\tm{ripemd160}, \tm{ecrecover}, \tm{addmod}, \tm{mulmod}, \tm{gasleft}, \tm{blockhash},
+\tm{blobhash}, \tm{selfdestruct}, \tm{Error} e \tm{Panic} não podem ser redeclarados
+(\rref{R-SHADOW}). O \texttt{solc} só emite um aviso nesses casos.
+
+\subsection{Literais}
+
+\paragraph{Booleanos.} \kw{true} e \kw{false}.
+
+\paragraph{Números.} Literais decimais: dígitos com \tm{\_} opcional \emph{entre} dígitos,
+parte fracionária opcional e expoente opcional (\tm{e} ou \tm{E}, com sinal opcional):
+\tm{42}, \tm{1\_000}, \tm{2.5e3}, \tm{1e18}. Literais hexadecimais: \tm{0x} seguido de
+dígitos hexadecimais, com \tm{\_} opcional entre dígitos.
+
+Um literal hexadecimal de exatamente 40 dígitos é um \emph{literal de endereço} no Solidity
+(e um erro, se o checksum EIP-55 estiver errado). O MiniSol não aceita literais
+hexadecimais de 40 dígitos (\rref{R-ADDRESS-LITERAL}); use
+\texttt{address(uint160(\dots))}.
+
+\paragraph{Unidades.} Um literal \emph{decimal} pode ser seguido de uma unidade: \kw{wei}~($1$),
+\kw{gwei}~($10^{9}$), \kw{ether}~($10^{18}$), \kw{seconds}~($1$), \kw{minutes}~($60$),
+\kw{hours}~($3600$), \kw{days}~($86400$) ou \kw{weeks}~($604800$). O \texttt{solc} proíbe
+unidades depois de literais hexadecimais.
+
+\paragraph{Valor.} O valor de um literal numérico é o número racional que ele denota
+multiplicado pela unidade, que deve resultar num \emph{inteiro} $z$ com $|z| < 2^{512}$
+(\rref{R-LITERAL}). Por exemplo, \tm{1.5 ether} e \tm{2.5e3} são válidos. Um literal
+hexadecimal com $d$ dígitos e valor $z$ tem tipo $\thex{z}{d}$; um decimal tem tipo
+$\tlit{z}$ (seção~\ref{sec:tipos-literais}).
+
+\paragraph{Strings.} Delimitadas por \tm{"} ou \tm{'}. O conteúdo é formado por caracteres
+ASCII imprimíveis e pelos escapes \tm{\textbackslash\textbackslash}, \tm{\textbackslash'},
+\tm{\textbackslash"}, \tm{\textbackslash n}, \tm{\textbackslash r}, \tm{\textbackslash t},
+\tm{\textbackslash x}$hh$, \tm{\textbackslash u}$hhhh$ (codificado em UTF-8) e
+\tm{\textbackslash}\emph{nova-linha} (continuação). O prefixo \kw{unicode} admite qualquer
+caractere UTF-8: \tm{unicode"ação"}. Literais adjacentes são concatenados. Um literal denota
+uma sequência de bytes $s$ e tem tipo $\tslit{s}$. Literais de bytes em hexadecimal
+(\tm{hex"12ab"}) não são aceitos (\rref{R-HEX-STRING}).

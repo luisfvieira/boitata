@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: UNLICENSED
+// solc: error Function declared as pure, but this expression (potentially) reads from the environment or state
+// minisol: reject type
+// msg.sender em função pure.
+pragma solidity ^0.8.0;
+
+contract C { function f() public pure returns (address) { return msg.sender; } }

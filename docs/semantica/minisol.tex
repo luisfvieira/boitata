@@ -1,0 +1,48 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[shorthands=off,brazil]{babel}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,stmaryrd}
+\usepackage{mathpartir}
+\usepackage{longtable,booktabs,array}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\input{macros}
+
+\title{MiniSol: sintaxe e sistema de tipos\\[0.3em]
+  \large Especificação --- Fase 1 do solpbt}
+\author{Projeto solpbt}
+\date{Alvo: Solidity 0.8.39 \quad$\cdot$\quad versão de novembro de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  \noindent O MiniSol é o subconjunto de Solidity~0.8.x executado pelo interpretador formal do
+  solpbt. Este documento define o léxico e a sintaxe concreta (o que o parser aceita), a sintaxe
+  abstrata do núcleo (o que é formalizado em Rocq), os tipos, as conversões e as regras de
+  tipagem, e as restrições estáticas que o MiniSol impõe além das do compilador. O princípio
+  central é que o MiniSol é um subconjunto \emph{fiel}: todo programa aceito também é aceito
+  pelo \texttt{solc}~0.8.39, e terá a mesma semântica nos dois geradores de código. A semântica
+  operacional (Fase~2) será acrescentada a este documento.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+\input{cap-introducao}
+\input{cap-lexico}
+\input{cap-sintaxe-concreta}
+\input{cap-sintaxe-abstrata}
+\input{cap-tipos}
+\input{cap-tipagem}
+\input{cap-restricoes}
+\input{cap-cobertura}
+
+\end{document}

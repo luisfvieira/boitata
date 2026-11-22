@@ -1,0 +1,108 @@
+% Macros da especificação do MiniSol.
+
+% ---------------------------------------------------------------- cores
+\definecolor{termcolor}{RGB}{0,70,140}
+\definecolor{tagcolor}{RGB}{150,40,0}
+
+% ---------------------------------------------------------------- sintaxe concreta
+\newcommand{\nt}[1]{\ensuremath{\langle}\textit{#1}\ensuremath{\rangle}}
+\newcommand{\kw}[1]{\textcolor{termcolor}{\texttt{\textbf{#1}}}}
+\newcommand{\tm}[1]{\textcolor{termcolor}{\texttt{#1}}}
+\newcommand{\gor}{\ensuremath{\;\mid\;}}
+\newcommand{\gstar}{\ensuremath{^{*}}}
+\newcommand{\gplus}{\ensuremath{^{+}}}
+\newcommand{\gopt}{\ensuremath{^{?}}}
+\newcommand{\gl}{\ensuremath{\big(}}
+\newcommand{\gr}{\ensuremath{\big)}}
+\newcommand{\produz}{\ensuremath{::=}}
+\newenvironment{gramatica}%
+  {\par\smallskip\noindent\begin{longtable}{@{}>{\raggedleft\arraybackslash}p{0.25\textwidth}@{\ \ }c@{\ \ }>{\raggedright\arraybackslash}p{0.66\textwidth}@{}}}%
+  {\end{longtable}\par\smallskip}
+
+% ---------------------------------------------------------------- identificadores de restrição
+% \rdef marca a definição de um identificador de restrição (lida por
+% scripts/check-corpus.py); \rref é uma referência a ele.
+\newcommand{\rdef}[1]{\textcolor{tagcolor}{\texttt{\textbf{#1}}}}
+\newcommand{\rref}[1]{\textcolor{tagcolor}{\texttt{#1}}}
+
+% ---------------------------------------------------------------- tipos
+\newcommand{\tbool}{\mathsf{bool}}
+\newcommand{\tuint}[1]{\mathsf{uint}_{#1}}
+\newcommand{\tint}[1]{\mathsf{int}_{#1}}
+\newcommand{\tintS}[1]{\mathsf{int}^{\pm}_{#1}}
+\newcommand{\taddr}{\mathsf{address}}
+\newcommand{\taddrp}{\mathsf{address}^{\mathsf{p}}}
+\newcommand{\tbytes}[1]{\mathsf{bytes}_{#1}}
+\newcommand{\tenum}[1]{\mathsf{enum}\,#1}
+\newcommand{\tcon}[1]{\mathsf{contract}\,#1}
+\newcommand{\tstring}{\mathsf{string}}
+\newcommand{\tarr}[2]{#1[#2]}
+\newcommand{\tdarr}[1]{#1[\,]}
+\newcommand{\tstruct}[1]{\mathsf{struct}\,#1}
+\newcommand{\tmap}[2]{\mathsf{mapping}(#1 \Rightarrow #2)}
+\newcommand{\at}[2]{#1 \mathbin{@} #2}
+\newcommand{\lstor}{\mathsf{stor}}
+\newcommand{\lmem}{\mathsf{mem}}
+\newcommand{\tlit}[1]{\mathsf{lit}(#1)}
+\newcommand{\thex}[2]{\mathsf{hex}(#1,#2)}
+\newcommand{\tslit}[1]{\mathsf{slit}(#1)}
+\newcommand{\tunit}{\mathsf{unit}}
+\newcommand{\ttup}[1]{(#1)}
+\newcommand{\convi}{\hookrightarrow}
+\newcommand{\conve}{\rightsquigarrow}
+\newcommand{\passa}{\preccurlyeq}
+\newcommand{\mob}{\mathsf{mob}}
+\newcommand{\ct}{\mathsf{ct}}
+\newcommand{\locd}[2]{\mathsf{loc}(#1,#2)}
+\newcommand{\Int}{\mathcal{I}}
+
+% ---------------------------------------------------------------- mutabilidade e efeitos
+\newcommand{\mpure}{\mathsf{pure}}
+\newcommand{\mview}{\mathsf{view}}
+\newcommand{\mmut}{\mathsf{mut}}
+\newcommand{\eff}{\varepsilon}
+\newcommand{\est}{\mathsf{est}}
+\newcommand{\usaval}{\mathsf{usaValor}}
+
+% ---------------------------------------------------------------- juízos
+\newcommand{\jexp}[4]{#1 \vdash #2 : #3 \mathrel{\triangleright} #4}
+\newcommand{\jlv}[5]{#1 \vdash_{\kappa} #2 : #3 \mathrel{\mathsf{lv}} #4 \mathrel{\triangleright} #5}
+\newcommand{\jcmd}[4]{#1 \vdash_{\kappa} #2 \dashv #3 \mathrel{\triangleright} #4}
+\newcommand{\jcmdk}[5]{#1 \vdash_{#2} #3 \dashv #4 \mathrel{\triangleright} #5}
+\newcommand{\rn}[1]{\textsc{#1}}
+
+% ---------------------------------------------------------------- sintaxe abstrata
+\newcommand{\sx}[1]{\mathsf{#1}}
+\newcommand{\kwm}[1]{\mathbf{#1}}
+
+% ---------------------------------------------------------------- listagens Solidity
+\lstdefinelanguage{Solidity}{
+  morekeywords={pragma,solidity,contract,interface,struct,enum,event,error,modifier,
+    function,constructor,receive,fallback,returns,return,if,else,while,do,for,break,
+    continue,emit,revert,try,catch,unchecked,delete,new,true,false,public,external,
+    internal,private,pure,view,payable,constant,immutable,indexed,memory,storage,
+    calldata,mapping,bool,address,string,uint,int,uint8,uint16,uint32,uint64,uint128,
+    uint160,uint256,int8,int16,int256,bytes1,bytes2,bytes4,bytes20,bytes32,is,library,
+    using,assembly,wei,gwei,ether,seconds,minutes,hours,days,weeks},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+}
+\lstset{
+  language=Solidity,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{termcolor}\bfseries,
+  commentstyle=\color{gray}\itshape,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  framerule=0.3pt,
+  rulecolor=\color{gray},
+  xleftmargin=1em,
+  xrightmargin=1em,
+  aboveskip=0.6em,
+  belowskip=0.6em,
+  showstringspaces=false,
+  literate={ç}{{\c{c}}}1 {ã}{{\~a}}1 {é}{{\'e}}1 {á}{{\'a}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ê}{{\^e}}1 {õ}{{\~o}}1 {à}{{\`a}}1,
+}

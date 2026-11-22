@@ -79,7 +79,7 @@ jobs:
       - run: cabal run solpbt
 
   solidity:
-    name: Solidity (solc + forge, fumaça)
+    name: Solidity (fumaça, corpus do MiniSol e exemplos)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -91,3 +91,21 @@ jobs:
         run: |
           forge --version
           forge test -vv
+      # usa o solc 0.8.39 que o forge acabou de baixar (svm)
+      - name: Corpus do MiniSol e exemplos contra o solc
+        run: python3 scripts/check-corpus.py
+
+  docs:
+    name: Especificação (LaTeX)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: xu-cheng/latex-action@v3
+        with:
+          working_directory: docs/semantica
+          root_file: minisol.tex
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minisol-pdf
+          path: docs/semantica/minisol.pdf
+          if-no-files-found: error

@@ -4,6 +4,9 @@ Ferramenta de testes baseados em propriedades (estilo QuickCheck) para contratos
 baseada na monografia de L. F. L. A. Vieira (UFOP, 2018) e atualizada para o ecossistema atual.
 **Leia `docs/PLANO.md` antes de qualquer tarefa**: ele tem as decisões (D1–D14), a arquitetura,
 a formalização em Coq, o escopo do MiniSol e as fases F0–F12.
+A especificação do MiniSol (gramática, sintaxe abstrata, tipos, regras de tipagem e restrições
+`R-*`/`OUT-*`) está em `docs/semantica/minisol.tex`; o corpus `tests/minisol/` é a referência de
+aceitação e rejeição.
 
 ## Regras do projeto
 
@@ -25,5 +28,7 @@ a formalização em Coq, o escopo do MiniSol e as fases F0–F12.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), golden tests em `hs/solpbt-syntax/test/golden`,
   teste diferencial em `hs/solpbt-difftest` (solc + forge).
+- Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
+  (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.
 - Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.
 - Código e identificadores em inglês; documentação em português.

@@ -58,7 +58,7 @@ interpretador, um gerador de código Solidity e a integração com o QuickCheck.
 ```
 solpbt/
   CLAUDE.md
-  docs/            PLANO.md · semantica/ (LaTeX) · decisoes/ (ADRs)
+  docs/            PLANO.md · semantica/ (LaTeX: minisol.tex) · decisoes/ (ADRs)
   coq/             Syntax.v · Types.v · Values.v · State.v · Semantics.v (relacional)
                    Interp.v (funcional, fuel) · Typecheck.v · Soundness.v · Completeness.v
                    Properties.v (teoremas da seção 3) · Extract.v
@@ -72,8 +72,9 @@ solpbt/
     solpbt-difftest/ teste diferencial (só CI)
   examples/        Adoption · MyToken · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
+  tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
-  scripts/         setup-toolchain.sh
+  scripts/         setup-toolchain.sh · check-corpus.py
 ```
 
 ## 3. Formalização em Coq
@@ -110,6 +111,16 @@ chamadas externas entre contratos, `receive`/`fallback`, `call{value:}`, propaga
 `try/catch`; laços.
 
 **Fora:** ver seção 8. O parser rejeita recursos fora do escopo com mensagem clara.
+
+**Refinamento na F1** ([ADR 0004](decisoes/0004-especificacao-minisol.md)): a especificação
+completa (gramática, sintaxe abstrata, tipos, regras de tipagem e restrições) está em
+`docs/semantica/minisol.tex`. Ela acrescenta `string` opaca, `constant`, `immutable`,
+interfaces sem herança, declarações de nível de arquivo, tuplas e `type(T).min/max`; exclui
+`send`/`transfer` (obsoletos); e impõe uma disciplina de efeitos (`R-EFFECTS`) que torna a
+semântica independente da ordem de avaliação, que o Solidity não especifica. Todo programa
+MiniSol compila no solc com os dois geradores de código (legado e via-IR) e tem a mesma
+semântica nos dois. O corpus `tests/minisol/`, conferido no CI contra o solc, registra os casos
+aceitos e os rejeitados.
 
 Correções em relação à monografia: as definições de visibilidade da seção 2.3.2 estão erradas
 (seguir a documentação oficial); a EDSL restringe valores a tipos Solidity (`SolType a`);

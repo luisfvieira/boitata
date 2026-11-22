@@ -22,3 +22,12 @@ coq/qc.log
 # Foundry
 ci/smoke/out/
 ci/smoke/cache/
+
+# LaTeX (docs/semantica)
+docs/semantica/*.pdf
+docs/semantica/*.log
+docs/semantica/*.out
+docs/semantica/*.toc
+docs/semantica/*.fls
+docs/semantica/*.fdb_latexmk
+docs/semantica/*.synctex.gz

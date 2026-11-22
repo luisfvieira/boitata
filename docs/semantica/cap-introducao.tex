@@ -1,0 +1,79 @@
+\section{Introdução}
+\label{sec:intro}
+
+Este documento é o entregável da Fase~1 do plano (\texttt{docs/PLANO.md}). Ele especifica:
+
+\begin{enumerate}[nosep]
+  \item o \textbf{léxico} e a \textbf{sintaxe concreta} do MiniSol (seções~\ref{sec:lexico}
+        e~\ref{sec:concreta}), isto é, a linguagem aceita pelo parser da Fase~7;
+  \item a \textbf{sintaxe abstrata} do núcleo (seção~\ref{sec:abstrata}), que será
+        formalizada em \texttt{coq/Syntax.v} na Fase~3 e é o alvo da elaboração da EDSL (Fase~5);
+  \item os \textbf{tipos}, as \textbf{conversões} e as \textbf{regras de tipagem}
+        (seções~\ref{sec:tipos} e~\ref{sec:tipagem}), formalizados em \texttt{coq/Types.v} e
+        \texttt{coq/Typecheck.v};
+  \item as \textbf{restrições estáticas} que o MiniSol acrescenta às do Solidity
+        (seção~\ref{sec:restricoes}), e a \textbf{cobertura} do escopo da seção~4 do plano
+        (seção~\ref{sec:cobertura}).
+\end{enumerate}
+
+\noindent A semântica operacional é o objeto da Fase~2 e será acrescentada a este documento.
+
+\subsection{Princípios}
+\label{sec:principios}
+
+\begin{description}[style=nextline]
+  \item[P1 --- Subconjunto fiel.]
+    Todo programa aceito pelo MiniSol é aceito, sem erros, pelo \texttt{solc}~0.8.39, tanto
+    com o gerador de código legado quanto com o via-IR. A semântica do MiniSol (Fase~2) deve
+    coincidir com a do \texttt{solc} nos dois geradores. A única exceção admitida são os
+    \emph{dados} de revert quando duas subexpressões de um mesmo grupo não ordenado falham
+    (seção~\ref{sec:disciplina}). O status (sucesso ou revert), o estado final, os valores
+    de retorno e os eventos coincidem sempre.
+
+  \item[P2 --- Na dúvida, rejeitar.]
+    Algumas partes do Solidity são subespecificadas (a ordem de avaliação de expressões),
+    se comportam de forma diferente nos dois geradores (modificadores com vários \texttt{\_})
+    ou têm regras complexas que aparecem pouco na prática (aritmética de literais racionais).
+    Nesses casos o MiniSol \emph{rejeita} o programa com uma mensagem clara, em vez de
+    escolher uma semântica. Cada restrição tem um identificador \rref{R-...}, e cada recurso
+    fora do escopo um identificador \rref{OUT-...} (seção~\ref{sec:restricoes}). O parser e
+    o type checker usam esses identificadores nas mensagens.
+
+  \item[P3 --- Fontes.]
+    Valem a documentação oficial da versão 0.8.39 e o comportamento do \texttt{solc}~0.8.39,
+    não a monografia original, cuja seção~2.3.2 tem erros nas definições de visibilidade.
+    Onde a documentação e o compilador divergem, o MiniSol aceita apenas a interseção. Por
+    exemplo, a documentação diz que enums convertem explicitamente de e para ``todos os tipos
+    inteiros'', mas o \texttt{solc}~0.8.39 rejeita \texttt{int256(e)}. Por isso o MiniSol só
+    aceita conversões entre enums e inteiros \emph{sem sinal}.
+
+  \item[P4 --- Verificável.]
+    Os fatos sobre o \texttt{solc} usados aqui estão registrados como casos no corpus
+    \texttt{tests/minisol/}, que o CI confere contra o \texttt{solc}~0.8.39
+    (\texttt{scripts/check-corpus.py}). Cada caso declara se o \texttt{solc} o aceita e se o
+    MiniSol o aceita; quando o MiniSol rejeita, o caso indica o identificador da regra
+    responsável. O corpus é também o conjunto de testes de aceitação do parser (F7) e do
+    type checker (F3/F4).
+
+  \item[P5 --- Formalizável.]
+    A sintaxe abstrata e as regras foram pensadas para o Rocq com definições simplesmente
+    tipadas: AST extrinsecamente tipada, juízos indutivos e checagens decidíveis por recursão
+    estrutural (decisão D11).
+\end{description}
+
+\subsection{Notação}
+
+\begin{itemize}[nosep]
+  \item Sintaxe concreta em EBNF: \nt{nome} é um não terminal; \tm{texto} e \kw{palavra} são
+        terminais; \gl\,\dots\gr\ agrupa; o sufixo \gstar\ indica zero ou mais repetições,
+        \gplus\ uma ou mais e \gopt\ opcional; \gor\ separa alternativas.
+  \item Metavariáveis: $x$ (variáveis locais e parâmetros), $s$ (variáveis de estado),
+        $f$ (funções), $m$ (modificadores), $C, D$ (contratos e interfaces), $S$ (structs),
+        $E$ (enums) e $V$ (seus membros), $\mathit{ev}$ (eventos), $\mathit{er}$ (erros),
+        $\mathit{fl}$ (campos de struct), $N$ (larguras em bits: $8, 16, \dots, 256$),
+        $M$ (larguras em bytes: $1, \dots, 32$), $n$ (naturais), $z$ (inteiros).
+  \item O programa $P$ e o contrato corrente $C$ ficam implícitos nos juízos.
+        $\mathcal{F}_C(f)$, $\mathcal{V}_C(s)$, $\mathcal{M}_C(m)$ e $\mathsf{campos}(S)$
+        consultam as declarações de $P$.
+  \item Nas regras de inferência, as premissas ficam acima da barra e a conclusão abaixo.
+\end{itemize}

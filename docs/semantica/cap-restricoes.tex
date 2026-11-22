@@ -1,0 +1,134 @@
+\section{Restrições do MiniSol}
+\label{sec:restricoes}
+
+\subsection{Disciplina de efeitos e ordem de avaliação}
+\label{sec:disciplina}
+
+\paragraph{O problema.} A documentação oficial (seção \emph{Order of Evaluation of
+Expressions}) diz: ``The evaluation order of expressions is not specified (more formally, the
+order in which the children of one node in the expression tree are evaluated is not
+specified, but they are of course evaluated before the node itself). It is only guaranteed
+that statements are executed in order and short-circuiting for boolean expressions is
+done.'' A seção sobre o gerador via-IR mostra que os dois geradores de fato divergem. Por
+exemplo, \texttt{++a + a} com \texttt{a = 1} vale 3 no legado e 4 no via-IR. Uma semântica
+formal que fixe uma ordem não seria fiel a nenhum dos dois. O MiniSol então
+\emph{restringe} os programas de modo que a ordem não importe.
+
+\paragraph{Grupos não ordenados.} Para cada nó de expressão, os filhos cuja ordem relativa não
+é especificada formam um \emph{grupo}:
+\begin{itemize}[nosep]
+  \item operadores binários, exceto \texttt{\&\&} e \texttt{||}: $\{e_1, e_2\}$;
+  \item indexação $e_1[e_2]$: $\{e_1, e_2\}$;
+  \item chamada interna $f(\vec e)$, construtor de struct $S(\vec e)$ e tupla: $\{e_1, \dots, e_n\}$;
+  \item chamada externa $e_0.f\{e_v\}(\vec e)$: $\{e_0, e_v, e_1, \dots, e_n\}$;
+  \item nos comandos: os argumentos de \texttt{emit}, de um erro customizado, de
+        \texttt{require} (condição e mensagem), de um modificador, de \texttt{return} com tupla,
+        e os operandos de $\sx{lowcall}$ e da chamada de um \kw{try}.
+\end{itemize}
+Nós com um único filho não formam grupo. Também não formam \texttt{\&\&}, \texttt{||}
+(curto-circuito garantido) e $e_0\,\texttt{?}\,e_1\,\texttt{:}\,e_2$, cuja ordem decorre da
+dependência de dados: só um ramo é avaliado, depois da condição.
+
+\paragraph{Efeito.} Uma expressão tem \emph{efeito}, $\eff(e) = 1$, se contém uma chamada que
+pode escrever em algo observável:
+\begin{itemize}[nosep]
+  \item uma chamada interna a $f$ com $\overline{\mu_d} = \mmut$, \emph{ou} com algum
+        parâmetro de tipo referência em $\lmem$, porque mesmo uma função \kw{pure} pode
+        modificar o conteúdo de um argumento em memory, visível ao chamador;
+  \item uma chamada externa a uma função que não é \kw{view} nem \kw{pure}.
+\end{itemize}
+Chamadas externas a funções \kw{view}/\kw{pure} usam \texttt{STATICCALL} e não têm efeito. Na
+Fase~2, o chamado executa em modo estático, e qualquer escrita causa revert. Atribuições,
+\tm{++}/\tm{-{}-}, \kw{delete}, \tm{push} e \tm{pop} não precisam ser consideradas, porque são
+comandos e não ocorrem dentro de expressões (\rref{R-ASSIGN-STMT}).
+
+\paragraph{Estabilidade.} Uma expressão é \emph{estável}, $\est(e)$, se seu valor não pode ser
+alterado por nenhum efeito de outra expressão avaliada no mesmo quadro de execução. São
+estáveis os literais, as constantes, $E.V$, $\sx{min}(\tau)$ e $\sx{max}(\tau)$, as variáveis
+locais e parâmetros lidos como um todo (um chamado nunca reatribui as locais do chamador; para
+referências, a própria referência não muda, só o conteúdo), $\sx{sender}$, $\sx{value}$,
+$\sx{timestamp}$, $\sx{number}$, $\sx{prevrandao}$ e $\sx{this}$, e operadores e conversões
+aplicados a expressões estáveis. \emph{Não} são estáveis: leituras de variáveis de estado e
+de imutáveis, acessos a campos e índices, \texttt{.length} de arrays, \texttt{.balance} e
+qualquer chamada.
+
+\paragraph{\rdef{R-EFFECTS}.} Em todo grupo $G$ do programa:
+\[
+|\{e \in G \mid \eff(e) = 1\}| \leq 1
+\qquad\text{e}\qquad
+(\exists e \in G.\ \eff(e) = 1) \Rightarrow \forall e' \in G \setminus \{e\}.\ \est(e').
+\]
+
+\paragraph{\rdef{R-SIMPLE-TARGET}.} Em $\mathit{lv} := e$ e $\sx{push}(\mathit{lv}, e)$, se
+$\eff(e) = 1$, o alvo $\mathit{lv}$ é um nome de variável ($x$ ou $s$), e não um caminho.
+Além disso, as subexpressões de qualquer alvo têm $\eff = 0$ (regra L-Idx). Assim
+\texttt{m[k] = f()} é rejeitado quando \texttt{f} tem efeito, porque a posição escrita
+dependeria de \texttt{k} ser lido antes ou depois de \texttt{f}. O programador escreve
+\texttt{uint r = f(); m[k] = r;}.
+
+\paragraph{Consequências.} Com a elaboração de \texttt{op=}
+(seção~\ref{sec:elaboracao}), as regras acima produzem exatamente o comportamento desejado:
+\begin{itemize}[nosep]
+  \item \texttt{x += f()} com \texttt{x} local é aceito, porque \texttt{x} é estável;
+  \item \texttt{s += f()} com \texttt{s} de estado é rejeitado, porque \texttt{f} pode alterar
+        \texttt{s};
+  \item \texttt{require(token.transfer(to, v), "falhou")} é aceito: há um efeito, e o irmão é
+        literal;
+  \item \texttt{f() + g()} com os dois com efeito é rejeitado;
+  \item \texttt{bump(p) + p.x} é rejeitado se \texttt{bump} recebe \texttt{p} em memory,
+        mesmo sendo \kw{pure}.
+\end{itemize}
+
+\paragraph{Conjectura (independência de ordem).} \emph{Para programas MiniSol bem tipados,
+quaisquer duas ordens de avaliação dos grupos produzem o mesmo status, estado final, valores
+de retorno e eventos; apenas os dados de revert podem diferir, quando mais de um membro de
+um grupo falharia.} A justificativa informal é a seguinte. Num grupo sem efeitos, todos os
+membros só leem e não interferem entre si. Num grupo com um efeito, os demais membros são
+estáveis e não leem nada que o efeito possa escrever. Um revert em qualquer membro desfaz
+todo o quadro, então o resultado é revert nas duas ordens; só o motivo pode mudar. A
+conjectura será enunciada sobre a semântica da Fase~2, testada com QuickChick e confrontada
+com o \texttt{solc} no teste diferencial (F9), que compara os dois geradores. É candidata a
+teorema desejável.
+
+\subsection{Tabela de restrições}
+
+As restrições abaixo valem para programas que o \texttt{solc} aceita, mas o MiniSol rejeita.
+O identificador aparece na mensagem de erro do parser ou do type checker e nos casos do
+corpus.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.69\textwidth}@{}}
+\toprule
+identificador & restrição (e motivo) \\
+\midrule
+\endhead
+\rref{R-EFFECTS} & Disciplina de efeitos em grupos não ordenados (seção~\ref{sec:disciplina}). \\
+\rref{R-SIMPLE-TARGET} & Lado direito com efeito exige alvo simples (seção~\ref{sec:disciplina}). \\
+\rdef{R-ASSIGN-STMT} & Atribuição, atribuição composta, \tm{++}, \tm{-{}-} e \kw{delete} só como comandos, nunca dentro de expressões (\texttt{x = y = 1}, \texttt{a[i++]}). \\
+\rdef{R-EXPR-STMT} & Um comando-expressão deve ser uma chamada (\texttt{x + 1;} é rejeitado). \\
+\rdef{R-TUPLE} & Tuplas só em \kw{return}, em declarações com desestruturação e em atribuições com desestruturação; nesta última, os alvos são nomes distintos de variáveis. Sem tuplas aninhadas. \\
+\rdef{R-LVALUE} & Alvos de atribuição são caminhos a partir de uma variável (o \texttt{solc} aceita \texttt{g().a = 1}). \\
+\rdef{R-SHADOW} & Nenhuma declaração pode ter o nome de outra visível (local, parâmetro, membro, declaração de arquivo ou nome predefinido). O \texttt{solc} só avisa. Isso torna a resolução de nomes trivial. \\
+\rdef{R-OVERLOAD} & Sem sobrecarga de funções ou eventos (dispensa a resolução de sobrecarga). \\
+\rdef{R-PLACEHOLDER} & Exatamente um \tm{\_} por modificador, fora de laços (com vários, os geradores divergem). \\
+\rdef{R-STORAGE-INIT} & Variáveis locais \kw{storage} são inicializadas na declaração (o \texttt{solc} faz análise de fluxo). \\
+\rdef{R-STORAGE-RETURN} & Retornos de função não têm localização \kw{storage} (evita a análise de fluxo de ``retorno sem atribuição''). \\
+\rdef{R-CALLDATA} & Sem a localização \kw{calldata}; parâmetros externos usam \kw{memory}. \\
+\rdef{R-CALL} & Opções de chamada: só \texttt{value}. A chamada de baixo nível só aparece como \texttt{$e$.call\{value: $v$\}("")} ou \texttt{$e$.call("")}, como comando ou em \texttt{(bool ok, ) = \dots}; o resultado \texttt{bytes} é descartado. \\
+\rdef{R-PUSH} & \texttt{push}/\texttt{pop} só como comandos; o valor de \texttt{push()} não é usado. \\
+\rdef{R-NAMED-ARGS} & Argumentos nomeados só em construtores de struct. \\
+\rdef{R-PAYABLE-CONTRACT} & \texttt{payable(c)} com \texttt{c} contrato não é aceito; use \texttt{payable(address(c))}. \\
+\rdef{R-STRING} & \texttt{string} é opaca: sem \texttt{bytes(s)}, \texttt{string.concat}, indexação ou comprimento. \\
+\rdef{R-LITERAL} & Valores de literais e de expressões literais (inclusive intermediários) são inteiros com $|z| < 2^{512}$; o \texttt{solc} admite racionais intermediários. \\
+\rdef{R-ARRAY-LITERAL} & Sem literais de array (\texttt{[1, 2, 3]}). \\
+\rdef{R-ADDRESS-LITERAL} & Sem literais de endereço (hexadecimais de 40 dígitos). \\
+\rdef{R-HEX-STRING} & Sem literais \texttt{hex"\dots"}. \\
+\rdef{R-ARRAY-COPY} & Cópias e atribuições entre arrays exigem tipos idênticos. \\
+\rdef{R-TERNARY-REF} & Os ramos do condicional têm tipo valor. \\
+\rdef{R-CATCH-BYTES} & Sem \texttt{catch (bytes memory d)} (exigiria codificação ABI dos dados de revert). \\
+\rdef{R-FALLBACK-ARGS} & \texttt{fallback} sem parâmetros nem retorno. \\
+\rdef{R-RECURSIVE-STRUCT} & Sem structs recursivas, mesmo através de arrays dinâmicos ou mapeamentos. \\
+\rdef{R-EVENT-ANON} & Sem eventos \kw{anonymous}. \\
+\rdef{R-PRAGMA} & Só \texttt{pragma solidity \dots;} e \texttt{pragma abicoder v2;}. \\
+\rdef{R-INTERFACE-RECEIVE} & Interfaces não declaram \texttt{receive} nem \texttt{fallback}. \\
+\bottomrule
+\end{longtable}
