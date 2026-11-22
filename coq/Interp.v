@@ -1,0 +1,375 @@
+(** * Interp — semântica funcional: interpretador com fuel (fragmento M1)
+
+    Implementa as mesmas regras de [Semantics.v] como funções. Cada chamada
+    recursiva consome uma unidade de fuel; o esgotamento produz [OutOfFuel],
+    distinto de um revert. [Stuck] é uma configuração presa, que a semântica
+    relacional não deriva; o teorema de segurança de tipos ([TypeSafety.v])
+    mostra que programas bem tipados nunca chegam a ela.
+
+    Teoremas que ligam as duas semânticas: [Soundness.v] (T1) e
+    [Completeness.v] (completude, de que sai o determinismo T2). *)
+
+From Stdlib Require Import ZArith String List Bool.
+From SolPbt Require Import Maps Syntax Values State.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Inductive result (A : Type) : Type :=
+| Ok (a : A)
+| OutOfFuel
+| Stuck.
+Arguments Ok {A} a.
+Arguments OutOfFuel {A}.
+Arguments Stuck {A}.
+
+(** Encadeamento: propaga [OutOfFuel] e [Stuck]. São notações, e não
+    funções, para que as provas vejam diretamente os [match]. *)
+Notation "'let!' x := e 'in' k" :=
+  (match e with Ok x => k | OutOfFuel => OutOfFuel | Stuck => Stuck end)
+  (at level 200, x name, e at level 100, k at level 200).
+
+Notation "'opt!' x := e 'in' k" :=
+  (match e with Some x => k | None => Stuck end)
+  (at level 200, x name, e at level 100, k at level 200).
+
+Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
+    {struct fuel} : result (xres value * state) :=
+  match fuel with
+  | O => OutOfFuel
+  | S n =>
+    match e with
+    | ELit _ v => Ok (XOk v, sg)
+    | EEnv a => Ok (XOk (env_value F a), sg)
+    | EVar _ | EState _ | EIndex _ _ =>
+        let! r := eval_p n F rho sg e in
+        match r with
+        | (XOk l, sg') => opt! v := load F rho sg' l in Ok (XOk v, sg')
+        | (XRev err, sg') => Ok (XRev err, sg')
+        end
+    | EUn op e1 =>
+        let! r := eval_e n F rho sg e1 in
+        match r with
+        | (XOk v, sg') => opt! v' := eval_unop op v in Ok (XOk v', sg')
+        | (XRev err, sg') => Ok (XRev err, sg')
+        end
+    | EBin op t m e1 e2 =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk v1, sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk v2, sg2) => opt! r := eval_binop op t m v1 v2 in Ok (r, sg2)
+            end
+        end
+    | EAnd e1 e2 =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VBool false), sg1) => Ok (XOk (VBool false), sg1)
+        | (XOk (VBool true), sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk (VBool b), sg2) => Ok (XOk (VBool b), sg2)
+            | (XOk _, _) => Stuck
+            end
+        | (XOk _, _) => Stuck
+        end
+    | EOr e1 e2 =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VBool true), sg1) => Ok (XOk (VBool true), sg1)
+        | (XOk (VBool false), sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk (VBool b), sg2) => Ok (XOk (VBool b), sg2)
+            | (XOk _, _) => Stuck
+            end
+        | (XOk _, _) => Stuck
+        end
+    | ECall f args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk vs, sg1) =>
+            let! c := call n F sg1 f vs in
+            match c with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk [v], sg2) => Ok (XOk v, sg2)
+            | (XOk _, _) => Stuck
+            end
+        end
+    end
+  end
+
+with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
+    {struct fuel} : result (xres place * state) :=
+  match fuel with
+  | O => OutOfFuel
+  | S n =>
+    match e with
+    | EVar x => Ok (XOk (PVar x), sg)
+    | EState s => Ok (XOk (PSt s []), sg)
+    | EIndex e1 e2 =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VPtr s ks), sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk v, sg2) =>
+                opt! k := key_of v in Ok (XOk (PSt s (ks ++ [SelKey k])), sg2)
+            end
+        | (XOk _, _) => Stuck
+        end
+    | _ => Stuck
+    end
+  end
+
+with eval_l (fuel : nat) (F : frame) (rho : locals) (sg : state) (es : list expr)
+    {struct fuel} : result (xres (list value) * state) :=
+  match fuel with
+  | O => OutOfFuel
+  | S n =>
+    match es with
+    | [] => Ok (XOk [], sg)
+    | e :: es' =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk v, sg1) =>
+            let! r' := eval_l n F rho sg1 es' in
+            match r' with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk vs, sg2) => Ok (XOk (v :: vs), sg2)
+            end
+        end
+    end
+  end
+
+with call (fuel : nat) (F : frame) (sg : state) (f : ident) (vs : list value)
+    {struct fuel} : result (xres (list value) * state) :=
+  match fuel with
+  | O => OutOfFuel
+  | S n =>
+    opt! fd := find_fun (c_funs (fr_contract F)) f in
+    opt! rho0 := init_locals (fd_params fd) (fd_rets fd) vs in
+    let! r := exec_s n F (map fst (fd_rets fd)) rho0 sg (SBlock (fd_body fd)) in
+    match r with
+    | (ONorm, rhof, sg') | (ORet, rhof, sg') =>
+        opt! rets := get_rets rhof (fd_rets fd) in Ok (XOk rets, sg')
+    | (ORev err, _, sg') => Ok (XRev err, sg')
+    | (OBrk, _, _) | (OCont, _, _) => Stuck
+    end
+  end
+
+with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : state)
+    (s : stmt) {struct fuel} : result (outcome * locals * state) :=
+  match fuel with
+  | O => OutOfFuel
+  | S n =>
+    match s with
+    | SDecl t x None => Ok (ONorm, SMap.set rho x (zero_value t), sg)
+    | SDecl _ x (Some e) =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XOk v, sg1) => Ok (ONorm, SMap.set rho x v, sg1)
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        end
+    | SAssign lv e =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk v, sg1) =>
+            let! r' := eval_p n F rho sg1 lv in
+            match r' with
+            | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+            | (XOk l, sg2) =>
+                match store F rho sg2 l v with
+                | Some (rho', sg3) => Ok (ONorm, rho', sg3)
+                | None => Stuck
+                end
+            end
+        end
+    | SCall f args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk vs, sg1) =>
+            let! c := call n F sg1 f vs in
+            match c with
+            | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+            | (XOk _, sg2) => Ok (ONorm, rho, sg2)
+            end
+        end
+    | SBlock ss | SUnchecked ss =>
+        let! r := exec_ss n F ys rho sg ss in
+        match r with
+        | (o, rho', sg') => Ok (o, SMap.restrict rho' rho, sg')
+        end
+    | SIf e s1 s2 =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VBool b), sg1) => exec_s n F ys rho sg1 (if b then s1 else s2)
+        | (XOk _, _) => Stuck
+        end
+    | SWhile e body =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VBool false), sg1) => Ok (ONorm, rho, sg1)
+        | (XOk (VBool true), sg1) =>
+            let! r' := exec_s n F ys rho sg1 body in
+            match r' with
+            | (o, rho1, sg2) =>
+                match loop_exit o with
+                | Some o' => Ok (o', rho1, sg2)
+                | None => exec_s n F ys rho1 sg2 (SWhile e body)
+                end
+            end
+        | (XOk _, _) => Stuck
+        end
+    | SBreak => Ok (OBrk, rho, sg)
+    | SContinue => Ok (OCont, rho, sg)
+    | SReturn None => Ok (ORet, rho, sg)
+    | SReturn (Some e) =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk v, sg1) =>
+            match ys with
+            | [y] => Ok (ORet, SMap.set rho y v, sg1)
+            | _ => Stuck
+            end
+        end
+    | SRequire e m =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VBool b), sg1) =>
+            Ok (if b then ONorm else ORev (msg_data m), rho, sg1)
+        | (XOk _, _) => Stuck
+        end
+    | SRevert m => Ok (ORev (msg_data m), rho, sg)
+    | SAssert e =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VBool b), sg1) =>
+            Ok (if b then ONorm else ORev (RPanic panic_assert), rho, sg1)
+        | (XOk _, _) => Stuck
+        end
+    end
+  end
+
+with exec_ss (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : state)
+    (ss : list stmt) {struct fuel} : result (outcome * locals * state) :=
+  match fuel with
+  | O => OutOfFuel
+  | S n =>
+    match ss with
+    | [] => Ok (ONorm, rho, sg)
+    | s :: ss' =>
+        let! r := exec_s n F ys rho sg s in
+        match r with
+        | (ONorm, rho1, sg1) => exec_ss n F ys rho1 sg1 ss'
+        | (o, rho1, sg1) => Ok (o, rho1, sg1)
+        end
+    end
+  end.
+
+(** ** Implantação e transações *)
+
+Fixpoint exec_inits_i (fuel : nat) (F : frame) (sg : state) (vds : list var_decl)
+    : result (xres unit * state) :=
+  match vds with
+  | [] => Ok (XOk tt, sg)
+  | vd :: vds' =>
+      match vd_init vd with
+      | None => exec_inits_i fuel F sg vds'
+      | Some e =>
+          let! r := eval_e fuel F SMap.empty sg e in
+          match r with
+          | (XRev err, sg1) => Ok (XRev err, sg1)
+          | (XOk v, sg1) =>
+              opt! sg2 := write_storage sg1 (fr_this F) (vd_name vd) [] v in
+              exec_inits_i fuel F sg2 vds'
+          end
+      end
+  end.
+
+Definition exec_ctor_i (fuel : nat) (F : frame) (sg : state) (oc : option ctor_decl)
+    (vs : list value) : result (xres unit * state) :=
+  match oc with
+  | None => match vs with [] => Ok (XOk tt, sg) | _ :: _ => Stuck end
+  | Some cd =>
+      opt! rho0 := bind_params SMap.empty (cd_params cd) vs in
+      let! r := exec_s fuel F [] rho0 sg (SBlock (cd_body cd)) in
+      match r with
+      | (ONorm, _, sg') | (ORet, _, sg') => Ok (XOk tt, sg')
+      | (ORev err, _, sg') => Ok (XRev err, sg')
+      | (OBrk, _, _) | (OCont, _, _) => Stuck
+      end
+  end.
+
+(** Em todo revert, a transação devolve o estado [sg] anterior a ela. *)
+Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
+    : result (tx_result * state) :=
+  match t with
+  | TxCall from to f args b =>
+      if negb (tx_valid_common sg from b && valid_addr to) then Ok (TxInvalid, sg)
+      else if negb (has_code sg to) then Ok (TxSuccess [], sg)
+      else
+        opt! acc := ZMap.get sg to in
+        opt! cn := acc_code acc in
+        opt! C := find_contract P cn in
+        match dispatch C f with
+        | None => Ok (TxReverted RNone, sg)
+        | Some (EntFun fd) =>
+            if args_ok (fd_params fd) args then
+              let! r := call fuel (mkFrame to C from b) sg f args in
+              match r with
+              | (XOk rets, sg') => Ok (TxSuccess rets, sg')
+              | (XRev err, _) => Ok (TxReverted err, sg)
+              end
+            else Ok (TxReverted RNone, sg)
+        | Some (EntGetter vd) =>
+            match getter_path (vd_type vd) args with
+            | None => Ok (TxReverted RNone, sg)
+            | Some ks =>
+                match read_storage sg to (vd_name vd) ks with
+                | Some (SVal v) => Ok (TxSuccess [v], sg)
+                | _ => Stuck
+                end
+            end
+        end
+  | TxDeploy from a c args b =>
+      if negb (tx_valid_common sg from b && valid_addr a && negb (has_code sg a))
+      then Ok (TxInvalid, sg)
+      else
+        match find_contract P c with
+        | None => Ok (TxInvalid, sg)
+        | Some C =>
+            if negb (args_ok (ctor_params C) args) then Ok (TxReverted RNone, sg)
+            else
+              let F := mkFrame a C from b in
+              let! r := exec_inits_i fuel F
+                          (ZMap.set sg a (mkAccount None (default_storage (c_vars C))))
+                          (c_vars C) in
+              match r with
+              | (XRev err, _) => Ok (TxReverted err, sg)
+              | (XOk _, sg1) =>
+                  let! r' := exec_ctor_i fuel F sg1 (c_ctor C) args in
+                  match r' with
+                  | (XRev err, _) => Ok (TxReverted err, sg)
+                  | (XOk _, sg2) => Ok (TxSuccess [], set_code sg2 a c)
+                  end
+              end
+        end
+  end.

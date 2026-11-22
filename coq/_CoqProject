@@ -1,5 +1,16 @@
 -Q . SolPbt
 
-Hello.v
+Maps.v
+Syntax.v
+Values.v
+State.v
+Semantics.v
+Interp.v
+Soundness.v
+Completeness.v
+Properties.v
+Typing.v
+Typecheck.v
+TypeSafety.v
 ExtrSolPbt.v
 Extract.v

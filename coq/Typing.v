@@ -1,0 +1,364 @@
+(** * Typing — relação de tipagem do MiniSol anotado (fragmento M1)
+
+    Transcrição das regras T-*, L-*, S-* e F-* da seção "Regras de tipagem"
+    e das restrições R-EFFECTS, R-SIMPLE-TARGET e R-SHADOW, sobre a sintaxe
+    anotada de [Syntax.v]. Como as conversões implícitas já estão explícitas
+    na forma anotada (e no M1 não há conversões), os operandos de uma
+    operação têm o tipo anotado nela, e cada argumento tem exatamente o tipo
+    do parâmetro.
+
+    O type checker executável está em [Typecheck.v], com a prova de que
+    coincide com esta relação (T4). *)
+
+From Stdlib Require Import ZArith String List Bool.
+From SolPbt Require Import Maps Syntax Values.
+Import ListNotations.
+
+(** ** Mutabilidade: [pure ⊏ view ⊏ mut] *)
+
+Inductive mut : Type := MPure | MView | MMut.
+
+Definition mut_rank (m : mut) : nat :=
+  match m with MPure => 0 | MView => 1 | MMut => 2 end.
+
+Definition mut_join (m1 m2 : mut) : mut :=
+  if Nat.leb (mut_rank m1) (mut_rank m2) then m2 else m1.
+
+Definition mut_le (m1 m2 : mut) : bool := Nat.leb (mut_rank m1) (mut_rank m2).
+
+(** $\overline{\mu_d}$ *)
+Definition mut_of (m : mutability) : mut :=
+  match m with Pure => MPure | View => MView | Nonpayable => MMut end.
+
+(** ** Contextos *)
+
+Definition tenv : Type := SMap.t ty.
+
+(** Contexto de comando κ: retornos da função (nomes e tipos), dentro de um
+    laço, dentro de [unchecked]. *)
+Record kctx : Type := mkK {
+  k_rets : list (ident * ty);
+  k_loop : bool;
+  k_unck : bool
+}.
+
+Definition set_loop (k : kctx) : kctx := mkK (k_rets k) true (k_unck k).
+Definition set_unck (k : kctx) : kctx := mkK (k_rets k) (k_loop k) true.
+
+Definition mode_of (unck : bool) : mode := if unck then Wrap else Chk.
+
+Definition env_ty (a : env_var) : ty :=
+  match a with
+  | EvSender => TAddress
+  | EvTimestamp | EvNumber | EvPrevrandao => TUint 256
+  end.
+
+(** Classes de operadores binários e os tipos de operando admitidos. *)
+Definition is_arith (op : binop) : bool :=
+  match op with BAdd | BSub | BMul | BDiv | BMod => true | _ => false end.
+
+Definition cmp_ty (op : binop) (t : ty) : bool :=
+  match op, t with
+  | (BEq | BNe), _ => is_value_type t
+  | (BLt | BLe | BGt | BGe), (TUint _ | TAddress) => true
+  | _, _ => false
+  end.
+
+Definition ext_only (v : visibility) : bool :=
+  match v with External => true | _ => false end.
+
+(** ** Disciplina de efeitos (seção "Disciplina de efeitos")
+
+    [eff e]: [e] contém uma chamada interna a uma função que modifica o
+    estado (no M1 não há parâmetros em memory). [est e]: o valor de [e] não
+    pode ser alterado pelo efeito de outra expressão do mesmo quadro. *)
+
+Definition fun_eff (C : contract) (f : ident) : bool :=
+  match find_fun (c_funs C) f with
+  | Some fd => match fd_mut fd with Nonpayable => true | _ => false end
+  | None => false
+  end.
+
+Fixpoint eff (C : contract) (e : expr) : bool :=
+  match e with
+  | ELit _ _ | EVar _ | EState _ | EEnv _ => false
+  | EUn _ e1 => eff C e1
+  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 => eff C e1 || eff C e2
+  | ECall f args => fun_eff C f || existsb (eff C) args
+  end.
+
+Fixpoint est (e : expr) : bool :=
+  match e with
+  | ELit _ _ | EVar _ | EEnv _ => true
+  | EUn _ e1 => est e1
+  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 => est e1 && est e2
+  | EState _ | EIndex _ _ | ECall _ _ => false
+  end.
+
+(** R-EFFECTS num grupo: no máximo um membro com efeito, e, se houver um,
+    os demais são estáveis. *)
+Definition group_ok (C : contract) (g : list expr) : bool :=
+  let n := List.length (filter (eff C) g) in
+  Nat.leb n 1 && (Nat.eqb n 0 || forallb (fun e => eff C e || est e) g).
+
+(** R-EFFECTS em todos os grupos de uma expressão. [&&] e [||] não formam
+    grupo (curto-circuito garantido). *)
+Fixpoint effects_ok (C : contract) (e : expr) : bool :=
+  match e with
+  | ELit _ _ | EVar _ | EState _ | EEnv _ => true
+  | EUn _ e1 => effects_ok C e1
+  | EBin _ _ _ e1 e2 | EIndex e1 e2 =>
+      group_ok C [e1; e2] && effects_ok C e1 && effects_ok C e2
+  | EAnd e1 e2 | EOr e1 e2 => effects_ok C e1 && effects_ok C e2
+  | ECall _ args => group_ok C args && forallb (effects_ok C) args
+  end.
+
+(** ** Nomes (R-SHADOW e F-Contrato)
+
+    Um nome declarado dentro de um contrato não pode coincidir com variáveis
+    de estado, funções ou contratos do programa. *)
+Definition name_free (P : program) (C : contract) (x : ident) : bool :=
+  match find_var (c_vars C) x, find_fun (c_funs C) x, find_contract P x with
+  | None, None, None => true
+  | _, _, _ => false
+  end.
+
+Definition fresh (P : program) (C : contract) (G : tenv) (x : ident) : Prop :=
+  SMap.get G x = None /\ name_free P C x = true.
+
+(** ** Expressões: [has_type C unck Γ e τ μ] *)
+
+Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> Prop :=
+| T_Lit : forall t v,
+    wf_vty t = true ->
+    vtype_ok t v = true ->
+    has_type C u G (ELit t v) t MPure
+| T_Var : forall x t,
+    SMap.get G x = Some t ->
+    has_type C u G (EVar x) t MPure
+| T_State : forall s vd,
+    find_var (c_vars C) s = Some vd ->
+    has_type C u G (EState s) (vd_type vd) MView
+| T_Env : forall a,
+    has_type C u G (EEnv a) (env_ty a) MView
+| T_Not : forall e mu,
+    has_type C u G e TBool mu ->
+    has_type C u G (EUn UNot e) TBool mu
+| T_Arith : forall op n e1 e2 mu1 mu2,
+    is_arith op = true ->
+    wf_vty (TUint n) = true ->
+    has_type C u G e1 (TUint n) mu1 ->
+    has_type C u G e2 (TUint n) mu2 ->
+    has_type C u G (EBin op (TUint n) (mode_of u) e1 e2) (TUint n) (mut_join mu1 mu2)
+| T_Cmp : forall op t e1 e2 mu1 mu2,
+    cmp_ty op t = true ->
+    wf_vty t = true ->
+    has_type C u G e1 t mu1 ->
+    has_type C u G e2 t mu2 ->
+    has_type C u G (EBin op t (mode_of u) e1 e2) TBool (mut_join mu1 mu2)
+| T_And : forall e1 e2 mu1 mu2,
+    has_type C u G e1 TBool mu1 ->
+    has_type C u G e2 TBool mu2 ->
+    has_type C u G (EAnd e1 e2) TBool (mut_join mu1 mu2)
+| T_Or : forall e1 e2 mu1 mu2,
+    has_type C u G e1 TBool mu1 ->
+    has_type C u G e2 TBool mu2 ->
+    has_type C u G (EOr e1 e2) TBool (mut_join mu1 mu2)
+| T_Index : forall e1 e2 kt vt mu1 mu2,
+    has_type C u G e1 (TMapping kt vt) mu1 ->
+    has_type C u G e2 kt mu2 ->
+    has_type C u G (EIndex e1 e2) vt (mut_join (mut_join mu1 mu2) MView)
+| T_Call : forall f args fd y t mu,
+    find_fun (c_funs C) f = Some fd ->
+    ext_only (fd_vis fd) = false ->
+    fd_rets fd = [(y, t)] ->
+    args_typed C u G args (map snd (fd_params fd)) mu ->
+    has_type C u G (ECall f args) t (mut_join mu (mut_of (fd_mut fd)))
+
+with args_typed (C : contract) (u : bool) (G : tenv)
+  : list expr -> list ty -> mut -> Prop :=
+| A_Nil : args_typed C u G [] [] MPure
+| A_Cons : forall e es t ts mu1 mu2,
+    has_type C u G e t mu1 ->
+    args_typed C u G es ts mu2 ->
+    args_typed C u G (e :: es) (t :: ts) (mut_join mu1 mu2).
+
+Scheme has_type_mut := Induction for has_type Sort Prop
+with args_typed_mut := Induction for args_typed Sort Prop.
+Combined Scheme typing_mutind from has_type_mut, args_typed_mut.
+
+(** ** Alvos de atribuição: [lv_type C unck Γ lv τ k μ]
+
+    Caminhos a partir de uma variável (R-LVALUE); as chaves não têm efeito
+    (L-Idx). A escrita num alvo de storage é [mut]. *)
+
+Inductive lkind : Type := KLocal | KStore.
+
+Definition wr (k : lkind) : mut := match k with KLocal => MPure | KStore => MMut end.
+
+Inductive lv_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> lkind -> mut -> Prop :=
+| LT_Var : forall x t,
+    SMap.get G x = Some t ->
+    lv_type C u G (EVar x) t KLocal MPure
+| LT_State : forall s vd,
+    find_var (c_vars C) s = Some vd ->
+    lv_type C u G (EState s) (vd_type vd) KStore MPure
+| LT_Index : forall lv e kt vt k mu1 mu2,
+    lv_type C u G lv (TMapping kt vt) k mu1 ->
+    has_type C u G e kt mu2 ->
+    eff C e = false ->
+    lv_type C u G (EIndex lv e) vt KStore (mut_join (mut_join mu1 mu2) MView).
+
+Definition is_simple (lv : expr) : bool :=
+  match lv with EVar _ | EState _ => true | _ => false end.
+
+(** Corpos de [if] e [while] não podem ser declarações: o solc exige um bloco
+    ("Variable declarations can only be used inside blocks"). *)
+Definition not_decl (s : stmt) : bool :=
+  match s with SDecl _ _ _ => false | _ => true end.
+
+(** ** Comandos: [wt_stmt P C κ Γ s Γ' μ] *)
+
+Inductive wt_stmt (P : program) (C : contract)
+  : kctx -> tenv -> stmt -> tenv -> mut -> Prop :=
+| W_Decl0 : forall k G t x,
+    fresh P C G x ->
+    wf_vty t = true ->
+    wt_stmt P C k G (SDecl t x None) (SMap.set G x t) MPure
+| W_Decl : forall k G t x e mu,
+    fresh P C G x ->
+    wf_vty t = true ->
+    has_type C (k_unck k) G e t mu ->
+    effects_ok C e = true ->
+    wt_stmt P C k G (SDecl t x (Some e)) (SMap.set G x t) mu
+| W_Assign : forall k G lv e t kd mu1 mu2,
+    lv_type C (k_unck k) G lv t kd mu1 ->
+    is_value_type t = true ->
+    has_type C (k_unck k) G e t mu2 ->
+    effects_ok C e = true ->
+    (eff C e = true -> is_simple lv = true) ->
+    wt_stmt P C k G (SAssign lv e) G (mut_join (mut_join mu1 mu2) (wr kd))
+| W_Call : forall k G f args fd mu,
+    find_fun (c_funs C) f = Some fd ->
+    ext_only (fd_vis fd) = false ->
+    args_typed C (k_unck k) G args (map snd (fd_params fd)) mu ->
+    group_ok C args = true ->
+    forallb (effects_ok C) args = true ->
+    wt_stmt P C k G (SCall f args) G (mut_join mu (mut_of (fd_mut fd)))
+| W_Block : forall k G ss G' mu,
+    wt_stmts P C k G ss G' mu ->
+    wt_stmt P C k G (SBlock ss) G mu
+| W_Unchecked : forall k G ss G' mu,
+    k_unck k = false ->
+    wt_stmts P C (set_unck k) G ss G' mu ->
+    wt_stmt P C k G (SUnchecked ss) G mu
+| W_If : forall k G e s1 s2 mu0 G1 mu1 G2 mu2,
+    has_type C (k_unck k) G e TBool mu0 ->
+    effects_ok C e = true ->
+    not_decl s1 = true ->
+    not_decl s2 = true ->
+    wt_stmt P C k G s1 G1 mu1 ->
+    wt_stmt P C k G s2 G2 mu2 ->
+    wt_stmt P C k G (SIf e s1 s2) G (mut_join mu0 (mut_join mu1 mu2))
+| W_While : forall k G e s mu0 G1 mu1,
+    has_type C (k_unck k) G e TBool mu0 ->
+    effects_ok C e = true ->
+    not_decl s = true ->
+    wt_stmt P C (set_loop k) G s G1 mu1 ->
+    wt_stmt P C k G (SWhile e s) G (mut_join mu0 mu1)
+| W_Break : forall k G,
+    k_loop k = true ->
+    wt_stmt P C k G SBreak G MPure
+| W_Continue : forall k G,
+    k_loop k = true ->
+    wt_stmt P C k G SContinue G MPure
+| W_Return0 : forall k G,
+    k_rets k = [] ->
+    wt_stmt P C k G (SReturn None) G MPure
+| W_Return : forall k G y t e mu,
+    k_rets k = [(y, t)] ->
+    has_type C (k_unck k) G e t mu ->
+    effects_ok C e = true ->
+    wt_stmt P C k G (SReturn (Some e)) G mu
+| W_Require : forall k G e m mu,
+    has_type C (k_unck k) G e TBool mu ->
+    effects_ok C e = true ->
+    wt_stmt P C k G (SRequire e m) G mu
+| W_Revert : forall k G m,
+    wt_stmt P C k G (SRevert m) G MPure
+| W_Assert : forall k G e mu,
+    has_type C (k_unck k) G e TBool mu ->
+    effects_ok C e = true ->
+    wt_stmt P C k G (SAssert e) G mu
+
+with wt_stmts (P : program) (C : contract)
+  : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
+| WS_Nil : forall k G,
+    wt_stmts P C k G [] G MPure
+| WS_Cons : forall k G s ss G1 mu1 G2 mu2,
+    wt_stmt P C k G s G1 mu1 ->
+    wt_stmts P C k G1 ss G2 mu2 ->
+    wt_stmts P C k G (s :: ss) G2 (mut_join mu1 mu2).
+
+Scheme wt_stmt_mut := Induction for wt_stmt Sort Prop
+with wt_stmts_mut := Induction for wt_stmts Sort Prop.
+Combined Scheme wt_mutind from wt_stmt_mut, wt_stmts_mut.
+
+(** ** Declarações *)
+
+Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
+  match ps with
+  | [] => G
+  | (x, t) :: ps' => tenv_of (SMap.set G x t) ps'
+  end.
+
+(** Parâmetros e retornos: nomes distintos e livres, tipos valor bem
+    formados (no M1 não há tipos referência). *)
+Definition params_ok (P : program) (C : contract) (ps : list (ident * ty)) : Prop :=
+  NoDup (map fst ps) /\
+  Forall (fun p => name_free P C (fst p) = true /\ wf_vty (snd p) = true) ps.
+
+(** F-Fun. No M1, no máximo um retorno (sem tuplas). *)
+Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
+  params_ok P C (fd_params fd ++ fd_rets fd) /\
+  List.length (fd_rets fd) <= 1 /\
+  exists G' mu,
+    wt_stmts P C (mkK (fd_rets fd) false false)
+      (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) G' mu /\
+    mut_le mu (mut_of (fd_mut fd)) = true.
+
+(** F-Ctor: como uma função [public] sem retornos, não [payable]. *)
+Definition wt_ctor (P : program) (C : contract) (cd : ctor_decl) : Prop :=
+  params_ok P C (cd_params cd) /\
+  exists G' mu,
+    wt_stmts P C (mkK [] false false) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
+
+(** F-Var. Inicializadores só para tipos valor, tipados com [Γ = ∅]. *)
+Definition wt_var (C : contract) (vd : var_decl) : Prop :=
+  wf_ty (vd_type vd) = true /\
+  ext_only (vd_vis vd) = false /\
+  match vd_init vd with
+  | None => True
+  | Some e =>
+      is_value_type (vd_type vd) = true /\
+      (exists mu, has_type C false SMap.empty e (vd_type vd) mu) /\
+      effects_ok C e = true
+  end.
+
+Definition member_names (C : contract) : list ident :=
+  map vd_name (c_vars C) ++ map fd_name (c_funs C).
+
+(** F-Contrato: membros com nomes distintos entre si (sem sobrecarga,
+    R-OVERLOAD) e distintos dos nomes de contratos. *)
+Definition wt_contract (P : program) (C : contract) : Prop :=
+  NoDup (member_names C) /\
+  Forall (fun x => find_contract P x = None) (member_names C) /\
+  Forall (wt_var C) (c_vars C) /\
+  Forall (wt_fun P C) (c_funs C) /\
+  match c_ctor C with
+  | None => True
+  | Some cd => wt_ctor P C cd
+  end.
+
+Definition wt_program (P : program) : Prop :=
+  NoDup (map c_name P) /\ Forall (wt_contract P) P.

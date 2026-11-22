@@ -1,0 +1,207 @@
+(** * Completeness — completude do interpretador e determinismo (T2)
+
+    Completude (teorema desejável da seção 3 do PLANO): toda derivação da
+    semântica relacional é calculada pelo interpretador com fuel suficiente.
+    O enunciado é mais forte que [exists fuel, interp fuel cfg = Ok r]: o
+    resultado vale para *todo* fuel a partir de um certo [n]. Isso dispensa um
+    lema separado de monotonicidade do fuel.
+
+    Como o interpretador é uma função, o determinismo da semântica relacional
+    (T2) sai como corolário: duas derivações a partir da mesma configuração
+    são calculadas pelo interpretador com o mesmo fuel. *)
+
+From Stdlib Require Import ZArith String List Bool Lia.
+From SolPbt Require Import Maps Syntax Values State Semantics Interp.
+Import ListNotations.
+
+Combined Scheme sem_mutind from eval_expr_mut, eval_place_mut, eval_list_mut,
+  call_fun_mut, exec_stmt_mut, exec_stmts_mut.
+
+Definition eventually {A : Type} (f : nat -> result A) (a : A) : Prop :=
+  exists n, forall m, n <= m -> f m = Ok a.
+
+(** Escolhe como fuel [S] da soma dos fuels das hipóteses de indução. *)
+Ltac sum_fuels :=
+  let rec go acc :=
+    lazymatch goal with
+    | H : eventually _ _ |- _ =>
+        let n := fresh "n" in let Hn := fresh "Hn" in
+        destruct H as [n Hn]; go (n + acc)%nat
+    | _ => exists (S acc)
+    end in
+  go 0%nat.
+
+Ltac comp_tac :=
+  intros;
+  repeat match goal with
+         | H : _ \/ _ |- _ => destruct H as [H|H]; subst
+         end;
+  sum_fuels;
+  let k := fresh "k" in let Hk := fresh "Hk" in
+  intros k Hk; destruct k as [|k]; [lia|];
+  try match goal with H : is_place ?e = true |- _ => destruct e; try discriminate H end;
+  simpl;
+  repeat (match goal with
+          | H : forall k, _ <= k -> _ = Ok _ |- _ => rewrite H by lia
+          | H : ?x = Some _ |- context [?x] => rewrite H
+          | H : ?x = None |- context [?x] => rewrite H
+          end; simpl);
+  try match goal with H : ?o <> ONorm |- _ => destruct o; try contradiction end;
+  try reflexivity.
+
+Lemma complete_all : forall F,
+  (forall rho sg e r sg', eval_expr F rho sg e r sg' ->
+     eventually (fun m => eval_e m F rho sg e) (r, sg')) /\
+  (forall rho sg e r sg', eval_place F rho sg e r sg' ->
+     eventually (fun m => eval_p m F rho sg e) (r, sg')) /\
+  (forall rho sg es r sg', eval_list F rho sg es r sg' ->
+     eventually (fun m => eval_l m F rho sg es) (r, sg')) /\
+  (forall sg f vs r sg', call_fun F sg f vs r sg' ->
+     eventually (fun m => call m F sg f vs) (r, sg')) /\
+  (forall ys rho sg s o rho' sg', exec_stmt F ys rho sg s o rho' sg' ->
+     eventually (fun m => exec_s m F ys rho sg s) (o, rho', sg')) /\
+  (forall ys rho sg ss o rho' sg', exec_stmts F ys rho sg ss o rho' sg' ->
+     eventually (fun m => exec_ss m F ys rho sg ss) (o, rho', sg')).
+Proof.
+  intro F. apply sem_mutind; comp_tac.
+  (* S_WhileT: o ∈ {norm, cont} *)
+  all: try (destruct o; simpl in *; try discriminate; rewrite Hn by lia; reflexivity).
+Qed.
+
+Section Corollaries.
+  Variable F : frame.
+
+  Theorem eval_e_complete : forall rho sg e r sg',
+    eval_expr F rho sg e r sg' -> eventually (fun m => eval_e m F rho sg e) (r, sg').
+  Proof. apply (complete_all F). Qed.
+
+  Theorem eval_p_complete : forall rho sg e r sg',
+    eval_place F rho sg e r sg' -> eventually (fun m => eval_p m F rho sg e) (r, sg').
+  Proof. apply (complete_all F). Qed.
+
+  Theorem eval_l_complete : forall rho sg es r sg',
+    eval_list F rho sg es r sg' -> eventually (fun m => eval_l m F rho sg es) (r, sg').
+  Proof. apply (complete_all F). Qed.
+
+  Theorem call_complete : forall sg f vs r sg',
+    call_fun F sg f vs r sg' -> eventually (fun m => call m F sg f vs) (r, sg').
+  Proof. apply (complete_all F). Qed.
+
+  Theorem exec_s_complete : forall ys rho sg s o rho' sg',
+    exec_stmt F ys rho sg s o rho' sg' ->
+    eventually (fun m => exec_s m F ys rho sg s) (o, rho', sg').
+  Proof. apply (complete_all F). Qed.
+
+  Theorem exec_ss_complete : forall ys rho sg ss o rho' sg',
+    exec_stmts F ys rho sg ss o rho' sg' ->
+    eventually (fun m => exec_ss m F ys rho sg ss) (o, rho', sg').
+  Proof. apply (complete_all F). Qed.
+
+  Lemma exec_inits_complete : forall sg vds r sg',
+    exec_inits F sg vds r sg' -> eventually (fun m => exec_inits_i m F sg vds) (r, sg').
+  Proof.
+    induction 1 as [sg|sg vd vds r sg' Hi Hrest IH
+                   |sg vd vds e v sg1 sg2 r sg' Hi He Hw Hrest IH
+                   |sg vd vds e err sg1 Hi He].
+    - exists 0%nat. reflexivity.
+    - destruct IH as [n Hn]. exists n. intros m Hm. simpl. rewrite Hi. auto.
+    - apply eval_e_complete in He as [n1 Hf1]. destruct IH as [n2 Hf2].
+      exists (n1 + n2)%nat. intros m Hm. simpl. rewrite Hi, Hf1 by lia. simpl.
+      rewrite Hw. apply Hf2. lia.
+    - apply eval_e_complete in He as [n1 Hf1].
+      exists n1. intros m Hm. simpl. rewrite Hi, Hf1 by lia. reflexivity.
+  Qed.
+
+  Lemma exec_ctor_complete : forall sg oc vs r sg',
+    exec_ctor F sg oc vs r sg' -> eventually (fun m => exec_ctor_i m F sg oc vs) (r, sg').
+  Proof.
+    destruct 1 as [sg|sg cd vs rho0 o rho' sg' Hb Hs Ho|sg cd vs rho0 err rho' sg' Hb Hs].
+    - exists 0%nat. reflexivity.
+    - apply exec_s_complete in Hs as [n Hn]. exists n. intros m Hm. simpl.
+      rewrite Hb, Hn by lia. destruct Ho; subst; reflexivity.
+    - apply exec_s_complete in Hs as [n Hn]. exists n. intros m Hm. simpl.
+      rewrite Hb, Hn by lia. reflexivity.
+  Qed.
+End Corollaries.
+
+(** Completude para transações. *)
+Theorem interp_tx_complete : forall P sg t res sg',
+  exec_tx P sg t res sg' -> eventually (fun m => interp_tx m P sg t) (res, sg').
+Proof.
+  destruct 1; unfold interp_tx;
+    repeat match goal with
+    | H : call_fun _ _ _ _ _ _ |- _ => apply call_complete in H
+    | H : exec_inits _ _ _ _ _ |- _ => apply exec_inits_complete in H
+    | H : exec_ctor _ _ _ _ _ _ |- _ => apply exec_ctor_complete in H
+    end;
+    sum_fuels; let k := fresh "k" in let Hk := fresh "Hk" in intros k Hk;
+    repeat match goal with
+    | H : ?x = true |- context [?x] => rewrite H
+    | H : ?x = false |- context [?x] => rewrite H
+    | H : ?x = Some _ |- context [?x] => rewrite H
+    | H : ?x = None |- context [?x] => rewrite H
+    | H : forall k, _ <= k -> _ = Ok _ |- _ => rewrite H by lia
+    end; simpl;
+    repeat match goal with
+    | H : ?x = true |- context [?x] => rewrite H
+    | H : ?x = false |- context [?x] => rewrite H
+    | H : ?x = Some _ |- context [?x] => rewrite H
+    | H : forall k, _ <= k -> _ = Ok _ |- _ => rewrite H by lia
+    end; simpl; try reflexivity.
+  (* Tx_NoCode: o destino não tem código *)
+  all: try (match goal with H : has_code _ _ = false |- _ => rewrite H end; reflexivity).
+  all: erewrite has_code_true by eauto; reflexivity.
+Qed.
+
+(** ** T2: determinismo *)
+
+Ltac det_tac H1 H2 :=
+  destruct H1 as [n1 H1]; destruct H2 as [n2 H2];
+  specialize (H1 (n1 + n2)%nat ltac:(lia)); specialize (H2 (n1 + n2)%nat ltac:(lia));
+  rewrite H1 in H2; injection H2 as; subst; auto.
+
+Theorem eval_expr_det : forall F rho sg e r1 sg1 r2 sg2,
+  eval_expr F rho sg e r1 sg1 -> eval_expr F rho sg e r2 sg2 -> r1 = r2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply eval_e_complete in H1. apply eval_e_complete in H2. det_tac H1 H2.
+Qed.
+
+Theorem eval_place_det : forall F rho sg e r1 sg1 r2 sg2,
+  eval_place F rho sg e r1 sg1 -> eval_place F rho sg e r2 sg2 -> r1 = r2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply eval_p_complete in H1. apply eval_p_complete in H2. det_tac H1 H2.
+Qed.
+
+Theorem eval_list_det : forall F rho sg es r1 sg1 r2 sg2,
+  eval_list F rho sg es r1 sg1 -> eval_list F rho sg es r2 sg2 -> r1 = r2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply eval_l_complete in H1. apply eval_l_complete in H2. det_tac H1 H2.
+Qed.
+
+Theorem call_fun_det : forall F sg f vs r1 sg1 r2 sg2,
+  call_fun F sg f vs r1 sg1 -> call_fun F sg f vs r2 sg2 -> r1 = r2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply call_complete in H1. apply call_complete in H2. det_tac H1 H2.
+Qed.
+
+Theorem exec_stmt_det : forall F ys rho sg s o1 rho1 sg1 o2 rho2 sg2,
+  exec_stmt F ys rho sg s o1 rho1 sg1 -> exec_stmt F ys rho sg s o2 rho2 sg2 ->
+  o1 = o2 /\ rho1 = rho2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply exec_s_complete in H1. apply exec_s_complete in H2. det_tac H1 H2.
+Qed.
+
+Theorem exec_stmts_det : forall F ys rho sg ss o1 rho1 sg1 o2 rho2 sg2,
+  exec_stmts F ys rho sg ss o1 rho1 sg1 -> exec_stmts F ys rho sg ss o2 rho2 sg2 ->
+  o1 = o2 /\ rho1 = rho2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply exec_ss_complete in H1. apply exec_ss_complete in H2. det_tac H1 H2.
+Qed.
+
+(** T2 para transações: o resultado e o estado final são únicos. *)
+Theorem exec_tx_det : forall P sg t res1 sg1 res2 sg2,
+  exec_tx P sg t res1 sg1 -> exec_tx P sg t res2 sg2 -> res1 = res2 /\ sg1 = sg2.
+Proof.
+  intros * H1 H2. apply interp_tx_complete in H1. apply interp_tx_complete in H2.
+  det_tac H1 H2.
+Qed.

@@ -234,7 +234,10 @@ e $\mathsf{liga}(\Gamma, \_) = \Gamma$. Em S-Do, o resultado da chamada é desca
 \end{mathpar}
 
 \noindent $\kwm{do}\ \mathit{st}\ \kwm{while}\ e$ é análogo a S-While. Um laço \kw{for}
-sem condição repete indefinidamente. \kw{unchecked} não pode ser aninhado nem ser o corpo
+sem condição repete indefinidamente. O corpo de \kw{if}, \kw{else}, \kw{while},
+\kw{do} e \kw{for} não pode ser uma declaração de variável: o \texttt{solc} exige um bloco
+(``Variable declarations can only be used inside blocks''), embora a gramática da
+seção~\ref{sec:concreta} aceite essa forma (caso \texttt{type/decl-as-branch.sol}). \kw{unchecked} não pode ser aninhado nem ser o corpo
 direto de uma função (o \texttt{solc} exige um bloco comum em volta). \kw{return} sem
 expressão só é aceito quando não há retornos declarados, \emph{mesmo nomeados}: o
 \texttt{solc}~0.8.39 rejeita \texttt{return;} em função com \texttt{returns (uint r)}. Em

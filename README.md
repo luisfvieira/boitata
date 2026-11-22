@@ -4,12 +4,19 @@ Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com
 formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
-**Status:** Fases 1 e 2 concluídas. A especificação do MiniSol (gramática, tipos e regras de tipagem)
-e a semântica operacional estão em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
-O corpus de casos aceitos e rejeitados está em [`tests/minisol/`](tests/minisol/), os testes que
-confirmam no EVM os fatos de execução da semântica estão em [`tests/semantica/`](tests/semantica/)
-e os exemplos em [`examples/`](examples/). O código ainda é o "hello world" da Fase 0 (aritmética `uint256`
-percorrendo a cadeia Rocq → extração → Haskell → CI).
+**Status:** Fases 1 e 2 concluídas; Fase 3 concluída no fragmento do marco M1
+([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md)).
+- A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
+  em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
+- Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
+  interpretador com fuel e os cinco teoremas obrigatórios, provados sem axiomas. Eles cobrem o
+  fragmento M1: `bool`, `uintN`, `address`, `mapping`, funções, `require` e transações.
+- O interpretador e o type checker extraídos rodam em Haskell
+  ([`hs/solpbt-core`](hs/solpbt-core/)) sobre o
+  [`MyTokenM1`](examples/MyTokenM1.sol).
+- O corpus de casos aceitos e rejeitados está em [`tests/minisol/`](tests/minisol/).
+- Os testes que confirmam no EVM os fatos de execução da semântica estão em
+  [`tests/semantica/`](tests/semantica/).
 
 ## Toolchain
 
@@ -43,11 +50,11 @@ O código extraído é gerado, não versionado e nunca editado à mão
 
 | Diretório | Conteúdo |
 |-----------|----------|
-| `coq/` | Fonte da verdade: definições, provas, extração (`Extract.v`, `ExtrSolPbt.v`) |
+| `coq/` | Fonte da verdade: sintaxe, tipagem, semântica, interpretador, teoremas (tabela na seção 3 do PLANO), extração (`Extract.v`, `ExtrSolPbt.v`), QuickChick (`qc/`) |
 | `hs/solpbt-core/` | Código extraído + wrappers Haskell |
 | `hs/solpbt-cli/` | Executável `solpbt` |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
 | `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |
-| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank) |
+| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, MyTokenM1, Bank) |
 | `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
 | `docs/` | Plano, decisões (ADRs), especificação do MiniSol em LaTeX |
