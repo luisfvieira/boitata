@@ -9,13 +9,23 @@ common shared
   default-language: GHC2021
   ghc-options:      -Wall
 
+-- Código gerado por `make -C coq` e não versionado (ADR 0002). Biblioteca
+-- interna e privada: só os wrappers SolPbt.Core.* a usam; -w porque o código
+-- extraído não segue o -Wall do projeto.
+library extracted
+  default-language: Haskell2010
+  hs-source-dirs:   extracted
+  exposed-modules:  Extracted
+  build-depends:    base >=4.18 && <5
+  ghc-options:      -w
+
 library
   import:           shared
-  -- extracted/ é gerado por `make -C coq` e não é versionado (ADR 0002).
-  hs-source-dirs:   src extracted
+  hs-source-dirs:   src
   exposed-modules:  SolPbt.Core.Hello
-  other-modules:    Extracted
-  build-depends:    base >=4.18 && <5
+  build-depends:
+    , base                   >=4.18 && <5
+    , solpbt-core:extracted
 
 test-suite solpbt-core-test
   import:           shared
