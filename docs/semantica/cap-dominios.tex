@@ -1,0 +1,164 @@
+\part{Semântica (Fase 2)}
+
+\section{Visão geral da semântica}
+\label{sec:sem-visao}
+
+A semântica do MiniSol é \emph{operacional de passos grandes} (big-step). Os juízos relacionam
+uma configuração inicial a um resultado final. Ela é a transcrição em papel da semântica
+relacional que será formalizada em \texttt{coq/Semantics.v} (decisão D10). O interpretador
+com \emph{fuel} (\texttt{coq/Interp.v}) implementa as mesmas regras de forma funcional; o
+esgotamento do fuel gera o resultado \texttt{OutOfFuel}, que não existe na semântica
+relacional (uma execução que não termina simplesmente não tem derivação).
+
+\paragraph{Programas anotados.} As regras se aplicam ao programa \emph{anotado} pela tipagem
+(seção~\ref{sec:elaboracao}), que tem as seguintes propriedades:
+\begin{itemize}[nosep]
+  \item cada nó de expressão traz seu tipo, escrito $e{:}\theta$ quando relevante;
+  \item conversões implícitas estão explícitas ($\sx{conv}$);
+  \item subexpressões literais foram substituídas pelos seus valores;
+  \item cada operação aritmética traz seu tipo e seu \emph{modo}
+        $\mathsf{m} \in \{\mathsf{chk}, \mathsf{wrap}\}$ (\textsf{wrap} dentro de
+        \kw{unchecked});
+  \item cada chamada traz a assinatura do alvo;
+  \item as variáveis locais de modificadores foram renomeadas para nomes únicos por instância
+        de modificador (seção~\ref{sec:sem-modificadores}).
+\end{itemize}
+
+\paragraph{Fonte dos fatos.} Cada comportamento de execução usado nesta parte está confirmado
+por um teste executável em \texttt{tests/semantica/}, que o CI roda com o gerador legado e com
+o via-IR (\texttt{run-both.sh}). As regras citam o teste correspondente na forma
+\textsf{[Arquivo: teste]}.
+
+\paragraph{Ordem.} Onde a ordem de avaliação não é especificada pelo Solidity, as regras avaliam
+da esquerda para a direita, que é a ordem que o gerador via-IR procura seguir. Na atribuição,
+o lado direito é avaliado antes do alvo. A disciplina de efeitos (seção~\ref{sec:disciplina})
+garante que a escolha só pode afetar os dados de um revert.
+
+\section{Domínios semânticos}
+\label{sec:dominios}
+
+\subsection{Valores}
+
+\[
+\begin{array}{rcl@{\qquad}l}
+v & ::= & b \mid z \mid \sx{str}(\beta) \mid \sx{ref}(r) \mid \sx{ptr}(p) & \text{valores} \\
+d & ::= & b \mid z \mid \sx{str}(\beta) \mid [d_1, \dots, d_n] \mid \langle d_1, \dots, d_n \rangle & \text{valores profundos}
+\end{array}
+\]
+
+\noindent Aqui $b \in \{\kwm{true}, \kwm{false}\}$; $z \in \mathbb{Z}$; $\beta$ é uma
+sequência de bytes; $r$ é uma referência de memória; e $p$ é um caminho de storage
+(seção~\ref{sec:storage}). Todos os tipos valor exceto \texttt{bool} são representados por
+inteiros:
+\begin{itemize}[nosep]
+  \item $\tuint{N}$: $0 \leq z < 2^N$; $\tint{N}$: $-2^{N-1} \leq z < 2^{N-1}$;
+  \item $\taddr$, $\taddrp$ e $\tcon{D}$: $0 \leq z < 2^{160}$;
+  \item $\tbytes{M}$: $0 \leq z < 2^{8M}$, com o primeiro byte como o mais significativo;
+  \item $\tenum{E}$: $0 \leq z < |E|$.
+\end{itemize}
+Strings são valores imutáveis ($\sx{str}(\beta)$) tanto em memory quanto em storage, porque
+o MiniSol não as altera (\rref{R-STRING}). Valores de tipos referência em memory são
+referências $\sx{ref}(r)$; em storage, caminhos $\sx{ptr}(p)$.
+
+Os \emph{valores profundos} $d$ não contêm referências nem caminhos. Eles representam o
+conteúdo de um objeto: arrays como $[\dots]$ e structs como $\langle\dots\rangle$. São usados
+em tudo o que atravessa a fronteira de uma chamada externa (argumentos e retornos), nos
+eventos e nos dados de revert, que no EVM são codificados em ABI e portanto copiados.
+
+\paragraph{Valor padrão.} $\mathsf{zero}(\tau)$ é o valor profundo padrão: $\kwm{false}$, $0$,
+$\sx{str}(\epsilon)$, $[\,]$ para arrays dinâmicos, $[\mathsf{zero}(\tau')^n]$ para
+$\tarr{\tau'}{n}$ e $\langle \mathsf{zero}(\tau_i) \rangle_i$ para structs.
+
+\subsection{Memória}
+
+A memória de um quadro de execução é um \emph{heap} $h : \mathit{Ref} \rightharpoonup
+\mathit{Obj}$, com $\mathit{Obj} ::= \langle v_1, \dots, v_n\rangle \mid [v_1, \dots, v_n]$
+(structs e arrays; o comprimento de um array em memory é fixo depois de alocado). Os
+componentes de tipo referência guardam referências, por isso objetos em memory podem ser
+compartilhados [Memory: \texttt{test\_aliasing}]. Funções auxiliares:
+\begin{itemize}[nosep]
+  \item $\mathsf{aloca}(\tau, d, h) = (v, h')$ cria objetos novos para o valor profundo $d$ de
+        tipo $\tau$, recursivamente. Para tipos valor e strings, devolve o próprio valor e
+        $h' = h$.
+  \item $\mathsf{prof}(\tau, v, h) = d$ lê o valor profundo a partir de $v$, seguindo as
+        referências.
+\end{itemize}
+As referências são naturais, e a alocação é \emph{determinística}: $\mathsf{novo}(h)$ é a
+menor referência livre, e $\mathsf{aloca}$ usa $\mathsf{novo}$ sucessivamente. Isso é
+necessário para o teorema de determinismo. Os endereços de memória do EVM não são
+observáveis no MiniSol (não há assembly), então a escolha não afeta a fidelidade. Cada chamada
+externa começa com um heap vazio; chamadas internas compartilham o heap do chamador.
+
+\subsection{Storage}
+\label{sec:storage}
+
+O storage de cada conta é um mapa $\mathit{st}$ das variáveis de estado (incluindo as imutáveis)
+para \emph{valores de storage}:
+\[
+\mathit{sv} ::= v \mid \langle \mathit{sv}_1, \dots, \mathit{sv}_n \rangle \mid \sx{fix}[\mathit{sv}_0, \dots, \mathit{sv}_{n-1}]
+  \mid \sx{dyn}_\tau(n, E) \mid \sx{map}_\tau(K)
+\]
+\begin{itemize}[nosep]
+  \item $v$ é um valor escalar ou string; $\langle\dots\rangle$ é uma struct; $\sx{fix}$ é um
+        array fixo.
+  \item $\sx{dyn}_\tau(n, E)$ é um array dinâmico com comprimento $n$ e um mapa finito de
+        elementos $E : \mathbb{N} \rightharpoonup \mathit{sv}$. Posições ausentes valem o padrão
+        de $\tau$. $E$ \emph{pode ter entradas em posições $\geq n$}. Isso modela fielmente o
+        EVM: \texttt{pop()} zera o elemento removido, mas \texttt{push()} não zera a nova
+        posição, então um valor escrito ali por um ponteiro pendente reaparece
+        [Storage: \texttt{test\_danglingAfterPop}, \texttt{test\_popClears}].
+  \item $\sx{map}_\tau(K)$ é um mapeamento, com $K$ um mapa finito de chaves (valores escalares
+        ou strings) para $\mathit{sv}$. Chaves ausentes valem o padrão de $\tau$.
+\end{itemize}
+
+\noindent Um \textbf{caminho} $p = (s, \vec\varsigma)$ parte da variável $s$ e segue
+seletores $\varsigma ::= .i \mid [n] \mid \{k\}$ (campo $i$, índice $n$, chave $k$). Um caminho
+é sempre relativo ao contrato em execução ($\Phi.\mathit{this}$). Os índices de um caminho são
+verificados uma única vez, quando o caminho é criado (regra P-IdxS). Desreferenciar um
+ponteiro depois não verifica limites de novo, como no EVM, onde um ponteiro de storage é um
+número de slot.
+
+\subsection{Estado global, contexto e resultados}
+
+\[
+\begin{array}{rcl@{\qquad}l}
+\mathit{acc} & ::= & \langle \mathit{bal} \in \mathbb{N},\ \mathit{code} \in \{C\} \cup \{\bot\},\ \mathit{st} \rangle & \text{conta} \\
+\sigma & ::= & (A, L) \quad A : \mathit{Addr} \rightharpoonup \mathit{acc},\ L \in (\mathit{Addr} \times \mathit{ev} \times \vec d)^{*} & \text{estado global} \\
+\Sigma & ::= & (h, \sigma) & \text{estado mutável} \\
+\Phi & ::= & \langle \mathit{this}, C, \mathit{sender}, \mathit{value}, \mathit{static}, \mathit{blk} \rangle & \text{contexto do quadro} \\
+\varepsilon & ::= & \varnothing \mid \sx{Error}(\beta) \mid \sx{Panic}(n) \mid \sx{Custom}(\mathit{sig}, \vec d) & \text{dados de revert} \\
+r & ::= & v \mid \vec v \mid \sx{rev}(\varepsilon) & \text{resultado de expressão} \\
+o & ::= & \sx{norm} \mid \sx{brk} \mid \sx{cont} \mid \sx{ret} \mid \sx{rev}(\varepsilon) & \text{resultado de comando}
+\end{array}
+\]
+
+\noindent Contas sem código ($\mathit{code} = \bot$) são EOAs, endereços nunca usados ou
+contratos \emph{em construção}: durante o construtor, o próprio contrato ainda não tem código
+[Calls: \texttt{test\_constructorCalls}]. O log $L$ acumula os eventos emitidos, e um revert o
+restaura junto com o resto do estado [Calls: \texttt{test\_eventsRolledBack}]. Em
+$\Phi$, $\mathit{blk}$ contém \texttt{block.timestamp}, \texttt{block.number} e
+\texttt{block.prevrandao}, fixos durante a transação; $\mathit{static}$ indica se o quadro
+executa sob \texttt{STATICCALL}. O ambiente local $\rho : x \rightharpoonup v$ guarda as
+variáveis locais, parâmetros e retornos do quadro.
+
+Os dados de revert são abstratos: a codificação ABI não é modelada (PLANO, seção~8), mas os
+casos que \kw{catch} distingue são. $\sx{Custom}$ guarda a assinatura canônica do erro
+(seção~\ref{sec:abi}) e os argumentos.
+
+\paragraph{Juízos.} Com $\Sigma = (h, \sigma)$:
+\begin{itemize}[nosep]
+  \item expressões: $\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle r \mid \Sigma' \rangle$.
+        Expressões não alteram $\rho$, porque atribuições são comandos (\rref{R-ASSIGN-STMT});
+  \item lugares (seção~\ref{sec:lugares}): $\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma' \rangle$;
+  \item comandos: $\Phi; \Psi \vdash \langle \mathit{st} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle$,
+        em que $\Psi$ é a continuação do placeholder \texttt{\_} (seção~\ref{sec:sem-modificadores});
+  \item chamadas externas e transações: seções~\ref{sec:sem-externas} e~\ref{sec:transacoes}.
+\end{itemize}
+
+\paragraph{Propagação de revert.} Para não multiplicar regras, adotamos o esquema a seguir.
+As premissas de cada regra são avaliadas \emph{na ordem em que aparecem}, cada uma partindo do
+estado deixado pela anterior. Se uma premissa de avaliação produz $\sx{rev}(\varepsilon)$, a
+conclusão produz $\sx{rev}(\varepsilon)$ com o estado daquele ponto, e as premissas seguintes não
+são avaliadas. Na formalização em Coq, o esquema vira regras explícitas, e no interpretador,
+uma mônada de erro. O estado devolvido junto com um revert é descartado pela fronteira de
+atomicidade mais próxima: uma chamada externa ou a transação.

@@ -1,0 +1,158 @@
+\section{Semântica de comandos}
+\label{sec:sem-comandos}
+
+O juízo de comandos é $\Phi; \Psi \vdash \langle \mathit{st} \mid \rho, \Sigma \rangle \Downarrow
+\langle o \mid \rho', \Sigma' \rangle$. A continuação $\Psi = \langle \vec y; \vec{\mathit{mi}};
+B \rangle$ registra os nomes das variáveis de retorno da função em execução ($\vec y$), os
+modificadores que ainda faltam ($\vec{\mathit{mi}}$) e o corpo da função ($B$). Ela é usada por
+\kwm{return} e pelo placeholder (seção~\ref{sec:sem-modificadores}).
+
+\subsection{Gravação}
+
+$\mathsf{grava}(\lambda, \theta, \pi, v, \rho, \Sigma) = (\rho', \Sigma')$ grava $v$, de tipo
+$\theta$, no lugar $\lambda$, de tipo $\pi$:
+\begin{itemize}[nosep]
+  \item $\lambda = \sx{var}(x)$: $\rho' = \rho[x \mapsto v']$, com $(v', \Sigma') =
+        \mathsf{passa}(\theta, \pi, v, \Sigma)$. Para um ponteiro de storage, isso reaponta o
+        ponteiro; para uma local em memory, compartilha ou copia
+        [Storage: \texttt{test\_pointerRebind}].
+  \item $\lambda = \sx{st}(p)$: se $\Phi.\mathit{static}$, o resultado é $\sx{rev}(\varnothing)$
+        [Calls: \texttt{test\_staticCall}]. Senão, se $\pi$ é tipo valor,
+        $\sigma' = \mathsf{escreve}(\sigma, a, p, v)$; se $\pi = \at{\tau}{\lstor}$,
+        $\sigma' = \mathsf{escreve}(\sigma, a, p, \mathsf{atrib}(\tau, \mathsf{lê}(\sigma, a, p),
+        d))$, com $a = \Phi.\mathit{this}$ e $d = \mathsf{prof}(\theta, v, \Sigma)$ o valor
+        profundo da origem, seja ela memory ou storage. É sempre uma cópia profunda
+        [Storage: \texttt{test\_storageCopyIsDeep}, Memory: \texttt{test\_copies}].
+  \item $\lambda = \sx{mem}(r, i)$: $h' = h[r.i \mapsto v']$, com $(v', \Sigma') =
+        \mathsf{passa}(\theta, \pi, v, \Sigma)$.
+\end{itemize}
+
+\subsection{Regras}
+
+\begin{mathpar}
+\inferrule*[right=S-Decl]{\Phi \vdash \langle e{:}\theta \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma_1 \rangle \\ (v', \Sigma_2) = \mathsf{passa}(\theta, \pi, v, \Sigma_1)}{\Phi; \Psi \vdash \langle \sx{decl}(\pi, x, e) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho[x \mapsto v'], \Sigma_2 \rangle}
+\and
+\inferrule*[right=S-Decl0]{(v, h') = \mathsf{aloca}(\pi, \mathsf{zero}(\pi), h)}{\Phi; \Psi \vdash \langle \sx{decl}(\pi, x, \cdot) \mid \rho, (h, \sigma) \rangle \Downarrow \langle \sx{norm} \mid \rho[x \mapsto v], (h', \sigma) \rangle}
+\\
+\inferrule*[right=S-Atr]{\Phi \vdash \langle e{:}\theta \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma_1 \rangle \\ \Phi \vdash \langle \mathit{lv}{:}\pi \mid \rho, \Sigma_1 \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma_2 \rangle \\ (\rho', \Sigma_3) = \mathsf{grava}(\lambda, \theta, \pi, v, \rho, \Sigma_2)}{\Phi; \Psi \vdash \langle \mathit{lv} := e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma_3 \rangle}
+\\
+\inferrule*[right=S-DeclTup]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle (v_1, \dots, v_n) \mid \Sigma_0 \rangle \\ d_i = (\pi_i, x_i) \Rightarrow (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma_{i-1})}{\Phi; \Psi \vdash \langle \sx{decltup}(d^{?}_1, \dots, d^{?}_n;\, e) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho[x_i \mapsto v'_i]_{d_i \neq \cdot}, \Sigma_n \rangle}
+\end{mathpar}
+
+\noindent S-Decl0 cobre declarações sem inicializador: tipos valor recebem o padrão, e tipos em
+memory recebem um objeto novo zerado [Memory: \texttt{test\_defaults}]. Ponteiros de storage
+sempre têm inicializador (\rref{R-STORAGE-INIT}). $\sx{asgtup}$ é como S-DeclTup, mas grava
+cada componente com $\mathsf{grava}$ no lugar $\sx{var}(x_i)$ ou $\sx{st}(s_i, \cdot)$, da
+esquerda para a direita. Os alvos são nomes distintos (\rref{R-TUPLE}), então a ordem não
+importa.
+
+\begin{mathpar}
+\inferrule*[right=S-Del]{\Phi \vdash \langle \mathit{lv}{:}\pi \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma_1 \rangle \\ (\rho', \Sigma_2) = \mathsf{apaga}(\lambda, \pi, \rho, \Sigma_1)}{\Phi; \Psi \vdash \langle \sx{delete}\ \mathit{lv} \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma_2 \rangle}
+\end{mathpar}
+
+\noindent $\mathsf{apaga}$ grava em $\sx{st}(p)$ o valor $\mathsf{limpa}(\tau, \mathsf{lê}(p))$,
+com a mesma verificação de $\Phi.\mathit{static}$. Em $\sx{var}(x)$ e $\sx{mem}(r, i)$, grava
+o padrão: para tipos em memory, um \emph{objeto novo} zerado. Por isso \texttt{delete} numa
+local ou num campo em memory não afeta outras referências ao objeto antigo
+[Memory: \texttt{test\_deleteMemory}].
+
+\begin{mathpar}
+\inferrule*[right=S-Push]{\Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ptr}(p) \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2{:}\theta \mid \rho, \Sigma_1 \rangle \Downarrow \langle v \mid \Sigma_2 \rangle \\ \neg\Phi.\mathit{static} \\ \sigma' = \mathsf{escreve}(\sigma_2, a, p, \mathsf{push}(\mathsf{lê}(\sigma_2, a, p), \mathsf{prof}(\theta, v, \Sigma_2)))}{\Phi; \Psi \vdash \langle \sx{push}(e_1, e_2) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho, (h_2, \sigma') \rangle}
+\end{mathpar}
+
+\noindent Aqui $a = \Phi.\mathit{this}$. \texttt{push()} sem argumento usa $\mathsf{push}(\mathit{sv})$,
+e \texttt{pop()} usa $\mathsf{pop}(\mathit{sv})$, que pode produzir
+$\sx{rev}(\sx{Panic}(\texttt{0x31}))$. Em todos os casos, $e_1$ é avaliada como expressão (um
+array em storage vale o seu caminho), de modo que funciona também através de um ponteiro
+local.
+
+\begin{mathpar}
+\inferrule*[right=S-Do]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle r \mid \Sigma' \rangle \\ r \neq \sx{rev}(\_)}{\Phi; \Psi \vdash \langle \sx{do}\ e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho, \Sigma' \rangle}
+\and
+\inferrule*[right=S-Seq]{\Phi; \Psi \vdash \langle \mathit{st}_1 \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho_1, \Sigma_1 \rangle \\ \Phi; \Psi \vdash \langle \vec{\mathit{st}} \mid \rho_1, \Sigma_1 \rangle \Downarrow \langle o \mid \rho_2, \Sigma_2 \rangle}{\Phi; \Psi \vdash \langle \mathit{st}_1\, \vec{\mathit{st}} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho_2, \Sigma_2 \rangle}
+\\
+\inferrule*[right=S-SeqAb]{\Phi; \Psi \vdash \langle \mathit{st}_1 \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho_1, \Sigma_1 \rangle \\ o \neq \sx{norm}}{\Phi; \Psi \vdash \langle \mathit{st}_1\, \vec{\mathit{st}} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho_1, \Sigma_1 \rangle}
+\and
+\inferrule*[right=S-Bloco]{\Phi; \Psi \vdash \langle \vec{\mathit{st}} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \{\vec{\mathit{st}}\} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho'|_{\mathrm{dom}(\rho)}, \Sigma' \rangle}
+\end{mathpar}
+
+\noindent A sequência vazia produz $\sx{norm}$. S-Bloco descarta as variáveis declaradas no
+bloco, mas mantém as alterações nas variáveis externas. $\kwm{unchecked}\{\vec{\mathit{st}}\}$ se
+comporta como $\{\vec{\mathit{st}}\}$: o modo das operações já está anotado.
+
+\begin{mathpar}
+\inferrule*[right=S-If]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle b \mid \Sigma_1 \rangle \\ i = (1 \text{ se } b;\ 2 \text{ c.c.}) \\ \Phi; \Psi \vdash \langle \mathit{st}_i \mid \rho, \Sigma_1 \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \kwm{if}\ e\ \mathit{st}_1\ \mathit{st}_2 \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle}
+\\
+\inferrule*[right=S-WhileF]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \kwm{false} \mid \Sigma' \rangle}{\Phi; \Psi \vdash \langle \kwm{while}\ e\ \mathit{st} \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho, \Sigma' \rangle}
+\\
+\inferrule*[right=S-WhileT]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \kwm{true} \mid \Sigma_1 \rangle \\ \Phi; \Psi \vdash \langle \mathit{st} \mid \rho, \Sigma_1 \rangle \Downarrow \langle o \mid \rho_1, \Sigma_2 \rangle \\ o \in \{\sx{norm}, \sx{cont}\} \\ \Phi; \Psi \vdash \langle \kwm{while}\ e\ \mathit{st} \mid \rho_1, \Sigma_2 \rangle \Downarrow \langle o' \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \kwm{while}\ e\ \mathit{st} \mid \rho, \Sigma \rangle \Downarrow \langle o' \mid \rho', \Sigma' \rangle}
+\\
+\inferrule*[right=S-WhileSai]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \kwm{true} \mid \Sigma_1 \rangle \\ \Phi; \Psi \vdash \langle \mathit{st} \mid \rho, \Sigma_1 \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle \\ o \in \{\sx{brk}, \sx{ret}, \sx{rev}(\_)\}}{\Phi; \Psi \vdash \langle \kwm{while}\ e\ \mathit{st} \mid \rho, \Sigma \rangle \Downarrow \langle (\sx{norm} \text{ se } o = \sx{brk};\ o \text{ c.c.}) \mid \rho', \Sigma' \rangle}
+\end{mathpar}
+
+\noindent $\kwm{do}\ \mathit{st}\ \kwm{while}\ e$ executa o corpo e depois se comporta como
+$\kwm{while}\ e\ \mathit{st}$, com o mesmo tratamento de $\sx{brk}$, $\sx{cont}$,
+$\sx{ret}$ e $\sx{rev}$ na primeira iteração. Para
+$\kwm{for}(\mathit{st}_0; e; \mathit{st}_2)\ \mathit{st}$, executa-se $\mathit{st}_0$ e depois um
+laço em que, após o corpo terminar com $\sx{norm}$ ou $\sx{cont}$, executa-se $\mathit{st}_2$
+antes de reavaliar $e$. Uma condição ausente vale $\kwm{true}$. O escopo de $\mathit{st}_0$
+termina com o laço (como em S-Bloco). $\kwm{break}$ e $\kwm{continue}$ produzem $\sx{brk}$ e
+$\sx{cont}$ [Control: \texttt{test\_loops}].
+
+\begin{mathpar}
+\inferrule*[right=S-Ret0]{ }{\Phi; \Psi \vdash \langle \kwm{return} \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ret} \mid \rho, \Sigma \rangle}
+\and
+\inferrule*[right=S-Ret]{\Psi = \langle \vec y; \_; \_ \rangle \\ \Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \vec v \mid \Sigma_0 \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_{y_i}, v_i, \Sigma_{i-1})}{\Phi; \Psi \vdash \langle \kwm{return}\ e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ret} \mid \rho[y_i \mapsto v'_i], \Sigma_n \rangle}
+\\
+\inferrule*[right=S-Emit]{\Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma_i \rangle \\ d_i = \mathsf{prof}(\theta_i, v_i, \Sigma_n) \\ \neg\Phi.\mathit{static}}{\Phi; \Psi \vdash \langle \sx{emit}\ \mathit{ev}(e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \sx{norm} \mid \rho, \Sigma_n[L := L \cdot (\Phi.\mathit{this}, \mathit{ev}, \vec d)] \rangle}
+\\
+\inferrule*[right=S-Req]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle b \mid \Sigma_1 \rangle \\ \Phi \vdash \langle \rho_m \mid \rho, \Sigma_1 \rangle \Downarrow_{\mathsf{R}} \langle \varepsilon \mid \Sigma_2 \rangle \\ o = (\sx{norm} \text{ se } b;\ \sx{rev}(\varepsilon) \text{ c.c.})}{\Phi; \Psi \vdash \langle \sx{require}(e, \rho_m) \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho, \Sigma_2 \rangle}
+\and
+\inferrule*[right=S-Rev]{\Phi \vdash \langle \rho_m \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{R}} \langle \varepsilon \mid \Sigma' \rangle}{\Phi; \Psi \vdash \langle \sx{revert}(\rho_m) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{rev}(\varepsilon) \mid \rho, \Sigma' \rangle}
+\end{mathpar}
+
+\noindent Em S-Ret com um único retorno, $\vec v$ é o próprio $v$. O juízo $\Downarrow_{\mathsf{R}}$
+avalia a mensagem: $\cdot$ dá $\varnothing$; $\sx{msg}(e)$ dá $\sx{Error}(\beta)$ para
+$e \Downarrow \sx{str}(\beta)$; e $\mathit{er}(\vec e)$ avalia os argumentos e dá
+$\sx{Custom}(\mathsf{sig}(\mathit{er}), \vec d)$. Em S-Req, a mensagem é avaliada \emph{mesmo
+quando a condição é verdadeira} [Control: \texttt{test\_requireEvaluatesArguments}].
+$\sx{assert}(e)$ produz $\sx{rev}(\sx{Panic}(\texttt{0x01}))$ quando $e$ é falso
+[Control: \texttt{test\_revertData}]. Um evento emitido em modo estático produz
+$\sx{rev}(\varnothing)$.
+
+\subsection{Chamadas internas e modificadores}
+\label{sec:sem-modificadores}
+
+Na elaboração, as variáveis de cada \emph{instância} de modificador numa função (parâmetros e
+locais) recebem nomes únicos, como \texttt{m\#1.x}. Assim o modificador, o restante da cadeia
+e o corpo da função podem compartilhar um único ambiente $\rho$ sem colisões. Cada parte
+continua vendo só os seus nomes, porque a tipagem já resolveu os escopos. A execução da cadeia
+de modificadores seguida do corpo é o juízo
+$\Phi \vdash \langle \vec y; \vec{\mathit{mi}}; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}}
+\langle \sx{ok} \mid \rho', \Sigma' \rangle$ (ou $\sx{rev}(\varepsilon)$):
+
+\begin{mathpar}
+\inferrule*[right=F-Corpo]{\Phi; \langle \vec y; \cdot; \cdot \rangle \vdash \langle B \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle \\ o \in \{\sx{norm}, \sx{ret}\}}{\Phi \vdash \langle \vec y; \cdot; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}
+\\
+\inferrule*[right=F-Mod]{\mathcal{M}_C(m) = (\vec q{:}\vec\pi, B_m) \\ \Phi \vdash \langle a_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma'_i) \\ \Phi; \langle \vec y; \vec{\mathit{mi}}; B \rangle \vdash \langle B_m \mid \rho[\vec q \mapsto \vec v'], \Sigma_k \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle \\ o \in \{\sx{norm}, \sx{ret}\}}{\Phi \vdash \langle \vec y; m(a_1, \dots, a_k) \cdot \vec{\mathit{mi}}; B \mid \rho, \Sigma_0 \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}
+\\
+\inferrule*[right=S-Placeholder]{\Psi = \langle \vec y; \vec{\mathit{mi}}; B \rangle \\ \Phi \vdash \langle \vec y; \vec{\mathit{mi}}; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \_ \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma' \rangle}
+\end{mathpar}
+
+\noindent Um $\sx{ret}$ no corpo ou num modificador encerra só aquela parte: o controle volta
+para depois do \texttt{\_} do modificador anterior, como diz a documentação [Control:
+\texttt{test\_modifierReturn}]. As variáveis de retorno $\vec y$ são inicializadas uma única
+vez, antes do primeiro modificador. Com um único \texttt{\_} fora de laços
+(\rref{R-PLACEHOLDER}), os dois geradores concordam nisso. Os argumentos de cada modificador
+são avaliados na entrada dele, em ordem.
+
+\begin{mathpar}
+\inferrule*[right=E-Call]{\mathcal{F}_C(f) = (\vec x{:}\vec\pi, \vec y{:}\vec\pi_r, \vec{\mathit{mi}}, B) \\ \Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma'_i) \\ (\vec u, \Sigma'') = \mathsf{aloca}(\vec\pi_r, \mathsf{zero}(\vec\pi_r), \Sigma_n) \\ \Phi \vdash \langle \vec y; \vec{\mathit{mi}}; B \mid [\vec x \mapsto \vec v', \vec y \mapsto \vec u], \Sigma'' \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho_f, \Sigma' \rangle}{\Phi \vdash \langle f(e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \rho_f(\vec y) \mid \Sigma' \rangle}
+\end{mathpar}
+
+\noindent A chamada interna usa o mesmo contexto $\Phi$ (mesmo \texttt{this}, remetente, valor
+e modo estático) e o mesmo heap. Ela começa com um ambiente novo, contendo só os parâmetros e
+os retornos (retornos sem nome recebem nomes ocultos), de modo que o chamado nunca altera as
+locais do chamador. Argumentos de tipo valor são copiados; argumentos em memory são passados
+por referência [Memory: \texttt{test\_internalCallSharing}]. O resultado é $\rho_f(\vec y)$:
+um valor, uma tupla ou a tupla vazia.

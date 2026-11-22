@@ -1,0 +1,73 @@
+\section{Fidelidade e teoremas}
+\label{sec:fidelidade}
+
+\subsection{O que o modelo não cobre}
+
+O princípio P1 promete que o MiniSol tem a semântica do \texttt{solc}. As diferenças abaixo são
+conhecidas e deliberadas. O motor PBT (F8) e o teste diferencial (F9) devem evitar gerar
+programas ou cenários que dependam delas.
+
+\begin{enumerate}[nosep]
+  \item \textbf{Gás.} Não é modelado (PLANO, seção~8). No EVM, uma execução que esgota o gás
+        reverte o quadro. Pela regra dos 63/64, o chamador sobrevive, e um \texttt{call} de
+        baixo nível devolve \kwm{false}. No MiniSol, a mesma execução continua até terminar
+        ou até esgotar o fuel do interpretador (\texttt{OutOfFuel}). A violação de modo
+        estático consome todo o gás no EVM; aqui ela só produz $\sx{rev}(\varnothing)$.
+  \item \textbf{Profundidade de chamadas.} O limite de 1024 quadros do EVM não é modelado.
+        Reentrâncias muito profundas no EVM falham por gás antes de chegar a esse limite.
+  \item \textbf{ABI.} A codificação em bytes é abstrata (seção~\ref{sec:abi}). Colisões de
+        seletores de 4 bytes não são modeladas. Para tipos referência com formas diferentes
+        entre chamador e chamado, o MiniSol falha, mas o decodificador real pode aceitar alguns
+        casos exóticos.
+  \item \textbf{Dados de revert com várias falhas.} Quando mais de um membro de um grupo não
+        ordenado falharia, a semântica reporta o primeiro da esquerda para a direita
+        (seção~\ref{sec:disciplina}). O gerador legado pode reportar outro. O status e o
+        estado não mudam.
+  \item \textbf{Alocação de memória.} Só o limite de $2^{64}$ elementos ($\sx{Panic}(\texttt{0x41})$,
+        igual nos dois geradores) é modelado. Alocações menores, mas grandes demais para o gás
+        disponível, só falham no EVM. O interpretador cobra fuel proporcional ao tamanho
+        alocado e copiado, de modo que uma alocação enorme termina em \texttt{OutOfFuel}.
+  \item \textbf{Contas especiais.} Os contratos pré-compilados (endereços \texttt{0x01} a
+        \texttt{0x11}) são tratados como contas sem código. Não são modelados \emph{nonces},
+        a derivação de endereços, o preço do gás, \texttt{block.coinbase} e os tópicos dos
+        eventos (o log guarda emissor, evento e valores).
+\end{enumerate}
+
+\subsection{Teoremas}
+
+Os teoremas obrigatórios da seção~3 do plano, enunciados sobre os juízos desta parte. Na F3,
+os enunciados serão ajustados à forma exata das definições em Coq.
+
+\begin{enumerate}[label=\textbf{T\arabic*.}, nosep, leftmargin=*]
+  \item \textbf{Correção do interpretador.} Para expressões, comandos, chamadas de mensagem e
+        transações: se $\mathsf{interp}\ \mathit{fuel}\ \mathit{cfg} = \mathsf{Ok}\ r$, então
+        $\mathit{cfg} \Downarrow r$.
+  \item \textbf{Determinismo.} Se $\mathit{cfg} \Downarrow r_1$ e $\mathit{cfg} \Downarrow r_2$,
+        então $r_1 = r_2$, inclusive nos estados finais. Para isso a alocação de memória é
+        determinística e o endereço de implantação é um dado da transação.
+  \item \textbf{Segurança de tipos.} Para um programa bem tipado e uma configuração bem
+        formada (valores compatíveis com os tipos de $\Gamma$, storage compatível com as
+        declarações), $\mathsf{interp}\ \mathit{fuel}\ \mathit{cfg}$ produz um resultado
+        normal, um revert ou \texttt{OutOfFuel}, nunca um erro de execução (configuração
+        presa). Os resultados preservam a boa formação.
+  \item \textbf{Correção do type checker.} $\mathsf{typecheck}(P) = \mathsf{ok}$ se e só se $P$
+        é bem tipado pelas regras da seção~\ref{sec:tipagem}, e as restrições da
+        seção~\ref{sec:restricoes} valem.
+  \item \textbf{Atomicidade do revert.} Se $\vdash_{\mathsf{msg}} \langle a_o, a, v, \delta,
+        \mathit{est}, \mathit{blk} \mid \sigma \rangle \Downarrow \langle \sx{falha}(\varepsilon)
+        \mid \sigma' \rangle$, então $\sigma' = \sigma$. Em particular, uma transação revertida
+        deixa o estado global (saldos, storage e log) intacto.
+\end{enumerate}
+
+\noindent \textbf{Desejáveis:}
+\begin{itemize}[nosep]
+  \item completude do interpretador: se $\mathit{cfg} \Downarrow r$, então existe
+        $\mathit{fuel}$ com $\mathsf{interp}\ \mathit{fuel}\ \mathit{cfg} = \mathsf{Ok}\ r$;
+  \item conservação de ether: nenhuma transação altera a soma dos saldos (não há
+        \texttt{selfdestruct} nem taxas no modelo);
+  \item aritmética checked nunca dá wrap: uma operação em modo $\mathsf{chk}$ produz um
+        valor na faixa do tipo e igual ao resultado matemático, ou $\sx{Panic}(\texttt{0x11})$
+        ou $\sx{Panic}(\texttt{0x12})$;
+  \item independência de ordem (seção~\ref{sec:disciplina}).
+\end{itemize}
+Cada um será testado com QuickChick antes da prova (CLAUDE.md).

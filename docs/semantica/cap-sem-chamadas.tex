@@ -1,0 +1,168 @@
+\section{Chamadas externas e transações}
+\label{sec:sem-externas}
+
+\subsection{Chamada de mensagem}
+
+Uma chamada de mensagem é o que o EVM executa num \texttt{CALL} ou \texttt{STATICCALL}. Ela é
+o ponto de atomicidade: se o chamado falha, todo o seu efeito (inclusive a transferência de
+valor e os eventos) é desfeito. O juízo é
+\[
+\vdash_{\mathsf{msg}} \langle a_o, a, v, \delta, \mathit{est}, \mathit{blk} \mid \sigma \rangle \Downarrow \langle \mathit{res} \mid \sigma' \rangle
+\]
+em que $a_o$ é o remetente, $a$ o destino, $v$ o valor e $\mathit{est}$ o modo estático. Os
+dados da chamada são $\delta ::= \sx{fn}(\mathit{sig}, \vec\tau_o, \vec d) \mid \sx{vazio}$:
+uma chamada a função com argumentos $\vec d$ produzidos com os tipos $\vec\tau_o$ do
+chamador, ou dados vazios. O resultado é $\mathit{res} ::= \sx{ok}(\vec\tau_r, \vec d_r) \mid
+\sx{falha}(\varepsilon)$, com os valores de retorno e seus tipos segundo o \emph{chamado}.
+
+Seja $\sigma_1 = \mathsf{transfere}(\sigma, a_o, a, v)$ a transferência de valor; uma
+transferência para si mesmo não altera saldos [Calls: \texttt{test\_selfPay}]. As regras são
+as seguintes. Quando o chamado falha, o estado final é $\sigma$, o estado \emph{anterior} à
+transferência.
+
+\begin{enumerate}[label=\textbf{M\arabic*.}, nosep, leftmargin=*]
+  \item \textbf{Saldo insuficiente:} se $\mathsf{saldo}(\sigma, a_o) < v$, o resultado é
+        $\sx{falha}(\varnothing)$ [Calls: \texttt{test\_value}].
+  \item \textbf{Sem código:} se $\sigma.A(a).\mathit{code} = \bot$, o resultado é
+        $\sx{ok}([\,], [\,])$ com estado $\sigma_1$. O valor é transferido e nenhum código roda.
+        Chamadas de alto nível verificam isso \emph{antes}, no chamador (E-Ext).
+  \item \textbf{Função:} se $\sigma.A(a).\mathit{code} = C'$, $\delta = \sx{fn}(\mathit{sig},
+        \vec\tau_o, \vec d)$ e $C'$ tem uma função \kw{public}/\kw{external} $g$ com
+        $\mathsf{sig}(g) = \mathit{sig}$ e parâmetros $\vec x{:}\vec\pi$:
+        \begin{itemize}[nosep]
+          \item se $v > 0$ e $g$ não é \kw{payable}: $\sx{falha}(\varnothing)$;
+          \item se $\mathsf{trad}(\vec\tau_o, \vec d, \vec\pi) $ falha:
+                $\sx{falha}(\varnothing)$ (argumento inválido para o tipo do chamado)
+                [\texttt{test\_argumentDecoding}];
+          \item senão executa-se, com $\Phi' = \langle a, C', a_o, v, \mathit{est},
+                \mathit{blk} \rangle$ e heap vazio, a alocação dos argumentos e dos retornos,
+                seguida de $\Phi' \vdash \langle \vec y; \vec{\mathit{mi}}_g; B_g \mid \rho_0,
+                (h_0, \sigma_1) \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho_f, (h_f,
+                \sigma_f) \rangle$. O resultado é $\sx{ok}(\vec\pi_r,
+                \mathsf{prof}(\rho_f(\vec y)))$ com estado $\sigma_f$. Se o corpo produz
+                $\sx{rev}(\varepsilon)$, o resultado é $\sx{falha}(\varepsilon)$ com estado
+                $\sigma$.
+        \end{itemize}
+  \item \textbf{Getter:} se $\mathit{sig}$ é o getter de uma variável \kw{public} $s$, o
+        resultado é o valor no caminho dado pelos argumentos (chaves e índices). Um índice fora
+        dos limites dá $\sx{falha}(\varnothing)$, sem dados, e não $\sx{Panic}(\texttt{0x32})$
+        como no acesso a array dentro do código [Calls: \texttt{test\_getterOutOfBounds}].
+        Getters não são \kw{payable}: com $v > 0$, o resultado também é
+        $\sx{falha}(\varnothing)$ [\texttt{test\_value}].
+  \item \textbf{Fallback:} se nenhuma função tem a assinatura $\mathit{sig}$ e $C'$ tem
+        \texttt{fallback}, ele é executado (com $\sx{falha}(\varnothing)$ se $v > 0$ e ele não é
+        \kw{payable}) e o resultado é $\sx{ok}([\,], [\,])$. Sem \texttt{fallback}:
+        $\sx{falha}(\varnothing)$ [\texttt{test\_fallbackDispatch}].
+  \item \textbf{Dados vazios:} com $\delta = \sx{vazio}$, executa-se \texttt{receive} se
+        existir, senão \texttt{fallback} (com a mesma verificação de \kw{payable}), e senão o
+        resultado é $\sx{falha}(\varnothing)$ [\texttt{test\_lowLevel}].
+\end{enumerate}
+
+\noindent Em todos os casos, $\mathit{est}$ é herdado pelo quadro do chamado. Em modo
+estático, escritas em storage, eventos e transferências de valor produzem
+$\sx{rev}(\varnothing)$ no quadro em que ocorrem (S-Emit, $\mathsf{grava}$, E-Ext, S-Low)
+[Calls: \texttt{test\_staticCall}, \texttt{test\_staticEmitAndPay}].
+No EVM, isso é uma parada excepcional sem dados de retorno.
+
+\subsection{Chamadas de alto nível}
+
+\begin{mathpar}
+\inferrule*[right=E-Ext]{\Phi \vdash \langle e_0 \mid \rho, \Sigma \rangle \Downarrow \langle a \mid \Sigma_0 \rangle \\ \Phi \vdash \langle e_v \mid \rho, \Sigma_0 \rangle \Downarrow \langle v \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_i \mid \rho, \Sigma_{i} \rangle \Downarrow \langle v_i \mid \Sigma_{i+1} \rangle \\\\ \neg(\Phi.\mathit{static} \wedge v > 0) \\ \Sigma_{n+1}.\sigma.A(a).\mathit{code} \neq \bot \\ d_i = \mathsf{prof}(\tau_i, v_i, \Sigma_{n+1}) \\ \mathit{est} = \Phi.\mathit{static} \vee \mu_d \in \{\mathsf{view}, \mathsf{pure}\} \\\\ \vdash_{\mathsf{msg}} \langle \Phi.\mathit{this}, a, v, \sx{fn}(\mathsf{sig}(f), \vec\tau, \vec d), \mathit{est}, \Phi.\mathit{blk} \mid \Sigma_{n+1}.\sigma \rangle \Downarrow \langle \sx{ok}(\vec\tau_c, \vec d_c) \mid \sigma' \rangle \\ \vec d' = \mathsf{trad}(\vec\tau_c, \vec d_c, \vec\tau_r) \\ (\vec u, h') = \mathsf{aloca}(\mathsf{mem}(\vec\tau_r), \vec d', \Sigma_{n+1}.h)}{\Phi \vdash \langle e_0.f\{e_v\}(e_1, \dots, e_n) \mid \rho, \Sigma \rangle \Downarrow \langle \vec u \mid (h', \sigma') \rangle}
+\end{mathpar}
+
+\noindent Na regra, $f$ tem, segundo o tipo estático de $e_0$, parâmetros $\vec\tau$, retornos
+$\vec\tau_r$ e mutabilidade $\mu_d$; sem a opção de valor, $v = 0$. As falhas possíveis são:
+\begin{itemize}[nosep]
+  \item \textbf{Destino sem código} (inclusive um contrato em construção): $\sx{rev}(\varnothing)$
+        \emph{no chamador}, antes de qualquer transferência. Essa verificação vale com ou sem
+        retorno esperado [Calls: \texttt{test\_noCode}, \texttt{test\_constructorCalls}];
+  \item \textbf{Falha do chamado} ($\sx{falha}(\varepsilon)$): o chamador reverte com os
+        \emph{mesmos} dados $\varepsilon$ (\emph{bubbling}) [\texttt{test\_bubbling}];
+  \item \textbf{Retorno incompatível} ($\mathsf{trad}$ falha): $\sx{rev}(\varnothing)$ no
+        chamador [\texttt{test\_returnDecoding}];
+  \item \textbf{Valor em modo estático}: $\sx{rev}(\varnothing)$ no quadro corrente.
+\end{itemize}
+A chamada usa \texttt{STATICCALL} quando a função é declarada \kw{view} ou \kw{pure} \emph{no
+tipo do chamador}. Se a implementação escreve, o chamado falha [\texttt{test\_staticCall}].
+
+\subsection{\kw{try}/\kw{catch}}
+
+\kwm{try} $e_0.f\{e_v\}(\vec e)\ \sx{ret}(\vec d)\ \mathit{st}\ \mathit{cl}_1 \dots \mathit{cl}_m$
+avalia $e_0$, $e_v$ e $\vec e$ e verifica o destino como em E-Ext. Revert nessas avaliações,
+destino sem código e valor em modo estático \emph{não} são capturados
+[Calls: \texttt{test\_noCode}]. Depois disso, há dois casos:
+\begin{itemize}[nosep]
+  \item \textbf{Sucesso} ($\sx{ok}(\vec\tau_c, \vec d_c)$). Se $\mathsf{trad}$ falha, o
+        resultado é $\sx{rev}(\varnothing)$, e esse revert não é capturado
+        [\texttt{test\_returnDecoding}]. Senão os valores são alocados e ligados às variáveis
+        de $\vec d$, e $\mathit{st}$ é executado; um revert em $\mathit{st}$ também não é
+        capturado [\texttt{test\_tryCatch}].
+  \item \textbf{Falha} ($\sx{falha}(\varepsilon)$, com o estado já restaurado): escolhe-se a
+        primeira regra aplicável:
+        \begin{itemize}[nosep]
+          \item se $\varepsilon = \sx{Error}(\beta)$ e há cláusula $\sx{Error}(x^{?})$, ela é
+                executada com $x \mapsto \sx{str}(\beta)$;
+          \item se $\varepsilon = \sx{Panic}(n)$ e há cláusula $\sx{Panic}(x^{?})$, ela é
+                executada com $x \mapsto n$;
+          \item senão, se há cláusula $\sx{all}$, ela é executada;
+          \item senão o resultado é $\sx{rev}(\varepsilon)$: o \kw{try} relança os mesmos
+                dados.
+        \end{itemize}
+        Erros customizados e dados vazios só são capturados por $\sx{all}$ [\texttt{test\_tryCatch}].
+        Saldo insuficiente e violação de modo estático são falhas do chamado e, portanto,
+        capturáveis [\texttt{test\_value}, \texttt{test\_staticCall}].
+\end{itemize}
+O resultado do comando é o do bloco executado. As variáveis ligadas valem só dentro dele.
+
+\subsection{Chamada de baixo nível}
+
+\begin{mathpar}
+\inferrule*[right=S-Low]{\Phi \vdash \langle e_a \mid \rho, \Sigma \rangle \Downarrow \langle a \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_v \mid \rho, \Sigma_1 \rangle \Downarrow \langle v \mid \Sigma_2 \rangle \\ \neg(\Phi.\mathit{static} \wedge v > 0) \\ \vdash_{\mathsf{msg}} \langle \Phi.\mathit{this}, a, v, \sx{vazio}, \Phi.\mathit{static}, \Phi.\mathit{blk} \mid \Sigma_2.\sigma \rangle \Downarrow \langle \mathit{res} \mid \sigma' \rangle \\ b = (\mathit{res} \neq \sx{falha}(\_))}{\Phi; \Psi \vdash \langle \sx{lowcall}(r, e_a, e_v) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \mathsf{liga}(\rho, r, b), (\Sigma_2.h, \sigma') \rangle}
+\end{mathpar}
+
+\noindent A chamada de baixo nível nunca reverte o chamador. Uma falha do chamado vira
+$b = \kwm{false}$, com o estado restaurado, e um destino sem código vira $\kwm{true}$
+(regra M2) [Calls: \texttt{test\_lowLevel}]. $\mathsf{liga}$ guarda $b$ na variável declarada
+ou atribuída, ou o descarta.
+
+\section{Transações}
+\label{sec:transacoes}
+
+Uma transação é enviada por uma EOA $a_o$ (conta sem código) com valor $v$ num bloco
+$\mathit{blk}$. Ela é uma \emph{chamada} $\langle a_o, a, v, \delta, \mathit{blk} \rangle$, com
+$\delta$ como na chamada de mensagem (função do contrato ou dados vazios), ou uma
+\emph{implantação} $\langle a_o, a, C, \vec d, v, \mathit{blk} \rangle$ do contrato $C$ no
+endereço novo $a$, com argumentos $\vec d$ do construtor. A derivação de endereços
+(\texttt{keccak} de remetente e \emph{nonce}) não é modelada: o motor de testes escolhe $a$.
+
+\paragraph{Validade.} Uma transação é \emph{inválida}, e não altera o estado, se $a_o$ tem
+código, se $\mathsf{saldo}(\sigma, a_o) < v$, ou, na implantação, se $a$ já tem código. Taxas
+de gás e \emph{nonces} não são modelados.
+
+\paragraph{Chamada.} $\vdash_{\mathsf{msg}} \langle a_o, a, v, \delta, \kwm{false}, \mathit{blk}
+\mid \sigma \rangle \Downarrow \langle \mathit{res} \mid \sigma' \rangle$. Com
+$\sx{ok}(\vec\tau_r, \vec d_r)$, a transação termina com sucesso, devolve $\vec d_r$ e o novo
+estado é $\sigma'$. Com $\sx{falha}(\varepsilon)$, a transação reverte com $\varepsilon$ e o
+estado é $\sigma$, como garante a regra M3.
+
+\paragraph{Implantação.} Executa-se o seguinte, a partir de $\sigma$:
+\begin{enumerate}[nosep]
+  \item cria-se a conta $a$ com código $\bot$ (em construção), saldo
+        $\mathsf{saldo}(\sigma, a) + v$ (já transferido de $a_o$) e storage com o valor padrão de
+        cada variável de estado;
+  \item se $v > 0$ e o construtor não é \kw{payable}, a implantação reverte;
+  \item com $\Phi = \langle a, C, a_o, v, \kwm{false}, \mathit{blk} \rangle$ e um heap vazio
+        compartilhado pelos passos seguintes, executam-se os inicializadores das variáveis de
+        estado \emph{na ordem de declaração}, como atribuições $s := e_s$. Um inicializador
+        que lê uma variável declarada depois vê o valor padrão [Control:
+        \texttt{test\_initializationOrder}];
+  \item executa-se o construtor com seus modificadores (como em M3, com os argumentos
+        traduzidos por $\mathsf{trad}$). Imutáveis são gravadas no storage como as demais
+        variáveis; antes da atribuição, valem o padrão [\texttt{test\_initializationOrder}];
+  \item no sucesso, o código de $a$ passa a ser $C$. Um revert em qualquer passo deixa o
+        estado $\sigma$ inalterado, e a conta não é criada.
+\end{enumerate}
+
+\paragraph{Sequências.} Uma sequência de transações é executada da esquerda para a direita,
+cada uma a partir do estado deixado pela anterior. Transações inválidas ou revertidas não
+alteram o estado. É sobre essas sequências que o motor PBT (F8) verifica as propriedades.

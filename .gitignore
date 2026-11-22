@@ -22,6 +22,10 @@ coq/qc.log
 # Foundry
 ci/smoke/out/
 ci/smoke/cache/
+tests/semantica/out/
+tests/semantica/out-via-ir/
+tests/semantica/cache/
+tests/semantica/cache-via-ir/
 
 # LaTeX (docs/semantica)
 docs/semantica/*.pdf
@@ -31,3 +35,6 @@ docs/semantica/*.toc
 docs/semantica/*.fls
 docs/semantica/*.fdb_latexmk
 docs/semantica/*.synctex.gz
+
+# Python
+__pycache__/

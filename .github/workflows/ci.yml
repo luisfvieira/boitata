@@ -79,7 +79,7 @@ jobs:
       - run: cabal run solpbt
 
   solidity:
-    name: Solidity (fumaça, corpus do MiniSol e exemplos)
+    name: Solidity (fumaça, corpus, exemplos e fatos de execução)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -94,6 +94,8 @@ jobs:
       # usa o solc 0.8.39 que o forge acabou de baixar (svm)
       - name: Corpus do MiniSol e exemplos contra o solc
         run: python3 scripts/check-corpus.py
+      - name: Fatos de execução da semântica (legado e via-IR)
+        run: tests/semantica/run-both.sh -vv
 
   docs:
     name: Especificação (LaTeX)

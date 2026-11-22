@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Confere o corpus do MiniSol (tests/minisol) e os exemplos (examples) contra o solc.
+r"""Confere o corpus do MiniSol (tests/minisol) e os exemplos (examples) contra o solc.
 
 Cada caso do corpus começa com um cabeçalho:
 
-    // solc: ok | error <trecho da mensagem de erro do solc>
+    // solc: ok | error <trecho> | legacy-error <trecho>
     // minisol: ok | reject type | reject R-... | reject OUT-...
+
+"solc: ok" significa aceito pelos dois geradores; "error" significa rejeitado pelo gerador
+legado (com o trecho na mensagem); "legacy-error" significa rejeitado só pelo legado e aceito
+pelo via-IR (o MiniSol precisa rejeitar com uma restrição R-..., pelo princípio P1).
 
 O script verifica:
   * a consistência do cabeçalho com o princípio P1 da especificação: o MiniSol só aceita o
@@ -15,7 +19,9 @@ O script verifica:
   * que o solc 0.8.39 aceita ou rejeita cada caso como declarado (o trecho da mensagem deve
     aparecer na saída). Casos aceitos são compilados com os dois geradores (legado e
     --via-ir);
-  * que todo arquivo em examples/ compila com os dois geradores.
+  * que todo arquivo em examples/ compila com os dois geradores;
+  * que todo teste de execução citado na especificação (\texttt{test\_...}) existe em
+    tests/semantica/test/.
 
 Uso: scripts/check-corpus.py [--solc CAMINHO]
 """
@@ -33,8 +39,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "minisol"
 EXAMPLES = ROOT / "examples"
 SPEC = ROOT / "docs" / "semantica"
+SEMANTICS_TESTS = ROOT / "tests" / "semantica" / "test"
+TEST_REF = re.compile(r"\\texttt\{(test\\_[A-Za-z0-9\\_]+)\}")
+TEST_DEF = re.compile(r"function (test_\w+)\(")
 
-HEADER_SOLC = re.compile(r"^// solc: (ok|error (?P<msg>.+))$", re.M)
+HEADER_SOLC = re.compile(r"^// solc: (ok|(?P<kind>error|legacy-error) (?P<msg>.+))$", re.M)
 HEADER_MINISOL = re.compile(r"^// minisol: (ok|reject (?P<tag>type|(?:R|OUT)-[A-Z-]+))$", re.M)
 TAG_DEF = re.compile(r"\\rdef\{((?:R|OUT)-[A-Z-]+)\}")
 
@@ -69,28 +78,30 @@ def check_case(solc, path, tags):
     if not m_solc or not m_mini:
         return [f"{rel}: cabeçalho ausente ou malformado"]
     errs = []
-    solc_ok = m_solc.group(1) == "ok"
+    kind = m_solc.group("kind") or "ok"  # ok | error | legacy-error
     tag = m_mini.group("tag")  # None quando o MiniSol aceita
-    if tag is None and not solc_ok:
+    if tag is None and kind != "ok":
         errs.append(f"{rel}: MiniSol aceita, mas o solc rejeita (viola P1)")
-    if tag == "type" and solc_ok:
-        errs.append(f"{rel}: 'reject type' exige que o solc rejeite")
-    if tag not in (None, "type") and not solc_ok:
+    if tag == "type" and kind != "error":
+        errs.append(f"{rel}: 'reject type' exige que o solc rejeite ('solc: error')")
+    if tag not in (None, "type") and kind == "error":
         errs.append(f"{rel}: {tag} exige que o solc aceite (senão use 'reject type')")
+    if kind == "legacy-error" and not (tag or "").startswith("R-"):
+        errs.append(f"{rel}: 'legacy-error' exige uma restrição R-... (P1)")
     if tag not in (None, "type") and tag not in tags:
         errs.append(f"{rel}: identificador {tag} não está definido na especificação")
 
     ok, stderr = compile_file(solc, path, via_ir=False)
-    if solc_ok and not ok:
+    if kind == "ok" and not ok:
         errs.append(f"{rel}: esperado 'solc: ok', mas o solc rejeitou:\n{stderr}")
-    elif not solc_ok and ok:
-        errs.append(f"{rel}: esperado erro do solc, mas compilou")
-    elif not solc_ok and m_solc.group("msg") not in stderr:
+    elif kind != "ok" and ok:
+        errs.append(f"{rel}: esperado erro do gerador legado, mas compilou")
+    elif kind != "ok" and m_solc.group("msg") not in stderr:
         errs.append(f"{rel}: o erro do solc não contém {m_solc.group('msg')!r}:\n{stderr}")
-    if solc_ok and ok:
+    if kind in ("ok", "legacy-error"):
         ok_ir, stderr_ir = compile_file(solc, path, via_ir=True)
         if not ok_ir:
-            errs.append(f"{rel}: compila no legado mas não com --via-ir:\n{stderr_ir}")
+            errs.append(f"{rel}: esperado que compile com --via-ir:\n{stderr_ir}")
     return errs
 
 
@@ -122,6 +133,16 @@ def main():
         results = list(pool.map(lambda p: check_case(solc, p, tags), cases))
         results += list(pool.map(lambda p: check_example(solc, p), examples))
     errors = [e for r in results for e in r]
+
+    defined = set()
+    for sol in SEMANTICS_TESTS.glob("*.t.sol"):
+        defined |= set(TEST_DEF.findall(sol.read_text()))
+    for tex in sorted(SPEC.glob("*.tex")):
+        for ref in TEST_REF.findall(tex.read_text()):
+            name = ref.replace("\\_", "_")
+            if name not in defined:
+                errors.append(f"{tex.relative_to(ROOT)}: cita {name}, que não existe em "
+                              f"{SEMANTICS_TESTS.relative_to(ROOT)}")
 
     used = set()
     for p in cases:

@@ -1,0 +1,24 @@
+# Fatos de execução usados pela semântica do MiniSol (docs/semantica/minisol.tex, parte II).
+# Cada teste confirma um comportamento da EVM/solc 0.8.39; o CI roda com os dois geradores:
+#   forge test                          (gerador legado)
+#   FOUNDRY_PROFILE=via-ir forge test   (gerador via-IR)
+[profile.default]
+src = "test"
+test = "test"
+out = "out"
+cache_path = "cache"
+libs = []
+allow_paths = ["../../examples"]
+remappings = ["examples/=../../examples/"]
+solc_version = "0.8.39"
+
+[profile.via-ir]
+src = "test"
+test = "test"
+out = "out-via-ir"
+cache_path = "cache-via-ir"
+libs = []
+allow_paths = ["../../examples"]
+remappings = ["examples/=../../examples/"]
+solc_version = "0.8.39"
+via_ir = true

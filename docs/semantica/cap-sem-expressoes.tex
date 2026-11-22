@@ -1,0 +1,122 @@
+\section{Semântica de expressões}
+\label{sec:sem-expressoes}
+
+\subsection{Lugares}
+\label{sec:lugares}
+
+Um \emph{lugar} identifica onde um valor está guardado:
+\[
+\lambda ::= \sx{var}(x) \mid \sx{st}(p) \mid \sx{mem}(r, i).
+\]
+Os casos são uma variável local, uma posição de storage e o componente $i$ do objeto de
+memória $r$. Expressões que denotam lugares são variáveis, acessos a campos e indexações de
+arrays e mapeamentos. O índice de um campo $\mathit{fl}$ na struct $S$ é
+$\mathsf{ind}_S(\mathit{fl})$.
+
+\begin{mathpar}
+\inferrule*[right=L-Var]{ }{\Phi \vdash \langle x \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{var}(x) \mid \Sigma \rangle}
+\and
+\inferrule*[right=L-Estado]{ }{\Phi \vdash \langle s \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{st}(s, \cdot) \mid \Sigma \rangle}
+\\
+\inferrule*[right=L-CampoS]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ptr}(p) \mid \Sigma' \rangle}{\Phi \vdash \langle e.\mathit{fl} \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{st}(p \cdot .\mathsf{ind}_S(\mathit{fl})) \mid \Sigma' \rangle}
+\and
+\inferrule*[right=L-CampoM]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ref}(r) \mid \Sigma' \rangle}{\Phi \vdash \langle e.\mathit{fl} \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{mem}(r, \mathsf{ind}_S(\mathit{fl})) \mid \Sigma' \rangle}
+\\
+\inferrule*[right=L-IdxS]{\Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ptr}(p) \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2 \mid \rho, \Sigma_1 \rangle \Downarrow \langle n \mid \Sigma_2 \rangle \\ n < \mathsf{len}(\Sigma_2.\sigma, \Phi.\mathit{this}, p)}{\Phi \vdash \langle e_1[e_2] \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{st}(p \cdot [n]) \mid \Sigma_2 \rangle}
+\\
+\inferrule*[right=L-IdxM]{\Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ref}(r) \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2 \mid \rho, \Sigma_1 \rangle \Downarrow \langle n \mid \Sigma_2 \rangle \\ n < |\Sigma_2.h(r)|}{\Phi \vdash \langle e_1[e_2] \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{mem}(r, n) \mid \Sigma_2 \rangle}
+\\
+\inferrule*[right=L-Map]{e_1 : \at{\tmap{\tau_k}{\tau}}{\lstor} \\ \Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ptr}(p) \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2 \mid \rho, \Sigma_1 \rangle \Downarrow \langle k \mid \Sigma_2 \rangle}{\Phi \vdash \langle e_1[e_2] \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \sx{st}(p \cdot \{k\}) \mid \Sigma_2 \rangle}
+\end{mathpar}
+
+\noindent Se o índice está fora dos limites em L-IdxS ou L-IdxM, o resultado é
+$\sx{rev}(\sx{Panic}(\texttt{0x32}))$ [Storage: \texttt{test\_panics}, Memory:
+\texttt{test\_panics}]. Em L-IdxS, $p$ aponta para um array (fixo ou dinâmico); a verificação
+usa o comprimento \emph{no momento da criação} do caminho.
+
+\paragraph{Leitura de um lugar.} O conteúdo de um lugar, para uma expressão de tipo $\pi$, é:
+\[
+\mathsf{carrega}(\pi, \lambda, \rho, \Sigma) = \begin{cases}
+  \rho(x) & \lambda = \sx{var}(x) \\
+  \mathsf{lê}(\Sigma.\sigma, \Phi.\mathit{this}, p) & \lambda = \sx{st}(p),\ \pi \text{ tipo valor} \\
+  \sx{ptr}(p) & \lambda = \sx{st}(p),\ \pi = \at{\tau}{\lstor} \\
+  \Sigma.h(r)_i & \lambda = \sx{mem}(r, i).
+\end{cases}
+\]
+Uma expressão de tipo referência em storage vale, portanto, o seu próprio caminho: não há
+cópia ao ler, só ao gravar.
+
+\subsection{Passagem de valores}
+
+A relação $\theta \passa \pi$ da tipagem tem a seguinte contrapartida operacional:
+$\mathsf{passa}(\theta, \pi, v, \Sigma) = (v', \Sigma')$.
+\begin{itemize}[nosep]
+  \item Para tipos valor, strings, $\at{\tau}{\lmem}$ vindo de $\lmem$ e $\at{\tau}{\lstor}$
+        vindo de $\lstor$: $v' = v$. Em memory isso significa compartilhar a referência, e em
+        storage, passar o caminho.
+  \item Para $\at{\tau}{\lmem}$ vindo de $\lstor$, com $v = \sx{ptr}(p)$: $(v', h') =
+        \mathsf{aloca}(\tau, \mathsf{prof}_S(\mathsf{lê}(\sigma, \Phi.\mathit{this}, p)), h)$,
+        ou seja, uma cópia profunda [Memory: \texttt{test\_copies}].
+\end{itemize}
+$\mathsf{passa}$ é usada para argumentos de chamadas internas, inicializadores de locais,
+construtores de struct, retornos e atribuições a lugares que não estão em storage.
+
+\subsection{Regras}
+
+\begin{mathpar}
+\inferrule*[right=E-Lit]{ }{\Phi \vdash \langle c \mid \rho, \Sigma \rangle \Downarrow \langle c \mid \Sigma \rangle}
+\and
+\inferrule*[right=E-Amb]{v = \mathsf{amb}_\Phi(a)}{\Phi \vdash \langle a \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma \rangle}
+\and
+\inferrule*[right=E-Lugar]{e{:}\pi \text{ é lugar} \\ \Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma' \rangle}{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{carrega}(\pi, \lambda, \rho, \Sigma') \mid \Sigma' \rangle}
+\end{mathpar}
+
+\noindent Os valores do ambiente são: $\mathsf{amb}_\Phi(\sx{sender}) = \Phi.\mathit{sender}$,
+$\mathsf{amb}_\Phi(\sx{value}) = \Phi.\mathit{value}$, $\mathsf{amb}_\Phi(\sx{this}) =
+\Phi.\mathit{this}$, e $\sx{timestamp}$, $\sx{number}$ e $\sx{prevrandao}$ vêm de
+$\Phi.\mathit{blk}$.
+
+\begin{mathpar}
+\inferrule*[right=E-Un]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma' \rangle}{\Phi \vdash \langle \ominus_{\mathsf{m}, \tau}\, e \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{un}_{\mathsf{m}}(\ominus, \tau, v) \mid \Sigma' \rangle}
+\and
+\inferrule*[right=E-Bin]{\oplus \notin \{\texttt{\&\&}, \texttt{||}\} \\ \Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle v_1 \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2 \mid \rho, \Sigma_1 \rangle \Downarrow \langle v_2 \mid \Sigma_2 \rangle}{\Phi \vdash \langle e_1 \oplus_{\mathsf{m}, \tau} e_2 \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{op}_{\mathsf{m}}(\oplus, \tau, v_1, v_2) \mid \Sigma_2 \rangle}
+\\
+\inferrule*[right=E-E1]{\Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle \kwm{false} \mid \Sigma' \rangle}{\Phi \vdash \langle e_1 \texttt{ \&\& } e_2 \mid \rho, \Sigma \rangle \Downarrow \langle \kwm{false} \mid \Sigma' \rangle}
+\and
+\inferrule*[right=E-E2]{\Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle \kwm{true} \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2 \mid \rho, \Sigma_1 \rangle \Downarrow \langle b \mid \Sigma_2 \rangle}{\Phi \vdash \langle e_1 \texttt{ \&\& } e_2 \mid \rho, \Sigma \rangle \Downarrow \langle b \mid \Sigma_2 \rangle}
+\\
+\inferrule*[right=E-Cond]{\Phi \vdash \langle e_0 \mid \rho, \Sigma \rangle \Downarrow \langle b \mid \Sigma_1 \rangle \\ i = (1 \text{ se } b = \kwm{true};\ 2 \text{ c.c.}) \\ \Phi \vdash \langle e_i \mid \rho, \Sigma_1 \rangle \Downarrow \langle v \mid \Sigma_2 \rangle}{\Phi \vdash \langle e_0\, \texttt{?}\, e_1 \texttt{ : } e_2 \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma_2 \rangle}
+\end{mathpar}
+
+\noindent \texttt{||} é dual: \rn{E-O1} devolve $\kwm{true}$ sem avaliar $e_2$, e \rn{E-O2}
+avalia $e_2$ quando $e_1$ é falso. Em E-Un e E-Bin, o resultado pode ser
+$\sx{rev}(\sx{Panic}(\dots))$ (seção~\ref{sec:aritmetica}).
+
+\begin{mathpar}
+\inferrule*[right=E-Conv]{\Phi \vdash \langle e{:}\tau_1 \mid \rho, \Sigma \rangle \Downarrow \langle z \mid \Sigma' \rangle}{\Phi \vdash \langle \sx{conv}(\tau_2, e) \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{conv}(\tau_1, \tau_2, z) \mid \Sigma' \rangle}
+\and
+\inferrule*[right=E-Pay]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle z \mid \Sigma' \rangle}{\Phi \vdash \langle \sx{payable}(e) \mid \rho, \Sigma \rangle \Downarrow \langle z \mid \Sigma' \rangle}
+\\
+\inferrule*[right=E-IdxB]{\Phi \vdash \langle e_1 \mid \rho, \Sigma \rangle \Downarrow \langle z \mid \Sigma_1 \rangle \\ \Phi \vdash \langle e_2 \mid \rho, \Sigma_1 \rangle \Downarrow \langle n \mid \Sigma_2 \rangle}{\Phi \vdash \langle e_1[e_2] \mid \rho, \Sigma \rangle \Downarrow \langle z[n] \mid \Sigma_2 \rangle}
+\and
+\inferrule*[right=E-Bal]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle a \mid \Sigma' \rangle}{\Phi \vdash \langle e.\sx{balance} \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{saldo}(\Sigma'.\sigma, a) \mid \Sigma' \rangle}
+\\
+\inferrule*[right=E-Len]{\Phi \vdash \langle e{:}\theta \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma' \rangle \\ n = (\mathsf{len}(\Sigma'.\sigma, \Phi.\mathit{this}, p) \text{ se } v = \sx{ptr}(p);\ |\Sigma'.h(r)| \text{ se } v = \sx{ref}(r);\ M \text{ se } \theta = \tbytes{M})}{\Phi \vdash \langle e.\sx{length} \mid \rho, \Sigma \rangle \Downarrow \langle n \mid \Sigma' \rangle}
+\end{mathpar}
+
+\noindent $\mathsf{saldo}(\sigma, a)$ é o saldo da conta $a$, ou 0 se ela não existe.
+
+\begin{mathpar}
+\inferrule*[right=E-Struct]{\Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \locd{\tau_i}{\lmem}, v_i, \Sigma'_i) \\ r = \mathsf{novo}(\Sigma_n.h)}{\Phi \vdash \langle S(e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \sx{ref}(r) \mid \Sigma_n[h(r) := \langle v'_1, \dots, v'_n \rangle] \rangle}
+\\
+\inferrule*[right=E-Enum]{V = V_j \text{ em } E}{\Phi \vdash \langle E.V \mid \rho, \Sigma \rangle \Downarrow \langle j \mid \Sigma \rangle}
+\and
+\inferrule*[right=E-New]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle n \mid \Sigma' \rangle \\ n < 2^{64} \\ (v, h') = \mathsf{aloca}(\tdarr{\tau}, [\mathsf{zero}(\tau)^n], \Sigma'.h)}{\Phi \vdash \langle \sx{newarr}(\tau, e) \mid \rho, \Sigma \rangle \Downarrow \langle v \mid (h', \Sigma'.\sigma) \rangle}
+\and
+\inferrule*[right=E-Tupla]{\Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma_i \rangle}{\Phi \vdash \langle (e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle (v_1, \dots, v_n) \mid \Sigma_n \rangle}
+\end{mathpar}
+
+\noindent Em E-New, $n \geq 2^{64}$ produz $\sx{rev}(\sx{Panic}(\texttt{0x41}))$ [Memory:
+\texttt{test\_panics}]. $\sx{min}(\tau)$ e $\sx{max}(\tau)$ são literais já calculados pela
+elaboração. As chamadas internas (E-Call) e externas (E-Ext) estão nas
+seções~\ref{sec:sem-modificadores} e~\ref{sec:sem-externas}.

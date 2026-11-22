@@ -4,9 +4,10 @@ Ferramenta de testes baseados em propriedades (estilo QuickCheck) para contratos
 baseada na monografia de L. F. L. A. Vieira (UFOP, 2018) e atualizada para o ecossistema atual.
 **Leia `docs/PLANO.md` antes de qualquer tarefa**: ele tem as decisões (D1–D14), a arquitetura,
 a formalização em Coq, o escopo do MiniSol e as fases F0–F12.
-A especificação do MiniSol (gramática, sintaxe abstrata, tipos, regras de tipagem e restrições
-`R-*`/`OUT-*`) está em `docs/semantica/minisol.tex`; o corpus `tests/minisol/` é a referência de
-aceitação e rejeição.
+A especificação do MiniSol (gramática, sintaxe abstrata, tipos, regras de tipagem, restrições
+`R-*`/`OUT-*` e, na Parte II, a semântica operacional) está em `docs/semantica/minisol.tex`; o
+corpus `tests/minisol/` é a referência de aceitação e rejeição, e `tests/semantica/` a dos fatos
+de execução.
 
 ## Regras do projeto
 
@@ -30,5 +31,7 @@ aceitação e rejeição.
   teste diferencial em `hs/solpbt-difftest` (solc + forge).
 - Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
   (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.
+- Semântica: `tests/semantica/run-both.sh` confirma no EVM (legado e via-IR) cada fato de execução
+  usado pela semântica; a especificação cita os testes pelo nome, e o check-corpus verifica as citações.
 - Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.
 - Código e identificadores em inglês; documentação em português.

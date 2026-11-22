@@ -7,7 +7,7 @@ Casos curtos que registram o que o MiniSol aceita e rejeita, conferidos no CI co
 Cada arquivo começa com um cabeçalho:
 
 ```solidity
-// solc: ok | error <trecho da mensagem de erro do solc>
+// solc: ok | error <trecho> | legacy-error <trecho>
 // minisol: ok | reject type | reject R-... | reject OUT-...
 // <descrição>
 ```
@@ -18,6 +18,9 @@ Cada arquivo começa com um cabeçalho:
 | `type/` | rejeita | rejeita (`type`) | erros de tipo que o type checker precisa detectar |
 | `restrict/` | aceita | rejeita (`R-...`) | restrições do MiniSol (seção 7 da especificação) |
 | `out/` | aceita | rejeita (`OUT-...`) | recursos fora do escopo (seção 8.3) |
+
+`solc: ok` significa aceito pelos dois geradores; `error`, rejeitado pelo gerador legado;
+`legacy-error`, rejeitado só pelo legado (o via-IR aceita), o que exige uma restrição `R-...`.
 
 Regras: um caso `minisol: ok` precisa compilar no solc (princípio P1); `reject type` só quando o
 solc rejeita; todo identificador `R-...`/`OUT-...` precisa estar definido na especificação. O
