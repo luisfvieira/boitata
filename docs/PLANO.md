@@ -65,7 +65,8 @@ solpbt/
                    qc/ (QuickChick)
   cabal.project    pacotes em hs/*
   hs/
-    solpbt-core/   código extraído (extracted/, gerado) + wrappers (Data.Map, Integer, API de execução)
+    solpbt-core/   código extraído (extracted/, gerado) + wrappers: Interp (extraído), World (API de
+                   execução), Build, Examples; bench/ (checkpoint do M1)
     solpbt-edsl/   AST tipada com GADTs/DataKinds + elaboração para Core
     solpbt-syntax/ AST não tipada, parser (megaparsec), pretty-printer (prettyprinter)
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
@@ -170,7 +171,7 @@ Haskell escrito à mão, com o extraído como oráculo diferencial). Nada se per
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
 | F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
-| F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução | Testes unitários Adoption/MyToken passam |
+| F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, elaboração para Core | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
 | F7 Parser | `.sol` (MiniSol) → AST → type checker → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |

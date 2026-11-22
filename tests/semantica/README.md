@@ -23,3 +23,4 @@ registrado na seção de fidelidade da especificação.
 | `Control.t.sol` | modificadores e `return`, `require`, dados de revert, laços, ordem de inicialização |
 | `Calls.t.sol` | chamadas externas, bubbling, `try`/`catch`, valor, `STATICCALL`, decodificação, despacho, contas sem código, construção, eventos |
 | `Examples.t.sol` | resultados das derivações à mão dos exemplos (Adoption, MyToken, Bank) |
+| `ExamplesM1.t.sol` | resultados que os testes Haskell da F4 esperam do interpretador extraído para MyTokenM1 e AdoptionM1 |

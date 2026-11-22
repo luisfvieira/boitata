@@ -32,13 +32,22 @@ module SolPbt.Core.Interp
   , E.Tx_result (..)
   , E.Result (..)
   , E.State
+  , E.Sval (..)
+  , E.Entry (..)
   , emptyState
   , hasCode
+  , readStorage
+  , keyOf
+  , dispatch
+  , codeOf
     -- * Execução (@coq/Interp.v@)
   , interpTx
-  , getter
     -- * Type checker (@coq/Typecheck.v@)
   , typecheck
+  , checkContract
+  , checkVar
+  , checkFun
+  , checkCtor
     -- * Aritmética (@coq/Values.v@)
   , evalBinop
   , zQuot
@@ -56,6 +65,10 @@ deriving instance Eq E.Revdata
 deriving instance Show E.Revdata
 deriving instance Eq E.Tx_result
 deriving instance Show E.Tx_result
+deriving instance Eq E.Visibility
+deriving instance Show E.Visibility
+deriving instance Eq E.Mutability
+deriving instance Show E.Mutability
 deriving instance Eq E.Mode
 deriving instance Show E.Mode
 deriving instance Eq E.Binop
@@ -85,16 +98,38 @@ hasCode = E.has_code
 interpTx :: Integer -> E.Program -> E.State -> E.Tx -> E.Result (E.Tx_result, E.State)
 interpTx = E.interp_tx
 
--- | Chama o getter @f@ do contrato em @addr@ e devolve o valor lido, se a
--- chamada tiver sucesso. Getters não alteram o estado.
-getter :: E.Program -> E.State -> Integer -> String -> [E.Value] -> Maybe E.Value
-getter p sg addr f args =
-  case E.interp_tx 1000 p sg (E.TxCall 0 addr f args (E.MkBlock 0 0 0)) of
-    E.Ok (E.TxSuccess [v], _) -> Just v
-    _ -> Nothing
-
 typecheck :: E.Program -> Bool
 typecheck = E.typecheck
+
+-- | Checagens por declaração, usadas para localizar um erro de tipo.
+checkContract :: E.Program -> E.Contract -> Bool
+checkContract = E.check_contract
+
+checkVar :: E.Contract -> E.Var_decl -> Bool
+checkVar = E.check_var
+
+checkFun :: E.Program -> E.Contract -> E.Fun_decl -> Bool
+checkFun = E.check_fun
+
+checkCtor :: E.Program -> E.Contract -> E.Ctor_decl -> Bool
+checkCtor = E.check_ctor
+
+-- | Lê o valor de storage da variável @s@ do contrato em @addr@, seguindo
+-- as chaves de mapeamento já codificadas como inteiros.
+readStorage :: E.State -> Integer -> String -> [Integer] -> Maybe E.Sval
+readStorage = E.read_storage
+
+-- | Codificação de uma chave de mapeamento ([Values.key_of]).
+keyOf :: E.Value -> Maybe Integer
+keyOf = E.key_of
+
+-- | Entrada externa (função ou getter) de um contrato.
+dispatch :: E.Contract -> String -> Maybe E.Entry
+dispatch = E.dispatch
+
+-- | Nome do contrato implantado em @addr@, se houver.
+codeOf :: E.State -> Integer -> Maybe String
+codeOf sg a = Map.lookup a sg >>= E.acc_code
 
 evalBinop :: E.Binop -> E.Ty -> E.Mode -> E.Value -> E.Value -> Maybe (E.Xres E.Value)
 evalBinop = E.eval_binop

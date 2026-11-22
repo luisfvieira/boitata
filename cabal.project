@@ -1,3 +1,4 @@
 packages: hs/*/*.cabal
 
 tests: True
+benchmarks: True

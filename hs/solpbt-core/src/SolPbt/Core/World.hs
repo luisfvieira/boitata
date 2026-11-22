@@ -1,0 +1,320 @@
+-- | API de execução sobre o interpretador extraído (F4).
+--
+-- Um 'World' guarda o programa (já aceito pelo type checker extraído), o
+-- estado global, o bloco corrente e o fuel por transação. As transações
+-- são executadas pelo interpretador provado em @coq/@:
+--
+-- * por T5, uma transação revertida ou inválida devolve o mundo inalterado;
+-- * por T3, como o programa é bem tipado e o estado só muda por esta API, o
+--   interpretador nunca fica preso. Se ficar, é um bug na base de confiança
+--   (extração ou realizadores), e a exceção 'InterpreterStuck' é lançada.
+module SolPbt.Core.World
+  ( -- * Mundo
+    World
+  , worldProgram
+  , worldState
+  , worldBlock
+  , worldFuel
+  , TypeError (..)
+  , renderTypeError
+  , newWorld
+  , withFuel
+    -- * Endereços e valores
+  , Address
+  , uint
+  , address
+  , bool
+  , renderValue
+  , renderAddress
+    -- * Bloco
+  , setBlock
+  , warp
+  , roll
+  , setPrevrandao
+    -- * Transações
+  , Outcome (..)
+  , Revert (..)
+  , renderOutcome
+  , isSuccess
+  , deployAt
+  , deploy
+  , call
+  , query
+  , TxSpec (..)
+  , runTx
+  , runSequence
+    -- * Leitura do estado
+  , getter
+  , readVar
+  , codeAt
+    -- * Interface externa
+  , EntryKind (..)
+  , EntrySig (..)
+  , externalInterface
+  , findContract
+    -- * Erros internos
+  , InterpreterStuck (..)
+  ) where
+
+import Control.Exception (Exception, throw)
+import Data.List (find, nub)
+import Numeric (showHex)
+import SolPbt.Core.Interp hiding (Result (..))
+import qualified SolPbt.Core.Interp as Interp
+
+type Address = Integer
+
+data World = World
+  { worldProgram :: Program
+  , worldState :: State
+  , worldBlock :: Block
+  , worldFuel :: Integer
+  , worldNextAddress :: Address
+  }
+
+-- | Por que o programa foi rejeitado. O type checker é booleano (T4); a
+-- localização do erro usa as checagens por declaração extraídas.
+data TypeError
+  = DuplicateContracts [String]
+  | IllTypedContract String [String]
+    -- ^ contrato e as declarações rejeitadas; lista vazia quando o problema
+    -- são os nomes dos membros (repetidos ou iguais a um contrato)
+  deriving (Eq, Show)
+
+renderTypeError :: TypeError -> String
+renderTypeError (DuplicateContracts cs) = "contratos com nomes repetidos: " <> unwords cs
+renderTypeError (IllTypedContract c []) =
+  "contrato " <> c <> ": nomes de membros repetidos ou iguais ao de um contrato"
+renderTypeError (IllTypedContract c ds) = "contrato " <> c <> ": declarações mal tipadas: "
+  <> unwords ds
+
+-- | Cria o mundo vazio para um programa, se ele for bem tipado.
+newWorld :: Program -> Either TypeError World
+newWorld p
+  | typecheck p = Right (World p emptyState defaultBlock defaultFuel firstAddress)
+  | length (nub names) /= length names = Left (DuplicateContracts dups)
+  | otherwise = case [c | c <- p, not (checkContract p c)] of
+      (c : _) -> Left (IllTypedContract (cName c) (badDecls c))
+      [] -> Left (DuplicateContracts [])
+  where
+    names = map cName p
+    dups = nub [n | n <- names, length (filter (== n) names) > 1]
+    badDecls c@(MkContract _ vs fs k) =
+      [vdName v | v <- vs, not (checkVar c v)]
+      <> [fdName f | f <- fs, not (checkFun p c f)]
+      <> ["constructor" | Just cd <- [k], not (checkCtor p c cd)]
+
+defaultBlock :: Block
+defaultBlock = MkBlock 1 1 0
+
+-- | Fuel por transação. Uma transferência do MyTokenM1 usa algumas centenas.
+defaultFuel :: Integer
+defaultFuel = 1000000
+
+-- | Endereços atribuídos por 'deploy'. A derivação real (keccak de remetente e
+-- nonce) não é modelada: quem escolhe o endereço é o chamador (seção
+-- "Transações" da especificação).
+firstAddress :: Address
+firstAddress = 0xC0000000
+
+withFuel :: Integer -> World -> World
+withFuel f w = w {worldFuel = f}
+
+cName :: Contract -> String
+cName (MkContract n _ _ _) = n
+
+vdName :: Var_decl -> String
+vdName (MkVar n _ _ _) = n
+
+fdName :: Fun_decl -> String
+fdName (MkFun n _ _ _ _ _) = n
+
+-- * Valores
+
+uint :: Integer -> Value
+uint = VInt
+
+address :: Address -> Value
+address = VInt
+
+bool :: Bool -> Value
+bool = VBool
+
+renderValue :: Value -> String
+renderValue (VBool b) = if b then "true" else "false"
+renderValue (VInt z) = show z
+renderValue (VPtr s ks) = "<storage " <> s <> concatMap (\k -> "[" <> show k <> "]") ks <> ">"
+
+-- * Bloco
+
+renderAddress :: Address -> String
+renderAddress a = "0x" <> showHex a ""
+
+setBlock :: Block -> World -> World
+setBlock b w = w {worldBlock = b}
+
+-- | Muda @block.timestamp@.
+warp :: Integer -> World -> World
+warp t w = let MkBlock _ n r = worldBlock w in w {worldBlock = MkBlock t n r}
+
+-- | Muda @block.number@.
+roll :: Integer -> World -> World
+roll n w = let MkBlock t _ r = worldBlock w in w {worldBlock = MkBlock t n r}
+
+setPrevrandao :: Integer -> World -> World
+setPrevrandao r w = let MkBlock t n _ = worldBlock w in w {worldBlock = MkBlock t n r}
+
+-- * Transações
+
+data Revert
+  = RevertEmpty            -- ^ sem dados (ex.: argumento inválido, função inexistente)
+  | RevertError String     -- ^ @Error(string)@
+  | RevertPanic Integer    -- ^ @Panic(uint256)@
+  deriving (Eq, Show)
+
+data Outcome
+  = Success [Value]
+  | Reverted Revert
+  | Invalid                -- ^ transação inválida; o estado não muda
+  | OutOfFuel              -- ^ fuel esgotado; o estado não muda
+  deriving (Eq, Show)
+
+isSuccess :: Outcome -> Bool
+isSuccess (Success _) = True
+isSuccess _ = False
+
+renderOutcome :: Outcome -> String
+renderOutcome (Success []) = "ok"
+renderOutcome (Success vs) = "ok (" <> commaSep (map renderValue vs) <> ")"
+renderOutcome (Reverted RevertEmpty) = "revert"
+renderOutcome (Reverted (RevertError m)) = "revert Error(" <> show m <> ")"
+renderOutcome (Reverted (RevertPanic c)) =
+  "revert Panic(0x" <> showHex c "" <> ")" <> maybe "" (\d -> ": " <> d) (lookup c panics)
+  where
+    panics = [(0x01, "assert falhou"), (0x11, "estouro aritmético"), (0x12, "divisão por zero")]
+renderOutcome Invalid = "transação inválida"
+renderOutcome OutOfFuel = "fuel esgotado"
+
+commaSep :: [String] -> String
+commaSep [] = ""
+commaSep [x] = x
+commaSep (x : xs) = x <> ", " <> commaSep xs
+
+-- | Exceção para uma configuração presa, que o teorema T3 exclui.
+newtype InterpreterStuck = InterpreterStuck String
+  deriving (Show)
+
+instance Exception InterpreterStuck
+
+execute :: Tx -> World -> (Outcome, World)
+execute t w = case interpTx (worldFuel w) (worldProgram w) (worldState w) t of
+  Interp.Ok (r, sg) -> (toOutcome r, w {worldState = sg})
+  Interp.OutOfFuel -> (OutOfFuel, w)
+  Interp.Stuck -> throw (InterpreterStuck (describe t))
+  where
+    describe (TxCall f a fn _ _) = "chamada " <> fn <> " de " <> show f <> " para " <> show a
+    describe (TxDeploy f a c _ _) = "implantação de " <> c <> " por " <> show f <> " em " <> show a
+
+toOutcome :: Tx_result -> Outcome
+toOutcome (TxSuccess vs) = Success vs
+toOutcome (TxReverted e) = Reverted (case e of
+  RNone -> RevertEmpty
+  RError m -> RevertError m
+  RPanic c -> RevertPanic c)
+toOutcome TxInvalid = Invalid
+
+-- | Implanta o contrato @c@ em @addr@, com remetente @from@.
+deployAt :: Address -> Address -> String -> [Value] -> World -> (Outcome, World)
+deployAt from addr c args w = execute (TxDeploy from addr c args (worldBlock w)) w
+
+-- | Implanta no próximo endereço livre e devolve esse endereço.
+deploy :: Address -> String -> [Value] -> World -> (Outcome, Address, World)
+deploy from c args w =
+  let free a = not (hasCode (worldState w) a) && a /= from
+      addr = until free (+ 1) (worldNextAddress w)
+      (o, w') = deployAt from addr c args w
+      w'' = if isSuccess o then w' {worldNextAddress = addr + 1} else w'
+  in (o, addr, w'')
+
+-- | Chama a função (ou getter) @f@ do contrato em @to@, com remetente @from@.
+call :: Address -> Address -> String -> [Value] -> World -> (Outcome, World)
+call from to f args w = execute (TxCall from to f args (worldBlock w)) w
+
+-- | Como 'call', mas descarta o novo estado (consulta sem efeito).
+query :: Address -> Address -> String -> [Value] -> World -> Outcome
+query from to f args = fst . call from to f args
+
+data TxSpec
+  = CallTx Address Address String [Value]       -- ^ remetente, destino, função, argumentos
+  | DeployTx Address Address String [Value]     -- ^ remetente, endereço, contrato, argumentos
+  deriving (Eq, Show)
+
+runTx :: TxSpec -> World -> (Outcome, World)
+runTx (CallTx f a fn args) = call f a fn args
+runTx (DeployTx f a c args) = deployAt f a c args
+
+-- | Executa uma sequência, cada transação a partir do estado deixado pela
+-- anterior, e devolve o resultado de cada uma.
+runSequence :: [TxSpec] -> World -> ([(TxSpec, Outcome)], World)
+runSequence [] w = ([], w)
+runSequence (t : ts) w =
+  let (o, w1) = runTx t w
+      (rs, w2) = runSequence ts w1
+  in ((t, o) : rs, w2)
+
+-- * Leitura do estado
+
+-- | Valor devolvido pelo getter público @f@ (sem alterar o estado).
+getter :: Address -> String -> [Value] -> World -> Maybe Value
+getter addr f args w = case query 0 addr f args w of
+  Success [v] -> Just v
+  _ -> Nothing
+
+-- | Lê diretamente o storage: a variável @s@ (de qualquer visibilidade) do
+-- contrato em @addr@, seguindo as chaves de mapeamento. Chaves ausentes valem
+-- o padrão do tipo. 'Nothing' se o caminho não leva a um valor escalar.
+readVar :: Address -> String -> [Value] -> World -> Maybe Value
+readVar addr s keys w = do
+  ks <- traverse keyOf keys
+  sv <- readStorage (worldState w) addr s ks
+  case sv of
+    SVal v -> Just v
+    SMap _ _ -> Nothing
+
+-- | Nome do contrato implantado em @addr@.
+codeAt :: Address -> World -> Maybe String
+codeAt addr w = codeOf (worldState w) addr
+
+-- * Interface externa
+
+data EntryKind = FunctionEntry | GetterEntry
+  deriving (Eq, Show)
+
+-- | Uma entrada da interface externa: o que uma transação pode chamar.
+data EntrySig = EntrySig
+  { entryName :: String
+  , entryKind :: EntryKind
+  , entryParams :: [Ty]
+  , entryReturns :: [Ty]
+  , entryMutability :: Mutability
+  }
+  deriving (Eq, Show)
+
+-- | Funções @public@/@external@ e getters das variáveis @public@, como o
+-- despacho do interpretador ('dispatch') as vê.
+externalInterface :: Contract -> [EntrySig]
+externalInterface c@(MkContract _ vs fs _) =
+  [ EntrySig n FunctionEntry (map snd ps) (map snd rs) m
+  | MkFun n ps rs _ m _ <- fs, isFun (dispatch c n) ]
+  <> [ EntrySig n GetterEntry keys [final] View
+     | MkVar n t _ _ <- vs, isGetter (dispatch c n), let (keys, final) = getterSig t ]
+  where
+    isFun (Just (EntFun _)) = True
+    isFun _ = False
+    isGetter (Just (EntGetter _)) = True
+    isGetter _ = False
+    getterSig (TMapping k v) = let (ks, r) = getterSig v in (k : ks, r)
+    getterSig t = ([], t)
+
+findContract :: String -> World -> Maybe Contract
+findContract n w = find ((== n) . cName) (worldProgram w)
