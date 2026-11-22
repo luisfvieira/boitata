@@ -4,8 +4,11 @@ Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com
 formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
-**Status:** Fase 0 (setup). Só existe um "hello world" (aritmética `uint256` checked e unchecked)
-que percorre a cadeia Rocq → extração → Haskell → CI.
+**Status:** Fase 1 concluída. A especificação do MiniSol (gramática, tipos e regras de tipagem)
+está em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex), com o corpus de casos
+aceitos e rejeitados em [`tests/minisol/`](tests/minisol/) e exemplos em
+[`examples/`](examples/). O código ainda é o "hello world" da Fase 0 (aritmética `uint256`
+percorrendo a cadeia Rocq → extração → Haskell → CI).
 
 ## Toolchain
 
@@ -27,6 +30,8 @@ make -C coq qc           # testes QuickChick
 cabal test all           # testes Haskell (depois do make)
 cabal run solpbt         # demo
 (cd ci/smoke && forge test)
+scripts/check-corpus.py   # corpus do MiniSol e exemplos contra o solc 0.8.39
+make -C docs/semantica    # especificação em PDF
 ```
 
 O código extraído é gerado, não versionado e nunca editado à mão
@@ -39,5 +44,7 @@ O código extraído é gerado, não versionado e nunca editado à mão
 | `coq/` | Fonte da verdade: definições, provas, extração (`Extract.v`, `ExtrSolPbt.v`) |
 | `hs/solpbt-core/` | Código extraído + wrappers Haskell |
 | `hs/solpbt-cli/` | Executável `solpbt` |
+| `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
+| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank) |
 | `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
-| `docs/` | Plano, decisões (ADRs), semântica em LaTeX |
+| `docs/` | Plano, decisões (ADRs), especificação do MiniSol em LaTeX |

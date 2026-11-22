@@ -1,0 +1,151 @@
+\section{Sintaxe abstrata do núcleo}
+\label{sec:abstrata}
+
+A sintaxe abstrata é a linguagem sobre a qual a tipagem (seção~\ref{sec:tipagem}) e a
+semântica (Fase~2) são definidas. Ela será transcrita para tipos indutivos em
+\texttt{coq/Syntax.v}. O parser (F7) e a EDSL (F5) produzem essa sintaxe pela
+\emph{elaboração} descrita na seção~\ref{sec:elaboracao}.
+
+\subsection{Tipos sintáticos}
+
+\[
+\begin{array}{rcl@{\qquad}l}
+\tau & ::= & \tbool \mid \tuint{N} \mid \tint{N} \mid \taddr \mid \taddrp & \text{tipos valor} \\
+  & \mid & \tbytes{M} \mid \tenum{E} \mid \tcon{D} \\
+  & \mid & \tstring \mid \tarr{\tau}{n} \mid \tdarr{\tau} \mid \tstruct{S} \mid \tmap{\tau_k}{\tau}
+  & \text{tipos referência} \\
+\ell & ::= & \lstor \mid \lmem & \text{localizações} \\
+\pi & ::= & \tau \mid \at{\tau}{\ell} & \text{tipos com localização}
+\end{array}
+\]
+
+\noindent Aqui $N \in \{8, 16, \dots, 256\}$ e $M \in \{1, \dots, 32\}$; $D$ é um contrato
+ou interface; $\taddrp$ é \texttt{address payable}. Em $\at{\tau}{\ell}$, $\tau$ é sempre um
+tipo referência, e o tipo da chave $\tau_k$ de um mapeamento é sempre um tipo valor
+(seção~\ref{sec:boa-formacao}). O tipo $\tstring$ é \emph{opaco} no MiniSol
+(\rref{R-STRING}): suas únicas operações são criar, copiar, passar, devolver, emitir em
+eventos e usar como mensagem de revert. Ele não muda depois de criado, por isso cópia e
+compartilhamento são indistinguíveis.
+
+\subsection{Expressões}
+
+\[
+\begin{array}{rcl@{\qquad}l}
+e & ::= & c & \text{literal} \\
+  & \mid & x \mid s & \text{local; estado} \\
+  & \mid & \sx{sender} \mid \sx{value} \mid \sx{timestamp} \mid \sx{number} \mid \sx{prevrandao} \mid \sx{this}
+     & \text{ambiente} \\
+  & \mid & \ominus\, e \mid e_1 \oplus e_2 \mid e_0\ \texttt{?}\ e_1 \texttt{:}\ e_2
+     & \ominus \in \{\texttt{-}, \texttt{!}, \texttt{\textasciitilde}\} \\
+  & \mid & e.\mathit{fl} \mid e_1[e_2] \mid e.\sx{length} \mid e.\sx{balance} & \text{acesso} \\
+  & \mid & \sx{conv}(\tau, e) \mid \sx{payable}(e) & \text{conversão explícita} \\
+  & \mid & S(e_1, \dots, e_n) \mid E.V \mid \sx{min}(\tau) \mid \sx{max}(\tau) \mid \sx{newarr}(\tau, e)
+     & \text{construções} \\
+  & \mid & f(e_1, \dots, e_n) & \text{chamada interna} \\
+  & \mid & e_0.f\{e_v\}(e_1, \dots, e_n) \mid e_0.f(e_1, \dots, e_n) & \text{chamada externa} \\
+  & \mid & (e_1, \dots, e_n) & \text{tupla, } n \geq 2
+\end{array}
+\]
+
+\noindent Literais: $c ::= \kwm{true} \mid \kwm{false} \mid z^{\mathsf{dec}} \mid
+z^{\mathsf{hex}(d)} \mid \text{string}$, em que $d$ é o número de dígitos de um literal
+hexadecimal. Na chamada externa, $e_v$ é o valor enviado (\texttt{\{value: $e_v$\}}). Os
+operadores binários são $\oplus \in \{\texttt{+}, \texttt{-}, \texttt{*}, \texttt{/}, \texttt{\%},
+\texttt{**}, \texttt{<{}<}, \texttt{>{}>}, \texttt{\&}, \texttt{|}, \texttt{\^{}},
+\texttt{==}, \texttt{!=}, \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=}, \texttt{\&\&},
+\texttt{||}\}$. Os \emph{alvos} (lvalues) são caminhos a partir de uma variável:
+\[
+\mathit{lv} ::= x \mid s \mid \mathit{lv}.\mathit{fl} \mid \mathit{lv}[e].
+\]
+
+\subsection{Comandos}
+
+\[
+\begin{array}{rcl@{\qquad}l}
+\mathit{st} & ::= & \sx{decl}(\pi, x, e^{?}) \mid \sx{decltup}(d^{?}_1, \dots, d^{?}_n;\, e) \\
+  & \mid & \mathit{lv} := e \mid \sx{asgtup}(\mathit{lv}^{?}_1, \dots, \mathit{lv}^{?}_n;\, e) \\
+  & \mid & \sx{delete}\ \mathit{lv} \mid \sx{push}(\mathit{lv}, e^{?}) \mid \sx{pop}(\mathit{lv}) \\
+  & \mid & \sx{do}\ e & \text{chamada como comando} \\
+  & \mid & \sx{lowcall}(r, e_a, e_v^{?}) & \text{chamada de baixo nível} \\
+  & \mid & \{\, \mathit{st}^{*} \} \mid \kwm{unchecked}\,\{\, \mathit{st}^{*} \} \\
+  & \mid & \kwm{if}\ e\ \mathit{st}_1\ \mathit{st}_2 \mid \kwm{while}\ e\ \mathit{st}
+     \mid \kwm{do}\ \mathit{st}\ \kwm{while}\ e \\
+  & \mid & \kwm{for}(\mathit{st}^{?}; e^{?}; \mathit{st}^{?})\ \mathit{st} \\
+  & \mid & \kwm{break} \mid \kwm{continue} \mid \kwm{return}\ e^{?} \mid \_ \\
+  & \mid & \sx{emit}\ \mathit{ev}(e_1, \dots, e_n) \mid \sx{assert}(e) \\
+  & \mid & \sx{require}(e, \rho) \mid \sx{revert}(\rho) \\
+  & \mid & \kwm{try}\ e_0.f\{e_v^{?}\}(e_1, \dots, e_n)\ \sx{ret}(d^{?}_1, \dots, d^{?}_k)\ \mathit{st}\ \mathit{cl}^{+}
+\end{array}
+\]
+\[
+d ::= (\pi, x) \qquad
+r ::= \sx{decl}\ x \mid \sx{asg}\ x \mid \_ \qquad
+\rho ::= \cdot \mid \sx{msg}(e) \mid \mathit{er}(\vec e)
+\]
+\[
+\mathit{cl} ::= \sx{Error}(x^{?})\,\mathit{st} \mid \sx{Panic}(x^{?})\,\mathit{st} \mid \sx{all}\,\mathit{st}
+\]
+
+\noindent A chamada de baixo nível é um comando, e não uma expressão. Seu segundo resultado
+(\texttt{bytes memory}) é sempre descartado (\rref{R-CALL}), e assim o tipo \texttt{bytes}
+dinâmico não precisa existir no núcleo.
+
+\subsection{Declarações}
+
+\[
+\begin{array}{rcl}
+P & ::= & \mathit{decl}^{*} \\
+\mathit{decl} & ::= & \kwm{contract}\ C\ \{\mathit{mem}^{*}\} \mid \kwm{interface}\ D\ \{\mathit{imem}^{*}\}
+  \mid \mathit{tdecl} \\
+\mathit{tdecl} & ::= & \kwm{struct}\ S\ \{(\tau_i\ \mathit{fl}_i)^{+}\} \mid \kwm{enum}\ E\ \{V_1, \dots, V_n\}
+  \mid \kwm{event}\ \mathit{ev}(p^{*}_{\mathit{ev}}) \mid \kwm{error}\ \mathit{er}(\tau^{*}) \\
+\mathit{mem} & ::= & \mathit{tdecl} \mid \sx{var}(\tau, \mathit{vis}, k, s, e^{?})
+  \mid \sx{fun}(f, \vec{p}, \vec{r}, \mathit{vis}, \mu_d, \vec{\mathit{mi}}, \mathit{st}) \\
+  & \mid & \sx{mod}(m, \vec{p}, \mathit{st}) \mid \sx{ctor}(\vec{p}, \mathit{pay}, \vec{\mathit{mi}}, \mathit{st}) \\
+  & \mid & \sx{receive}(\vec{\mathit{mi}}, \mathit{st}) \mid \sx{fallback}(\mathit{pay}, \vec{\mathit{mi}}, \mathit{st}) \\
+\mathit{imem} & ::= & \mathit{tdecl} \mid \sx{sig}(f, \vec{p}, \vec{r}, \mu_d) \\
+\mathit{vis} & ::= & \sx{public} \mid \sx{external} \mid \sx{internal} \mid \sx{private} \qquad
+k ::= \sx{var} \mid \sx{const} \mid \sx{immut} \\
+\mu_d & ::= & \sx{pure} \mid \sx{view} \mid \sx{nonpayable} \mid \sx{payable} \qquad
+\mathit{mi} ::= m(e^{*}) \qquad p ::= (\pi, x^{?})
+\end{array}
+\]
+
+\noindent Os parâmetros de evento são $p_{\mathit{ev}} ::= (\tau, \mathit{indexed}, x^{?})$.
+Os nomes são \emph{resolvidos} na elaboração. Como não há sombreamento (\rref{R-SHADOW}),
+cada identificador denota uma única declaração visível, e a elaboração distingue locais
+($x$), variáveis de estado ($s$), funções, contratos e tipos sem depender de regras de
+prioridade. Nomes qualificados ($D.T$) aparecem já resolvidos.
+
+\subsection{Elaboração}
+\label{sec:elaboracao}
+
+A elaboração leva a sintaxe concreta ao núcleo. Ela consiste nas seguintes transformações:
+
+\begin{enumerate}[nosep]
+  \item \kw{uint}/\kw{int} viram $\tuint{256}$/$\tint{256}$; unidades e escapes são
+        avaliados (seção~\ref{sec:lexico}).
+  \item $\mathit{lv}\ \texttt{op=}\ e$ vira $\mathit{lv} := \mathit{lv} \oplus e$, e
+        $\mathit{lv}\texttt{++}$, \texttt{++}$\mathit{lv}$ (respectivamente \texttt{-{}-})
+        viram $\mathit{lv} := \mathit{lv} \texttt{ + } 1$ (respectivamente
+        \texttt{ - } $1$). A reavaliação das subexpressões de $\mathit{lv}$ é inócua,
+        porque elas não têm efeitos (seção~\ref{sec:disciplina}). As regras de tipagem
+        resultantes coincidem com as do \texttt{solc} para os operadores compostos: por
+        exemplo, \texttt{x += 300} com \texttt{x} de tipo \texttt{uint8} é rejeitado nos dois.
+  \item Argumentos nomeados de construtores de struct são reordenados segundo a declaração.
+  \item \texttt{require($c$)}, \texttt{require($c$, $m$)}, \texttt{revert()},
+        \texttt{revert($m$)} e \texttt{revert $\mathit{er}$(\dots)} viram $\sx{require}$
+        e $\sx{revert}$ com $\rho$ correspondente; \texttt{require($c$, $\mathit{er}$(\dots))}
+        vira $\sx{require}(c, \mathit{er}(\dots))$.
+  \item \texttt{$a$.push($e$)}, \texttt{$a$.pop()}, chamadas de baixo nível e
+        desestruturações viram os comandos correspondentes.
+  \item Nomes são resolvidos (item anterior) e tipos qualificados são normalizados.
+\end{enumerate}
+
+\paragraph{Elaboração tipada.} A tipagem produz, além do veredito, uma versão
+\emph{anotada} do programa: cada conversão implícita aparece explicitamente
+($\sx{conv}(\tau, e)$), cada subexpressão de tipo literal é substituída pelo seu valor já
+calculado e cada chamada guarda a assinatura do alvo. A semântica da Fase~2 é definida sobre
+essa forma anotada. Isso é necessário porque expressões literais são avaliadas com precisão
+arbitrária no \texttt{solc} (\texttt{2**256 - 1} é válido, embora \texttt{2**256} não caiba
+em \texttt{uint256}).

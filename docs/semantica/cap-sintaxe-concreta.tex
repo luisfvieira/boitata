@@ -1,0 +1,189 @@
+\section{Sintaxe concreta}
+\label{sec:concreta}
+
+A gramática abaixo define as frases que o parser aceita. Ela é um subconjunto da gramática
+oficial do Solidity 0.8.39 (\texttt{docs/grammar} no repositório do compilador), com a mesma
+estrutura e a mesma tabela de precedência. Algumas restrições não são livres de contexto
+(por exemplo, a de que argumentos nomeados só aparecem em construtores de struct). Elas são
+verificadas depois da análise sintática e estão indicadas com o identificador
+correspondente.
+
+\subsection{Unidade de compilação e declarações}
+
+\begin{gramatica}
+\nt{unidade} & \produz & \nt{pragma}\gstar\ \nt{decl-topo}\gstar \\
+\nt{pragma} & \produz & \kw{pragma} \tm{solidity} \nt{versões} \tm{;}
+  \gor \kw{pragma} \tm{abicoder} \tm{v2} \tm{;}
+  \hfill(\rref{R-PRAGMA}) \\
+\nt{decl-topo} & \produz & \nt{contrato} \gor \nt{interface} \gor \nt{struct}
+  \gor \nt{enum} \gor \nt{evento} \gor \nt{erro} \\
+\nt{contrato} & \produz & \kw{contract} \nt{id} \tm{\{} \nt{membro}\gstar\ \tm{\}} \\
+\nt{membro} & \produz & \nt{var-estado} \gor \nt{struct} \gor \nt{enum} \gor \nt{evento}
+  \gor \nt{erro} \gor \nt{modificador} \gor \nt{construtor} \gor \nt{função}
+  \gor \nt{receive} \gor \nt{fallback} \\
+\nt{interface} & \produz & \kw{interface} \nt{id} \tm{\{} \nt{membro-if}\gstar\ \tm{\}} \\
+\nt{membro-if} & \produz & \nt{struct} \gor \nt{enum} \gor \nt{evento} \gor \nt{erro}
+  \gor \nt{cabeçalho} \tm{;} \\[0.4em]
+\nt{var-estado} & \produz & \nt{tipo} \nt{atrib-var}\gstar\ \nt{id}
+  \gl\tm{=} \nt{expr}\gr\gopt\ \tm{;} \\
+\nt{atrib-var} & \produz & \kw{public} \gor \kw{internal} \gor \kw{private}
+  \gor \kw{constant} \gor \kw{immutable} \\
+\nt{struct} & \produz & \kw{struct} \nt{id} \tm{\{} \gl\nt{tipo} \nt{id} \tm{;}\gr\gplus\ \tm{\}} \\
+\nt{enum} & \produz & \kw{enum} \nt{id} \tm{\{} \nt{id} \gl\tm{,} \nt{id}\gr\gstar\ \tm{\}} \\
+\nt{evento} & \produz & \kw{event} \nt{id} \tm{(} \gl\nt{param-ev} \gl\tm{,} \nt{param-ev}\gr\gstar\gr\gopt\ \tm{)} \tm{;}
+  \hfill(\rref{R-EVENT-ANON}) \\
+\nt{param-ev} & \produz & \nt{tipo} \kw{indexed}\gopt\ \nt{id}\gopt \\
+\nt{erro} & \produz & \kw{error} \nt{id} \tm{(} \gl\nt{tipo} \nt{id}\gopt\
+  \gl\tm{,} \nt{tipo} \nt{id}\gopt\gr\gstar\gr\gopt\ \tm{)} \tm{;} \\[0.4em]
+\nt{modificador} & \produz & \kw{modifier} \nt{id} \nt{params}\gopt\ \nt{bloco} \\
+\nt{construtor} & \produz & \kw{constructor} \nt{params}
+  \gl\kw{payable} \gor \nt{inv-mod}\gr\gstar\ \nt{bloco} \\
+\nt{função} & \produz & \nt{cabeçalho} \nt{bloco} \\
+\nt{cabeçalho} & \produz & \kw{function} \nt{id} \nt{params} \nt{atrib-fun}\gstar\
+  \gl\kw{returns} \nt{params}\gr\gopt \\
+\nt{atrib-fun} & \produz & \nt{visibilidade} \gor \nt{mutabilidade} \gor \nt{inv-mod} \\
+\nt{visibilidade} & \produz & \kw{public} \gor \kw{external} \gor \kw{internal} \gor \kw{private} \\
+\nt{mutabilidade} & \produz & \kw{pure} \gor \kw{view} \gor \kw{payable} \\
+\nt{inv-mod} & \produz & \nt{id} \gl\tm{(} \nt{lista-expr}\gopt\ \tm{)}\gr\gopt \\
+\nt{receive} & \produz & \kw{receive} \tm{(} \tm{)} \nt{atrib-fun}\gstar\ \nt{bloco} \\
+\nt{fallback} & \produz & \kw{fallback} \tm{(} \tm{)} \nt{atrib-fun}\gstar\ \nt{bloco}
+  \hfill(\rref{R-FALLBACK-ARGS}) \\
+\nt{params} & \produz & \tm{(} \gl\nt{param} \gl\tm{,} \nt{param}\gr\gstar\gr\gopt\ \tm{)} \\
+\nt{param} & \produz & \nt{tipo} \nt{local}\gopt\ \nt{id}\gopt \\
+\nt{local} & \produz & \kw{memory} \gor \kw{storage}
+  \hfill(\rref{R-CALLDATA}) \\
+\end{gramatica}
+
+\noindent Os não terminais \nt{id}, \nt{número}, \nt{unidade} e \nt{string} são os tokens
+da seção~\ref{sec:lexico}. \nt{versões} é a expressão de versão do Solidity (por exemplo,
+\texttt{\^{}0.8.27} ou \texttt{>=0.8.20 <0.9.0}). Como o \texttt{solc} rejeita arquivos cujo
+pragma exclui a versão do compilador, o parser verifica que a expressão admite 0.8.39. O pragma
+é opcional (o \texttt{solc} só avisa quando falta).
+
+Um \nt{cabeçalho} sem corpo só é permitido em interfaces. Os atributos de função
+podem vir em qualquer ordem, mas cada categoria (visibilidade, mutabilidade) aparece no
+máximo uma vez. O mesmo vale para os atributos de variável de estado (\kw{constant} e
+\kw{immutable} são mutuamente exclusivos). A visibilidade é obrigatória em funções; em
+variáveis de estado, o padrão é \kw{internal}.
+
+\subsection{Tipos}
+
+\begin{gramatica}
+\nt{tipo} & \produz & \nt{tipo-elem} \gor \nt{nome-qual}
+  \gor \nt{tipo} \tm{[} \nt{expr}\gopt\ \tm{]}
+  \gor \kw{mapping} \tm{(} \nt{tipo-chave} \nt{id}\gopt\ \tm{=>} \nt{tipo} \nt{id}\gopt\ \tm{)} \\
+\nt{tipo-elem} & \produz & \kw{bool} \gor \kw{address} \gor \kw{address} \kw{payable}
+  \gor \kw{string} \gor \kw{uint}$N$ \gor \kw{int}$N$ \gor \kw{uint} \gor \kw{int} \gor \kw{bytes}$M$ \\
+\nt{tipo-chave} & \produz & \nt{tipo-elem} \gor \nt{nome-qual} \\
+\nt{nome-qual} & \produz & \nt{id} \gl\tm{.} \nt{id}\gr\gopt \\
+\end{gramatica}
+
+\noindent \kw{uint} e \kw{int} abreviam \kw{uint256} e \kw{int256}. O tamanho de um array
+fixo é uma expressão constante (literal ou constante) com valor $n \geq 1$. Um
+\nt{nome-qual} denota um contrato, uma interface, uma struct ou um enum; a forma qualificada
+$D.T$ denota o tipo $T$ declarado em $D$. Os nomes opcionais das chaves e dos valores de um
+\kw{mapping} são apenas documentação e não declaram variáveis.
+
+\subsection{Comandos}
+
+\begin{gramatica}
+\nt{bloco} & \produz & \tm{\{} \nt{comando}\gstar\ \tm{\}} \\
+\nt{comando} & \produz & \nt{bloco} \gor \kw{unchecked} \nt{bloco}
+  \gor \nt{decl-local} \gor \nt{simples} \tm{;} \\
+  & \gor & \kw{if} \tm{(} \nt{expr} \tm{)} \nt{comando} \gl\kw{else} \nt{comando}\gr\gopt
+  \gor \kw{while} \tm{(} \nt{expr} \tm{)} \nt{comando} \\
+  & \gor & \kw{do} \nt{comando} \kw{while} \tm{(} \nt{expr} \tm{)} \tm{;}
+  \gor \kw{for} \tm{(} \nt{ini-for} \nt{expr}\gopt\ \tm{;} \nt{simples}\gopt\ \tm{)} \nt{comando} \\
+  & \gor & \kw{break} \tm{;} \gor \kw{continue} \tm{;}
+  \gor \kw{return} \nt{expr}\gopt\ \tm{;}
+  \gor \tm{\_} \tm{;} \\
+  & \gor & \kw{emit} \nt{nome-qual} \tm{(} \nt{lista-expr}\gopt\ \tm{)} \tm{;}
+  \gor \kw{revert} \nt{nome-qual} \tm{(} \nt{lista-expr}\gopt\ \tm{)} \tm{;}
+  \gor \nt{try} \\
+\nt{ini-for} & \produz & \nt{decl-local} \gor \nt{simples} \tm{;} \gor \tm{;} \\
+\nt{decl-local} & \produz & \nt{tipo} \nt{local}\gopt\ \nt{id} \gl\tm{=} \nt{expr}\gr\gopt\ \tm{;} \\
+  & \gor & \tm{(} \nt{decl}\gopt\ \gl\tm{,} \nt{decl}\gopt\gr\gstar\ \tm{)} \tm{=} \nt{expr} \tm{;} \\
+\nt{decl} & \produz & \nt{tipo} \nt{local}\gopt\ \nt{id} \\[0.4em]
+\nt{simples} & \produz & \nt{alvo} \nt{op-atrib} \nt{expr}
+  \gor \nt{alvo} \tm{++} \gor \nt{alvo} \tm{-{}-} \gor \tm{++}\nt{alvo} \gor \tm{-{}-}\nt{alvo}
+  \gor \kw{delete} \nt{alvo} \\
+  & \gor & \tm{(} \nt{alvo}\gopt\ \gl\tm{,} \nt{alvo}\gopt\gr\gstar\ \tm{)} \tm{=} \nt{expr}
+  \gor \nt{alvo} \tm{.push(} \nt{expr}\gopt\ \tm{)} \gor \nt{alvo} \tm{.pop()} \\
+  & \gor & \tm{require(} \nt{expr} \gl\tm{,} \nt{expr}\gr\gopt\ \tm{)}
+  \gor \tm{assert(} \nt{expr} \tm{)}
+  \gor \tm{revert(} \nt{expr}\gopt\ \tm{)}
+  \gor \nt{chamada} \\
+\nt{op-atrib} & \produz & \tm{=} \gor \tm{+=} \gor \tm{-=} \gor \tm{*=} \gor \tm{/=} \gor \tm{\%=}
+  \gor \tm{|=} \gor \tm{\&=} \gor \tm{\^{}=} \gor \tm{<{}<=} \gor \tm{>{}>=} \\
+\nt{alvo} & \produz & \nt{id} \gl\tm{.} \nt{id} \gor \tm{[} \nt{expr} \tm{]}\gr\gstar
+  \hfill(\rref{R-LVALUE}) \\[0.4em]
+\nt{try} & \produz & \kw{try} \nt{chamada-ext} \gl\kw{returns} \nt{params}\gr\gopt\
+  \nt{bloco} \nt{catch}\gplus \\
+\nt{catch} & \produz & \kw{catch} \tm{Error} \tm{(} \kw{string} \kw{memory} \nt{id}\gopt\ \tm{)} \nt{bloco}
+  \gor \kw{catch} \tm{Panic} \tm{(} \nt{tipo-uint} \nt{id}\gopt\ \tm{)} \nt{bloco}
+  \gor \kw{catch} \nt{bloco}
+  \hfill(\rref{R-CATCH-BYTES}) \\
+\end{gramatica}
+
+\noindent Em \nt{simples}, \nt{chamada} é um \nt{pósfixo} cujo último sufixo é uma lista
+de argumentos: uma chamada interna, externa ou de baixo nível usada como comando
+(\rref{R-EXPR-STMT}). Em \nt{try}, \nt{chamada-ext} é uma chamada da forma
+\nt{pósfixo}\,\tm{.}\,\nt{id}\,\gl\tm{\{} \tm{value} \tm{:} \nt{expr} \tm{\}}\gr\gopt\,\tm{(}\,\nt{args}\gopt\,\tm{)}
+cujo alvo tem tipo contrato. Em \nt{catch}, \nt{tipo-uint} é
+\kw{uint} ou \kw{uint256}. O placeholder \tm{\_;} só ocorre no corpo de modificadores.
+Atribuições, \tm{++}, \tm{-{}-}, \kw{delete}, \tm{push} e \tm{pop} são \emph{comandos} no
+MiniSol e não podem aparecer dentro de expressões (\rref{R-ASSIGN-STMT}, \rref{R-PUSH}).
+
+\subsection{Expressões}
+
+A precedência e a associatividade seguem a tabela oficial do Solidity. Em particular, o menos
+unário liga mais forte que a exponenciação (\texttt{-x ** 2} é \texttt{(-x) ** 2}), e
+\tm{**} associa à direita (\texttt{a ** b ** c} é \texttt{a ** (b ** c)}).
+
+\begin{gramatica}
+\nt{expr} & \produz & \nt{ou} \gl\tm{?} \nt{expr} \tm{:} \nt{expr}\gr\gopt \\
+\nt{ou} & \produz & \nt{e} \gl\tm{||} \nt{e}\gr\gstar \\
+\nt{e} & \produz & \nt{igual} \gl\tm{\&\&} \nt{igual}\gr\gstar \\
+\nt{igual} & \produz & \nt{rel} \gl\gl\tm{==} \gor \tm{!=}\gr \nt{rel}\gr\gstar \\
+\nt{rel} & \produz & \nt{bou} \gl\gl\tm{<} \gor \tm{>} \gor \tm{<=} \gor \tm{>=}\gr \nt{bou}\gr\gstar \\
+\nt{bou} & \produz & \nt{bxou} \gl\tm{|} \nt{bxou}\gr\gstar \\
+\nt{bxou} & \produz & \nt{be} \gl\tm{\^{}} \nt{be}\gr\gstar \\
+\nt{be} & \produz & \nt{desl} \gl\tm{\&} \nt{desl}\gr\gstar \\
+\nt{desl} & \produz & \nt{soma} \gl\gl\tm{<{}<} \gor \tm{>{}>}\gr \nt{soma}\gr\gstar \\
+\nt{soma} & \produz & \nt{mult} \gl\gl\tm{+} \gor \tm{-}\gr \nt{mult}\gr\gstar \\
+\nt{mult} & \produz & \nt{pot} \gl\gl\tm{*} \gor \tm{/} \gor \tm{\%}\gr \nt{pot}\gr\gstar \\
+\nt{pot} & \produz & \nt{unário} \gl\tm{**} \nt{pot}\gr\gopt \\
+\nt{unário} & \produz & \gl\tm{-} \gor \tm{!} \gor \tm{\textasciitilde}\gr \nt{unário} \gor \nt{pósfixo} \\
+\nt{pósfixo} & \produz & \nt{primário} \nt{sufixo}\gstar \\
+\nt{sufixo} & \produz & \tm{.} \nt{id} \gor \tm{[} \nt{expr} \tm{]}
+  \gor \gl\tm{\{} \tm{value} \tm{:} \nt{expr} \tm{\}}\gr\gopt\ \tm{(} \nt{args}\gopt\ \tm{)}
+  \hfill(\rref{R-CALL}) \\
+\nt{args} & \produz & \nt{lista-expr}
+  \gor \tm{\{} \nt{id} \tm{:} \nt{expr} \gl\tm{,} \nt{id} \tm{:} \nt{expr}\gr\gstar\ \tm{\}}
+  \hfill(\rref{R-NAMED-ARGS}) \\
+\nt{lista-expr} & \produz & \nt{expr} \gl\tm{,} \nt{expr}\gr\gstar \\
+\nt{primário} & \produz & \nt{literal} \gor \nt{id} \gor \tm{(} \nt{expr} \tm{)}
+  \gor \tm{(} \nt{expr} \gl\tm{,} \nt{expr}\gr\gplus\ \tm{)} \hfill(\rref{R-TUPLE}) \\
+  & \gor & \nt{tipo-elem} \gor \kw{payable}
+  \gor \kw{type} \tm{(} \nt{tipo} \tm{)} \gor \kw{new} \nt{tipo} \\
+\nt{literal} & \produz & \kw{true} \gor \kw{false} \gor \nt{número} \nt{unidade}\gopt
+  \gor \nt{string}\gplus \\
+\end{gramatica}
+
+\noindent As formas \nt{tipo-elem}, \kw{payable}, \kw{type} e \kw{new} só aparecem como
+alvo de um sufixo: conversões (\texttt{uint8(x)}, \texttt{address(x)},
+\texttt{payable(x)}), \texttt{type(T).min} e \texttt{type(T).max}, e
+\texttt{new T[](n)}. Chamadas cujo alvo é um \nt{nome-qual} são resolvidas pelo nome:
+conversão para contrato ou enum (\texttt{D(a)}, \texttt{E(n)}), construção de struct
+(\texttt{S(\dots)}, a única forma que aceita argumentos nomeados) ou chamada de função. As
+formas \texttt{$e$.call\{value: $v$\}("")} e \texttt{$e$.call("")} (chamada de baixo nível)
+só aparecem como comando ou como lado direito de uma desestruturação
+\texttt{(bool ok, ) = \dots} (\rref{R-CALL}).
+
+\subsection{Ambiguidades}
+
+Duas ambiguidades do Solidity são resolvidas como no \texttt{solc}. (1) \texttt{T[e] x;}
+versus \texttt{a[e] = v;}: um comando que começa com um \nt{tipo} seguido de um
+identificador é uma declaração. (2) \texttt{(e)} versus tupla: parênteses com uma única
+expressão sem vírgula são agrupamento. O parser da Fase~7 implementa as duas com
+retrocesso limitado.

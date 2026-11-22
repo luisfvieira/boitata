@@ -1,0 +1,110 @@
+\section{Cobertura do escopo}
+\label{sec:cobertura}
+
+\subsection{Escopo da seção 4 do plano}
+
+A tabela mostra, para cada item do escopo incluído (PLANO, seção~4), onde ele é tratado nesta
+especificação e o caso do corpus \texttt{tests/minisol/accept/} que o exercita.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.33\textwidth}>{\raggedright\arraybackslash}p{0.38\textwidth}>{\raggedright\arraybackslash}p{0.23\textwidth}@{}}
+\toprule
+item da seção 4 & regras & corpus \\
+\midrule
+\endhead
+\texttt{bool} & T-Bool, $\mathsf{bin}$, $\mathsf{un}$ & \texttt{01-arithmetic} \\
+\texttt{uintN}/\texttt{intN} (8..256) & CI-Uint, CI-Int, CE-Int, $\ct$, $\mob$, \S\ref{sec:operadores} & \texttt{01}, \texttt{02-integer-types} \\
+\texttt{address}/\texttt{address payable} & CI-Pay, CE-Addr, CE-LitA, T-Pay, T-Bal & \texttt{03-addresses} \\
+\texttt{bytesN} & CI-Bytes, CI-HexB, CE-Bytes, CE-UB, T-IdxB, T-Len & \texttt{04-fixed-bytes} \\
+\texttt{mapping} & T-IdxMap, L-Idx, getters & \texttt{05-mappings} \\
+arrays fixos e dinâmicos & T-IdxArr, T-Len, T-New, S-Push, S-Pop & \texttt{06-arrays} \\
+\texttt{struct} & T-Campo, T-Struct, $\mathsf{compat}$, P-Mem & \texttt{07-structs} \\
+\texttt{enum} & T-EnumV, CE-Enum, CE-LitE, T-MinMax & \texttt{08-enums} \\
+variáveis de estado & F-Var, T-Estado, L-Estado & \texttt{09-state-variables} \\
+visibilidade & T-Call, T-Ext, F-Fun (2) & \texttt{10-visibility} \\
+mutabilidade (\kw{view}/\kw{pure}/\kw{payable}) & $\mu$, F-Fun (5) & \texttt{11-mutability} \\
+\kw{constructor} & F-Ctor & \texttt{12-constructor-}\allowbreak\texttt{modifiers} \\
+modificadores & F-Mod, F-Fun (3) & \texttt{12} \\
+\texttt{require}/\texttt{revert}/\texttt{assert}, erros customizados & S-Req, S-Rev, S-Assert, M-* & \texttt{13-errors} \\
+\kw{unchecked} & S-Unck & \texttt{14-unchecked} \\
+eventos e \kw{emit} & S-Emit & \texttt{15-events} \\
+\texttt{msg.sender}, \texttt{msg.value}, \texttt{block.timestamp}, \texttt{block.number}, \texttt{block.prevrandao} & T-Amb, F-Fun (6) & \texttt{16-environ\-ment} \\
+saldos em ether & T-Bal, T-Ext (valor), S-Low & \texttt{03}, \texttt{16}, \texttt{18} \\
+chamadas externas entre contratos & T-Ext, $\mathcal{X}_D$, getters & \texttt{17-external-calls} \\
+\texttt{receive}/\texttt{fallback} & F-Recv, F-Fb & \texttt{17} \\
+\texttt{call\{value:\}} & S-Low, \rref{R-CALL} & \texttt{18-low-level-call} \\
+propagação de revert, \kw{try}/\kw{catch} & S-Try & \texttt{19-try-catch} \\
+laços & S-While, S-For, S-Brk & \texttt{20-loops} \\
+\bottomrule
+\end{longtable}
+
+\subsection{Acréscimos em relação à seção 4}
+
+Os recursos abaixo não estavam listados na seção~4, mas são necessários para escrever os
+exemplos do plano (MyToken, Bank) de forma idiomática. São pequenos e não interagem com os
+pontos difíceis da semântica, por isso entram no MiniSol (ADR~0004):
+\begin{itemize}[nosep]
+  \item \texttt{string} opaca (\rref{R-STRING}): nome e símbolo de tokens, mensagens de
+        revert e a cláusula \texttt{catch Error(string memory)};
+  \item variáveis \kw{constant} e \kw{immutable};
+  \item \kw{interface} (sem herança: um contrato não declara que implementa uma interface, mas
+        pode ser chamado através dela);
+  \item declarações de nível de arquivo de \kw{struct}, \kw{enum}, \kw{event} e \kw{error},
+        e nomes qualificados ($D.T$);
+  \item tuplas: múltiplos retornos e desestruturação;
+  \item \texttt{type(T).min}/\texttt{type(T).max}, unidades de ether e de tempo, \texttt{this},
+        \texttt{address(this)}, \kw{delete} e getters públicos.
+\end{itemize}
+
+\subsection{Fora do MiniSol}
+\label{sec:fora}
+
+O parser e o type checker reconhecem os recursos abaixo e rejeitam o programa com o
+identificador correspondente. Os itens da seção~8 do plano (trabalho futuro) estão marcados
+com $\dagger$.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.69\textwidth}@{}}
+\toprule
+identificador & recurso \\
+\midrule
+\endhead
+\rdef{OUT-INHERITANCE} & Herança: \kw{is}, \kw{abstract}, \kw{virtual}, \kw{override}, \texttt{super} $\dagger$ \\
+\rdef{OUT-LIBRARY} & Bibliotecas e \kw{using for}, inclusive operadores definidos pelo usuário $\dagger$ \\
+\rdef{OUT-ASSEMBLY} & Assembly inline $\dagger$ \\
+\rdef{OUT-CREATE} & Criação de contratos por contrato (\texttt{new C(\dots)}, \texttt{salt}) $\dagger$ \\
+\rdef{OUT-ADDRESS-MEMBER} & \texttt{delegatecall} $\dagger$, \texttt{staticcall}, \texttt{send} e \texttt{transfer} (obsoletos e com remoção prevista, segundo a documentação da 0.8.39), \texttt{code}, \texttt{codehash} \\
+\rdef{OUT-FUNCTION-TYPE} & Tipos função \\
+\rdef{OUT-UDVT} & Tipos valor definidos pelo usuário (\texttt{type T is \dots}) \\
+\rdef{OUT-FIXED} & Ponto fixo (\texttt{fixed}, \texttt{ufixed}) \\
+\rdef{OUT-BYTES} & \texttt{bytes} dinâmico \\
+\rdef{OUT-ABI} & \texttt{abi.encode*}, \texttt{abi.decode} e codificação ABI em geral $\dagger$ \\
+\rdef{OUT-BUILTIN} & \texttt{keccak256}, \texttt{sha256}, \texttt{ripemd160}, \texttt{ecrecover}, \texttt{addmod}, \texttt{mulmod}, \texttt{gasleft}, \texttt{blockhash}, \texttt{blobhash}, \texttt{selfdestruct} \\
+\rdef{OUT-ENV} & \texttt{tx.*}, \texttt{msg.data}, \texttt{msg.sig}, \texttt{block.coinbase}, \texttt{block.gaslimit}, \texttt{block.basefee}, \texttt{block.blobbasefee}, \texttt{block.chainid}, \texttt{block.difficulty} (sinônimo obsoleto de \texttt{prevrandao}) \\
+\rdef{OUT-IMPORT} & \kw{import} (o MiniSol trabalha com um único arquivo) \\
+\rdef{OUT-FREE-FUNCTION} & Funções e constantes de nível de arquivo \\
+\rdef{OUT-TRANSIENT} & Armazenamento transiente (\kw{transient}) \\
+\rdef{OUT-STORAGE-LAYOUT} & Layout de storage customizado (\texttt{layout at}) \\
+\bottomrule
+\end{longtable}
+
+\subsection{Pendências para outras fases}
+
+\begin{itemize}[nosep]
+  \item \textbf{F2.} A semântica precisa fixar: cópia versus compartilhamento
+        (P-Mem e $\mathsf{compat}$); caminhos de storage e ponteiros; \kw{delete} em memory
+        (atribui um objeto novo e não altera o anterior); avaliação incondicional dos argumentos
+        de \texttt{require}; códigos de \texttt{Panic} (\texttt{0x01}, \texttt{0x11},
+        \texttt{0x12}, \texttt{0x21}, \texttt{0x31}, \texttt{0x32}, \texttt{0x41}); modo
+        estático das chamadas \kw{view}/\kw{pure}; chamadas a endereços sem código; ordem
+        de inicialização (inicializadores na ordem de declaração e depois o construtor);
+        e a conjectura de independência de ordem.
+  \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
+        \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
+        (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os
+        contratos sob teste, já que \texttt{new C()} está fora, são decididas na F8.
+  \item \textbf{F11.} O BlackJack com \emph{commit-reveal} precisa de
+        \texttt{keccak256(abi.encodePacked(\dots))} (\rref{OUT-BUILTIN}, \rref{OUT-ABI}).
+        Antes da F11, uma decisão nova deve definir um \texttt{keccak256} restrito a tipos
+        valor.
+  \item \textbf{F9.} O teste diferencial compila cada programa com os dois geradores (legado e
+        via-IR) e verifica o princípio P1.
+\end{itemize}

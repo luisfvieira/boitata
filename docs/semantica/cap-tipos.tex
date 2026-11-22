@@ -1,0 +1,223 @@
+\section{Tipos}
+\label{sec:tipos}
+
+\subsection{Classes de tipos}
+
+Usamos as seguintes classes de tipos valor:
+$\Int_u = \{\tuint{N}\}$ (inteiros sem sinal), $\Int_s = \{\tint{N}\}$ (com sinal),
+$\Int = \Int_u \cup \Int_s$, $\mathcal{B} = \{\tbytes{M}\}$, $\mathcal{A} = \{\taddr, \taddrp\}$,
+$\mathcal{E} = \{\tenum{E}\}$ e $\mathcal{C} = \{\tcon{D}\}$. Os tipos referência são
+$\tstring$, arrays, structs e mapeamentos. A função de localização propaga a localização para
+os componentes:
+\[
+\locd{\tau}{\ell} = \begin{cases}
+  \tau & \text{se } \tau \text{ é tipo valor} \\
+  \at{\tau}{\ell} & \text{se } \tau \text{ é tipo referência.}
+\end{cases}
+\]
+O predicado $\mathsf{temMap}(\tau)$ vale se $\tau$ é um mapeamento ou contém um (através de
+campos de struct ou elementos de array).
+
+\subsection{Boa formação}
+\label{sec:boa-formacao}
+
+Um tipo $\tau$ é bem formado quando: todo $\tenum{E}$, $\tcon{D}$ e $\tstruct{S}$ citado está
+declarado; todo array fixo $\tarr{\tau'}{n}$ tem $n \geq 1$; e todo $\tmap{\tau_k}{\tau'}$ tem
+chave $\tau_k \in \{\tbool\} \cup \Int \cup \mathcal{A} \cup \mathcal{B} \cup \mathcal{E}
+\cup \mathcal{C} \cup \{\tstring\}$. Um tipo com localização $\at{\tau}{\ell}$ é
+\emph{admissível} quando $\ell = \lstor$ ou $\neg\mathsf{temMap}(\tau)$: tipos com
+mapeamento só existem em storage. Além disso:
+
+\begin{itemize}[nosep]
+  \item O grafo de dependência entre structs (a struct $S$ depende de $S'$ se algum campo de
+        $S$ menciona $S'$, em qualquer profundidade) é acíclico (\rref{R-RECURSIVE-STRUCT}).
+        O \texttt{solc} aceita recursão através de arrays dinâmicos e mapeamentos; o MiniSol
+        não.
+  \item Toda struct tem pelo menos um campo, e todo enum tem entre 1 e 256 membros.
+\end{itemize}
+
+\noindent \textbf{Onde cada localização aparece.} Variáveis de estado estão implicitamente em
+storage e não indicam localização. Variáveis locais e parâmetros de tipo referência indicam
+\kw{memory} ou \kw{storage}; os de tipo valor não indicam nada. Parâmetros e retornos de
+funções \kw{public}/\kw{external} usam apenas \kw{memory} (\kw{calldata} está fora,
+\rref{R-CALLDATA}). Parâmetros \kw{storage} só existem em funções
+\kw{internal}/\kw{private}, e retornos \kw{storage} não existem (\rref{R-STORAGE-RETURN}).
+Parâmetros de eventos e erros não indicam localização e são tratados como $\lmem$. Por isso
+não podem ter mapeamentos.
+
+\subsection{Tipos de expressão e literais}
+\label{sec:tipos-literais}
+
+O tipo de uma expressão é
+\[
+\theta ::= \pi \mid \tlit{z} \mid \thex{z}{d} \mid \tslit{s} \mid \ttup{\theta_1, \dots, \theta_n} \mid \tunit .
+\]
+Literais numéricos têm tipo \emph{literal}, que guarda o valor exato ($\tlit{z}$) e, para os
+hexadecimais, o número de dígitos ($\thex{z}{d}$). Strings literais têm tipo $\tslit{s}$.
+Tuplas são o resultado de chamadas com vários retornos e de expressões de tupla, e $\tunit$ é
+o resultado de chamadas sem retorno.
+
+\paragraph{Tipo móvel.} O tipo móvel de um literal é o menor inteiro que o contém, e para os
+outros tipos é o próprio tipo:
+\[
+\mob(\tlit{z}) = \mob(\thex{z}{d}) = \begin{cases}
+  \tuint{N} & z \geq 0,\ N \text{ mínimo com } z < 2^{N} \\
+  \tint{N} & z < 0,\ N \text{ mínimo com } -2^{N-1} \leq z
+\end{cases}
+\]
+\[
+\mob(\tslit{s}) = \at{\tstring}{\lmem}
+\qquad
+\mob(\pi) = \pi,
+\]
+com $N$ múltiplo de 8 e no máximo 256. Se nenhum $N$ serve, $\mob$ é indefinido.
+
+\subsection{Conversões implícitas}
+
+A relação $\theta \convi \tau$ ($\theta$ converte implicitamente para o tipo valor $\tau$) é a
+menor relação fechada pelas regras abaixo. Ela é usada em atribuições, passagem de argumentos,
+retornos e operadores.
+
+\begin{mathpar}
+\inferrule*[right=CI-Refl]{ }{\tau \convi \tau}
+\and
+\inferrule*[right=CI-Uint]{N \leq N'}{\tuint{N} \convi \tuint{N'}}
+\and
+\inferrule*[right=CI-Int]{N \leq N'}{\tint{N} \convi \tint{N'}}
+\and
+\inferrule*[right=CI-Bytes]{M \leq M'}{\tbytes{M} \convi \tbytes{M'}}
+\and
+\inferrule*[right=CI-Pay]{ }{\taddrp \convi \taddr}
+\\
+\inferrule*[right=CI-LitU]{0 \leq z < 2^{N}}{\tlit{z} \convi \tuint{N} \\ \thex{z}{d} \convi \tuint{N}}
+\and
+\inferrule*[right=CI-LitI]{-2^{N-1} \leq z < 2^{N-1}}{\tlit{z} \convi \tint{N} \\ \thex{z}{d} \convi \tint{N}}
+\\
+\inferrule*[right=CI-LitB0]{ }{\tlit{0} \convi \tbytes{M} \\ \thex{0}{d} \convi \tbytes{M}}
+\and
+\inferrule*[right=CI-HexB]{d = 2M}{\thex{z}{d} \convi \tbytes{M}}
+\and
+\inferrule*[right=CI-StrB]{|s| \leq M}{\tslit{s} \convi \tbytes{M}}
+\end{mathpar}
+
+\noindent Não há conversão implícita entre inteiros com e sem sinal, nem mesmo
+de $\tuint{8}$ para $\tint{16}$: o \texttt{solc}~0.8.39 rejeita as duas direções (caso
+\texttt{type/uint8-to-int16} do corpus). Também não há conversão implícita de contrato para
+\texttt{address}, entre contratos distintos, nem de literal para \texttt{address}.
+
+\paragraph{Passagem e cópia.} A relação $\theta \passa \pi$ estende $\convi$ aos tipos com
+localização. Ela vale para argumentos, retornos, inicializadores de declarações locais,
+campos de construtores de struct e argumentos de eventos e erros:
+\begin{mathpar}
+\inferrule*[right=P-Val]{\theta \convi \tau}{\theta \passa \tau}
+\and
+\inferrule*[right=P-Mem]{\ell \in \{\lstor, \lmem\} \\ \neg\mathsf{temMap}(\tau)}{\at{\tau}{\ell} \passa \at{\tau}{\lmem}}
+\and
+\inferrule*[right=P-Stor]{ }{\at{\tau}{\lstor} \passa \at{\tau}{\lstor}}
+\and
+\inferrule*[right=P-Str]{\ell \in \{\lstor, \lmem\}}{\tslit{s} \passa \at{\tstring}{\ell}}
+\end{mathpar}
+
+\noindent Em P-Mem, uma origem em $\lstor$ é \emph{copiada} e uma origem em $\lmem$ é
+\emph{compartilhada} (a mesma referência). A Fase~2 formaliza essa diferença. Os tipos de
+origem e destino devem ser \emph{idênticos} (\rref{R-ARRAY-COPY}). O \texttt{solc} aceita,
+por exemplo, atribuir \texttt{uint[3] memory} a \texttt{uint[] storage}; o MiniSol não.
+
+\subsection{Tipo comum}
+
+Operadores binários e o condicional combinam os tipos dos operandos com a função de tipo
+comum do \texttt{solc} (\texttt{Type::commonType}), que considera os tipos móveis:
+\[
+\ct(\theta_1, \theta_2) = \begin{cases}
+  \mob(\theta_1) & \text{se } \theta_2 \convi \mob(\theta_1) \\
+  \mob(\theta_2) & \text{se não, e se } \theta_1 \convi \mob(\theta_2) \\
+  \text{indefinido} & \text{caso contrário.}
+\end{cases}
+\]
+Por exemplo, $\ct(\tuint{8}, \tlit{300}) = \tuint{16}$, de modo que \texttt{x + 300} com
+\texttt{x} de tipo \texttt{uint8} tem tipo \texttt{uint16}; e $\ct(\tuint{8}, \tint{8})$ é
+indefinido.
+
+\subsection{Conversões explícitas}
+
+A relação $\theta \conve \tau$ governa $\sx{conv}(\tau, e)$. As regras seguem as restrições
+do Solidity 0.8, em que cada conversão muda no máximo uma coisa entre sinal, largura e
+categoria. Elas incluem também restrições verificadas contra o \texttt{solc}~0.8.39.
+
+\begin{mathpar}
+\inferrule*[right=CE-Impl]{\theta \convi \tau}{\theta \conve \tau}
+\and
+\inferrule*[right=CE-Int]{\tau_1, \tau_2 \in \Int \\ \text{mesmo sinal ou mesma largura}}{\tau_1 \conve \tau_2}
+\and
+\inferrule*[right=CE-Bytes]{ }{\tbytes{M} \conve \tbytes{M'}}
+\\
+\inferrule*[right=CE-UB]{N = 8M}{\tuint{N} \conve \tbytes{M} \\ \tbytes{M} \conve \tuint{N}}
+\and
+\inferrule*[right=CE-Addr]{\alpha \in \mathcal{A}}{\tuint{160} \conve \taddr \\ \alpha \conve \tuint{160} \\ \tbytes{20} \conve \taddr \\ \alpha \conve \tbytes{20}}
+\\
+\inferrule*[right=CE-LitA]{0 \leq z < 2^{160}}{\tlit{z} \conve \taddr \\ \thex{z}{d} \conve \taddr}
+\and
+\inferrule*[right=CE-Con]{\alpha \in \mathcal{A}}{\alpha \conve \tcon{D} \\ \tcon{D} \conve \taddr}
+\\
+\inferrule*[right=CE-Enum]{\tau \in \Int_u}{\tau \conve \tenum{E} \\ \tenum{E} \conve \tau}
+\and
+\inferrule*[right=CE-LitE]{0 \leq z < |E|}{\tlit{z} \conve \tenum{E}}
+\end{mathpar}
+
+\noindent Observações, todas conferidas no corpus:
+\begin{itemize}[nosep]
+  \item Literais só convertem explicitamente quando convertem implicitamente (\texttt{uint8(256)}
+        é erro), e também para \texttt{address} e enums (CE-LitA, CE-LitE).
+  \item Conversões entre inteiros e $\tbytes{M}$ exigem a mesma largura e sinal ausente:
+        \texttt{int16} $\not\conve$ \texttt{bytes2}.
+  \item Enums convertem só de e para inteiros sem sinal (P3).
+  \item $\sx{payable}(e)$ é uma forma à parte: aceita $e : \alpha \in \mathcal{A}$ e produz
+        $\taddrp$. O \texttt{solc} também aceita \texttt{payable(c)} para contratos com
+        \texttt{receive}; o MiniSol exige \texttt{payable(address(c))}
+        (\rref{R-PAYABLE-CONTRACT}).
+\end{itemize}
+
+\subsection{Operadores}
+\label{sec:operadores}
+
+\paragraph{Literais com literais.} Quando os dois operandos têm tipo literal, o resultado é
+calculado com precisão arbitrária, como no \texttt{solc}. Em $\mathbb{Z}$, define-se:
+\texttt{+}, \texttt{-} e \texttt{*} usuais; $z_1 \texttt{/} z_2$ definido só se $z_2 \neq 0$
+e $z_2 \mid z_1$; $z_1 \texttt{\%} z_2$ com $z_2 \neq 0$ e sinal do dividendo (truncado);
+$z_1 \texttt{**} z_2$ com $z_2 \geq 0$; $z_1 \texttt{<{}<} z_2 = z_1 \cdot 2^{z_2}$ e
+$z_1 \texttt{>{}>} z_2 = \lfloor z_1 / 2^{z_2} \rfloor$ com $z_2 \geq 0$; \texttt{\&},
+\texttt{|} e \texttt{\^{}} em complemento de dois de precisão infinita. Os unários são
+$\texttt{-}z$ e $\texttt{\textasciitilde}z = -z-1$. O resultado tem tipo $\tlit{z}$ e deve
+satisfazer $|z| < 2^{512}$. Divisões não exatas e expoentes negativos produziriam racionais;
+o \texttt{solc} os aceita como valores intermediários (\texttt{(5/2)*2} vale 5), mas o
+MiniSol rejeita (\rref{R-LITERAL}). Comparações entre literais têm tipo $\tbool$.
+
+\paragraph{Demais casos.} Se ao menos um operando não é literal, o tipo do resultado é dado
+pela função parcial $\mathsf{bin}(\oplus, \theta_1, \theta_2)$, com $\tau = \ct(\theta_1,
+\theta_2)$:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}lll@{}}
+\toprule
+operador & condição & resultado \\
+\midrule
+\texttt{+ - * / \%} & $\tau \in \Int$ & $\tau$ \\
+\texttt{\& | \^{}} & $\tau \in \Int \cup \mathcal{B}$ & $\tau$ \\
+\texttt{== !=} & $\tau \in \{\tbool\} \cup \Int \cup \mathcal{B} \cup \mathcal{A} \cup \mathcal{E} \cup \mathcal{C}$ & $\tbool$ \\
+\texttt{< <= > >=} & $\tau \in \Int \cup \mathcal{B} \cup \mathcal{A} \cup \mathcal{E} \cup \mathcal{C}$ & $\tbool$ \\
+\texttt{\&\& ||} & $\theta_1 = \theta_2 = \tbool$ & $\tbool$ \\
+\texttt{**} & $b = \mathsf{base}(\theta_1) \in \Int$,\ $\theta_2 \in \Int_u$ ou $\theta_2 = \tlit{z}$ com $z \geq 0$ & $b$ \\
+\texttt{<{}< >{}>} & $b = \mathsf{base}(\theta_1) \in \Int \cup \mathcal{B}$,\ $\theta_2$ como acima & $b$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent onde $\mathsf{base}(\tlit{z}) = \tuint{256}$ se $z \geq 0$ e $\tint{256}$ se
+$z < 0$ (a regra do Solidity 0.8 para literais elevados ou deslocados por não literais:
+\texttt{1 <{}< n} tem tipo \texttt{uint256}), e $\mathsf{base}(\tau) = \tau$. Na
+exponenciação e nos deslocamentos, o resultado tem o tipo da base, e não o tipo comum.
+
+\paragraph{Unários.} $\mathsf{un}(\texttt{-}, \tint{N}) = \tint{N}$ (negar inteiros sem sinal é
+erro); $\mathsf{un}(\texttt{!}, \tbool) = \tbool$; $\mathsf{un}(\texttt{\textasciitilde}, \tau)
+= \tau$ para $\tau \in \Int \cup \mathcal{B}$.

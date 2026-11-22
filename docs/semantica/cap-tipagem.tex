@@ -1,0 +1,357 @@
+\section{Regras de tipagem}
+\label{sec:tipagem}
+
+\subsection{Ambientes, contextos e mutabilidade}
+
+\begin{itemize}[nosep]
+  \item $\Gamma$ é um mapa finito de variáveis locais (inclusive parâmetros e retornos
+        nomeados) para tipos com localização $\pi$. Uma local com tipo $\at{\tau}{\lstor}$ é um
+        \emph{ponteiro de storage}.
+  \item $\kappa$ é o contexto de comando: o tipo do corpo
+        ($\mathsf{fun}(\mathit{vis}, \mu_d)$, $\mathsf{ctor}$, $\mathsf{mod}$, $\mathsf{recv}$,
+        $\mathsf{fb}$ ou $\mathsf{init}$, este último para inicializadores de variáveis de
+        estado), a lista de retornos $\kappa.\mathsf{rets}$ e duas marcas,
+        $\kappa.\mathsf{laço}$ e $\kappa.\mathsf{unck}$.
+  \item A \textbf{mutabilidade} de uma expressão ou comando é
+        $\mu \in \{\mpure \sqsubset \mview \sqsubset \mmut\}$: não lê estado nem ambiente;
+        lê; modifica. É o que o \texttt{solc} verifica para \kw{pure} e \kw{view}. Para uma
+        mutabilidade declarada, $\overline{\mu_d}$ é $\mpure$, $\mview$, $\mmut$ e $\mmut$
+        para \kw{pure}, \kw{view}, \textit{nonpayable} e \kw{payable}, respectivamente.
+        Escrevemos $\mu_\ell$ para $\mview$ se $\ell = \lstor$ e $\mpure$ se $\ell = \lmem$.
+\end{itemize}
+
+\noindent O juízo de expressões é $\jexp{\Gamma}{e}{\theta}{\mu}$; o de alvos,
+$\jlv{\Gamma}{\mathit{lv}}{\pi}{k}{\mu}$, em que o \emph{tipo de alvo}
+$k \in \{\mathsf{local}, \mathsf{ptr}, \mathsf{estado}, \mathsf{cam}_{\lstor},
+\mathsf{cam}_{\lmem}\}$ determina se a atribuição copia, compartilha ou reaponta; e o de
+comandos, $\jcmd{\Gamma}{\mathit{st}}{\Gamma'}{\mu}$.
+
+\subsection{Expressões}
+
+\paragraph{Literais, variáveis e ambiente.}
+\begin{mathpar}
+\inferrule*[right=T-Bool]{b \in \{\kwm{true}, \kwm{false}\}}{\jexp{\Gamma}{b}{\tbool}{\mpure}}
+\and
+\inferrule*[right=T-Dec]{ }{\jexp{\Gamma}{z^{\mathsf{dec}}}{\tlit{z}}{\mpure}}
+\and
+\inferrule*[right=T-Hex]{ }{\jexp{\Gamma}{z^{\mathsf{hex}(d)}}{\thex{z}{d}}{\mpure}}
+\and
+\inferrule*[right=T-Str]{ }{\jexp{\Gamma}{s}{\tslit{s}}{\mpure}}
+\\
+\inferrule*[right=T-Local]{\Gamma(x) = \pi \\ \mu = (\mview \text{ se } \pi = \at{\tau}{\lstor};\ \mpure \text{ c.c.})}{\jexp{\Gamma}{x}{\pi}{\mu}}
+\and
+\inferrule*[right=T-Estado]{\mathcal{V}_C(s) = (\tau, \_, \sx{var})}{\jexp{\Gamma}{s}{\locd{\tau}{\lstor}}{\mview}}
+\\
+\inferrule*[right=T-Const]{\mathcal{V}_C(s) = (\tau, \_, \sx{const})}{\jexp{\Gamma}{s}{\locd{\tau}{\lmem}}{\mpure}}
+\and
+\inferrule*[right=T-Imut]{\mathcal{V}_C(s) = (\tau, \_, \sx{immut})}{\jexp{\Gamma}{s}{\tau}{\mpure}}
+\\
+\inferrule*[right=T-Amb]{\mathsf{amb}(a) = \tau_a}{\jexp{\Gamma}{a}{\tau_a}{\mview}}
+\end{mathpar}
+
+\noindent Os tipos do ambiente são $\mathsf{amb}(\sx{sender}) = \taddr$ (não \kw{payable},
+desde a 0.8.0), $\mathsf{amb}(\sx{this}) = \tcon{C}$ e $\mathsf{amb}(a) = \tuint{256}$ para
+$a \in \{\sx{value}, \sx{timestamp}, \sx{number}, \sx{prevrandao}\}$. Ler uma imutável é
+$\mpure$, como no \texttt{solc}; \texttt{this} é $\mview$ (\texttt{address(this)} em função
+\kw{pure} é erro no \texttt{solc}).
+
+\paragraph{Operadores e condicional.}
+\begin{mathpar}
+\inferrule*[right=T-Un]{\jexp{\Gamma}{e}{\theta}{\mu} \\ \theta' = \mathsf{un}(\ominus, \theta)}{\jexp{\Gamma}{\ominus e}{\theta'}{\mu}}
+\and
+\inferrule*[right=T-Bin]{\jexp{\Gamma}{e_1}{\theta_1}{\mu_1} \\ \jexp{\Gamma}{e_2}{\theta_2}{\mu_2} \\ \theta = \mathsf{bin}(\oplus, \theta_1, \theta_2)}{\jexp{\Gamma}{e_1 \oplus e_2}{\theta}{\mu_1 \sqcup \mu_2}}
+\\
+\inferrule*[right=T-Cond]{\jexp{\Gamma}{e_0}{\tbool}{\mu_0} \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i}\ (i = 1, 2) \\ \tau = \ct(\mob(\theta_1), \mob(\theta_2)) \\ \tau \text{ tipo valor}}{\jexp{\Gamma}{e_0\,\texttt{?}\,e_1\,\texttt{:}\,e_2}{\tau}{\mu_0 \sqcup \mu_1 \sqcup \mu_2}}
+\end{mathpar}
+
+\noindent Em T-Un e T-Bin, $\mathsf{un}$ e $\mathsf{bin}$ incluem os casos literais da
+seção~\ref{sec:operadores}. Em T-Cond, os tipos móveis são tomados antes do tipo comum, como
+no \texttt{solc}: \texttt{c ? 1 : 300} tem tipo \texttt{uint16}, e \texttt{c ? 1 : -1} é erro
+(\texttt{uint8} e \texttt{int8} não têm tipo comum). Ramos de tipo referência são rejeitados
+(\rref{R-TERNARY-REF}).
+
+\paragraph{Acesso.}
+\begin{mathpar}
+\inferrule*[right=T-Campo]{\jexp{\Gamma}{e}{\at{\tstruct{S}}{\ell}}{\mu} \\ \mathsf{campos}(S)(\mathit{fl}) = \tau}{\jexp{\Gamma}{e.\mathit{fl}}{\locd{\tau}{\ell}}{\mu \sqcup \mu_\ell}}
+\and
+\inferrule*[right=T-Bal]{\jexp{\Gamma}{e}{\alpha}{\mu} \\ \alpha \in \mathcal{A}}{\jexp{\Gamma}{e.\sx{balance}}{\tuint{256}}{\mu \sqcup \mview}}
+\\
+\inferrule*[right=T-IdxArr]{\jexp{\Gamma}{e_1}{\at{\tau_a}{\ell}}{\mu_1} \\ \tau_a \in \{\tarr{\tau}{n}, \tdarr{\tau}\} \\ \jexp{\Gamma}{e_2}{\theta}{\mu_2} \\ \theta \convi \tuint{256} \\ (\theta = \tlit{z} \wedge \tau_a = \tarr{\tau}{n}) \Rightarrow z < n}{\jexp{\Gamma}{e_1[e_2]}{\locd{\tau}{\ell}}{\mu_1 \sqcup \mu_2 \sqcup \mu_\ell}}
+\\
+\inferrule*[right=T-IdxMap]{\jexp{\Gamma}{e_1}{\at{\tmap{\tau_k}{\tau}}{\lstor}}{\mu_1} \\ \jexp{\Gamma}{e_2}{\theta}{\mu_2} \\ \theta \passa \locd{\tau_k}{\lmem}}{\jexp{\Gamma}{e_1[e_2]}{\locd{\tau}{\lstor}}{\mu_1 \sqcup \mu_2 \sqcup \mview}}
+\\
+\inferrule*[right=T-IdxB]{\jexp{\Gamma}{e_1}{\tbytes{M}}{\mu_1} \\ \jexp{\Gamma}{e_2}{\theta}{\mu_2} \\ \theta \convi \tuint{256} \\ \theta = \tlit{z} \Rightarrow z < M}{\jexp{\Gamma}{e_1[e_2]}{\tbytes{1}}{\mu_1 \sqcup \mu_2}}
+\and
+\inferrule*[right=T-Len]{\jexp{\Gamma}{e}{\theta}{\mu} \\ (\theta, \tau_r, \mu') \in \{(\at{\tarr{\tau}{n}}{\ell}, \tuint{256}, \mu_\ell), (\at{\tdarr{\tau}}{\ell}, \tuint{256}, \mu_\ell), (\tbytes{M}, \tuint{8}, \mpure)\}}{\jexp{\Gamma}{e.\sx{length}}{\tau_r}{\mu \sqcup \mu'}}
+\end{mathpar}
+
+\noindent Índices de array devem converter para \texttt{uint256}: índices com sinal são erro no
+\texttt{solc}. Um índice literal fora dos limites de um array fixo ou de um $\tbytes{M}$ é
+erro de compilação.
+
+\paragraph{Conversões e construções.}
+\begin{mathpar}
+\inferrule*[right=T-Conv]{\jexp{\Gamma}{e}{\theta}{\mu} \\ \theta \conve \tau}{\jexp{\Gamma}{\sx{conv}(\tau, e)}{\tau}{\mu}}
+\and
+\inferrule*[right=T-Pay]{\jexp{\Gamma}{e}{\alpha}{\mu} \\ \alpha \in \mathcal{A}}{\jexp{\Gamma}{\sx{payable}(e)}{\taddrp}{\mu}}
+\\
+\inferrule*[right=T-Struct]{\mathsf{campos}(S) = (\tau_i\ \mathit{fl}_i)_{i=1}^{n} \\ \neg\mathsf{temMap}(\tstruct{S}) \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \locd{\tau_i}{\lmem}}{\jexp{\Gamma}{S(e_1, \dots, e_n)}{\at{\tstruct{S}}{\lmem}}{\textstyle\bigsqcup_i \mu_i}}
+\\
+\inferrule*[right=T-EnumV]{V \in E}{\jexp{\Gamma}{E.V}{\tenum{E}}{\mpure}}
+\and
+\inferrule*[right=T-MinMax]{\tau \in \Int \cup \mathcal{E}}{\jexp{\Gamma}{\sx{min}(\tau)}{\tau}{\mpure} \\ \jexp{\Gamma}{\sx{max}(\tau)}{\tau}{\mpure}}
+\and
+\inferrule*[right=T-New]{\at{\tdarr{\tau}}{\lmem} \text{ admissível} \\ \jexp{\Gamma}{e}{\theta}{\mu} \\ \theta \convi \tuint{256}}{\jexp{\Gamma}{\sx{newarr}(\tau, e)}{\at{\tdarr{\tau}}{\lmem}}{\mu}}
+\end{mathpar}
+
+\paragraph{Chamadas.} Uma função tem assinatura $(\mathit{vis}, \vec p, \vec r, \mu_d)$, com
+parâmetros $\vec p = (\pi_1, \dots, \pi_n)$ e retornos $\vec r$. O resultado de uma chamada é
+$\mathsf{res}(\vec r)$: $\tunit$ se $\vec r$ é vazio, $\pi_1$ se tem um elemento e a tupla
+$\ttup{\pi_1, \dots, \pi_k}$ caso contrário. A \textbf{interface externa}
+$\mathcal{X}_D(f)$ de um contrato $D$ contém as funções \kw{public} e \kw{external} de $D$ e
+os \emph{getters} das variáveis de estado \kw{public}. Para uma interface, contém suas
+assinaturas. Retornos de chamadas externas ficam sempre em $\lmem$
+($\mathsf{mem}(\vec r)$ troca $\lstor$ por $\lmem$).
+\begin{mathpar}
+\inferrule*[right=T-Call]{\mathcal{F}_C(f) = (\mathit{vis}, \vec\pi, \vec r, \mu_d) \\ \mathit{vis} \neq \sx{external} \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \pi_i\ (i = 1..n)}{\jexp{\Gamma}{f(e_1, \dots, e_n)}{\mathsf{res}(\vec r)}{\textstyle\bigsqcup_i \mu_i \sqcup \overline{\mu_d}}}
+\\
+\inferrule*[right=T-Ext]{\jexp{\Gamma}{e_0}{\tcon{D}}{\mu_0} \\ \mathcal{X}_D(f) = (\vec\pi, \vec r, \mu_d) \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \pi_i \\ \jexp{\Gamma}{e_v}{\theta_v}{\mu_v} \\ \theta_v \convi \tuint{256} \\ \mu_d = \sx{payable}}{\jexp{\Gamma}{e_0.f\{e_v\}(e_1, \dots, e_n)}{\mathsf{res}(\mathsf{mem}(\vec r))}{\mu_0 \sqcup \mu_v \sqcup \textstyle\bigsqcup_i \mu_i \sqcup \overline{\mu_d}}}
+\end{mathpar}
+
+\noindent A forma sem valor, $e_0.f(e_1, \dots, e_n)$, é análoga, sem as premissas sobre $e_v$
+e sem exigir $\mu_d = \sx{payable}$. Funções \kw{external} só são chamáveis externamente
+(\texttt{this.f()}), e funções \kw{internal}/\kw{private} nunca. A opção
+\texttt{\{value: $v$\}} exige alvo \kw{payable}. Nenhuma outra opção de chamada é aceita
+(\rref{R-CALL}).
+
+\paragraph{Getters.} O getter da variável \kw{public} $s : \tau$ é uma função \kw{view}
+calculada por $\mathsf{G}$. Cada nível de mapeamento acrescenta um parâmetro com o tipo da
+chave, cada nível de array acrescenta um parâmetro \texttt{uint256}, e uma struct devolve
+seus campos, exceto mapeamentos e arrays:
+\[
+\mathsf{G}(\tmap{\tau_k}{\tau}) = (\tau_k \cdot \vec p, \vec r) \quad
+\mathsf{G}(\tarr{\tau}{n}) = \mathsf{G}(\tdarr{\tau}) = (\tuint{256} \cdot \vec p, \vec r)
+\quad\text{onde } (\vec p, \vec r) = \mathsf{G}(\tau);
+\]
+\[
+\mathsf{G}(\tstruct{S}) = ([\,], (\locd{\tau_i}{\lmem})_{\tau_i \text{ não é array nem mapeamento}});
+\]
+\[
+\mathsf{G}(\tau) = ([\,], \locd{\tau}{\lmem}) \text{ nos demais casos.}
+\]
+
+\paragraph{Tuplas.} $\jexp{\Gamma}{(e_1, \dots, e_n)}{\ttup{\theta_1, \dots, \theta_n}}
+{\bigsqcup_i \mu_i}$ quando $\jexp{\Gamma}{e_i}{\theta_i}{\mu_i}$. Expressões de tipo tupla só
+são aceitas em $\kwm{return}$, $\sx{decltup}$ e $\sx{asgtup}$ (\rref{R-TUPLE}).
+
+\subsection{Alvos de atribuição}
+
+\begin{mathpar}
+\inferrule*[right=L-Local]{\Gamma(x) = \pi \\ k = (\mathsf{ptr} \text{ se } \pi = \at{\tau}{\lstor};\ \mathsf{local} \text{ c.c.})}{\jlv{\Gamma}{x}{\pi}{k}{\mpure}}
+\and
+\inferrule*[right=L-Estado]{\mathcal{V}_C(s) = (\tau, \_, \sx{var})}{\jlv{\Gamma}{s}{\locd{\tau}{\lstor}}{\mathsf{estado}}{\mpure}}
+\and
+\inferrule*[right=L-Imut]{\mathcal{V}_C(s) = (\tau, \_, \sx{immut}) \\ \kappa = \mathsf{ctor}}{\jlv{\Gamma}{s}{\tau}{\mathsf{estado}}{\mpure}}
+\\
+\inferrule*[right=L-Campo]{\jlv{\Gamma}{\mathit{lv}}{\at{\tstruct{S}}{\ell}}{k}{\mu} \\ \mathsf{campos}(S)(\mathit{fl}) = \tau}{\jlv{\Gamma}{\mathit{lv}.\mathit{fl}}{\locd{\tau}{\ell}}{\mathsf{cam}_\ell}{\mu}}
+\and
+\inferrule*[right=L-Idx]{\jlv{\Gamma}{\mathit{lv}}{\at{\tau_a}{\ell}}{k}{\mu} \\ \jexp{\Gamma}{\mathit{lv}[e]}{\pi}{\mu'} \\ \eff(e) = 0}{\jlv{\Gamma}{\mathit{lv}[e]}{\pi}{\mathsf{cam}_\ell}{\mu \sqcup \mu'}}
+\end{mathpar}
+
+\noindent Em L-Idx, a segunda premissa reutiliza T-IdxArr ou T-IdxMap (índices de
+$\tbytes{M}$ não são alvos). A exigência $\eff(e) = 0$ (seção~\ref{sec:disciplina}) impede
+efeitos nas subexpressões do alvo. Uma imutável só é alvo \emph{lexicamente} dentro do corpo
+do construtor, como no \texttt{solc}~0.8.39, que desde a 0.8.21 permite atribuí-la
+mais de uma vez, em desvios e em laços. Funções chamadas pelo construtor não podem
+atribuí-la. Constantes nunca são alvos. A \emph{escrita} em $k$ tem mutabilidade
+$\mathsf{wr}(k) = \mmut$ se $k \in \{\mathsf{estado}, \mathsf{cam}_{\lstor}\}$ e $\mpure$
+caso contrário. Reapontar um ponteiro de storage não escreve em storage.
+
+\paragraph{Compatibilidade de atribuição.} $\mathsf{compat}(k, \theta, \pi)$ vale quando:
+\begin{itemize}[nosep]
+  \item $\pi = \tau$ é tipo valor e $\theta \convi \tau$;
+  \item $\pi = \at{\tau}{\lstor}$, $k = \mathsf{ptr}$ e $\theta = \at{\tau}{\lstor}$ (o ponteiro é reapontado);
+  \item $\pi = \at{\tau}{\lstor}$, $k \in \{\mathsf{estado}, \mathsf{cam}_{\lstor}\}$,
+        $\neg\mathsf{temMap}(\tau)$, e $\theta = \at{\tau}{\ell}$ para algum $\ell$, ou
+        $\tau = \tstring$ e $\theta = \tslit{s}$ (cópia profunda para storage);
+  \item $\pi = \at{\tau}{\lmem}$ e $\theta \passa \pi$ (cópia de storage ou compartilhamento).
+\end{itemize}
+O \texttt{solc} rejeita atribuições a tipos em storage que contêm mapeamentos (``Types in
+storage containing (nested) mappings cannot be assigned to''), mas aceita \kw{delete} neles.
+Nesse caso os mapeamentos internos não são apagados.
+
+\subsection{Comandos}
+
+As regras de comandos produzem o ambiente estendido $\Gamma'$. Um bloco descarta as
+declarações feitas dentro dele. O predicado $\mathsf{fresco}(x)$ exige que $x$ não seja
+nenhum nome visível: local, parâmetro, membro do contrato, declaração de nível de arquivo ou
+nome predefinido (\rref{R-SHADOW}). Nomes de campos de struct, membros de enum, parâmetros de eventos,
+de erros e de assinaturas de interface, e os nomes opcionais em mapeamentos, têm escopo próprio
+e não contam: um parâmetro de função pode se chamar \texttt{to} mesmo que um evento tenha um
+parâmetro \texttt{to}.
+
+\begin{mathpar}
+\inferrule*[right=S-Decl]{\mathsf{fresco}(x) \\ \pi \text{ admissível} \\ (\pi = \at{\tau}{\lstor} \Rightarrow e^{?} \neq \cdot) \\ (e^{?} = e \Rightarrow \jexp{\Gamma}{e}{\theta}{\mu} \wedge \theta \passa \pi)}{\jcmd{\Gamma}{\sx{decl}(\pi, x, e^{?})}{\Gamma, x{:}\pi}{\mu}}
+\\
+\inferrule*[right=S-DeclTup]{\jexp{\Gamma}{e}{\ttup{\theta_1, \dots, \theta_n}}{\mu} \\ d_i = (\pi_i, x_i) \Rightarrow \mathsf{fresco}(x_i) \wedge \theta_i \passa \pi_i \\ x_i \text{ distintos}}{\jcmd{\Gamma}{\sx{decltup}(d^{?}_1, \dots, d^{?}_n;\, e)}{\Gamma, (x_i{:}\pi_i)_{d_i \neq \cdot}}{\mu}}
+\\
+\inferrule*[right=S-Atr]{\jlv{\Gamma}{\mathit{lv}}{\pi}{k}{\mu_1} \\ \jexp{\Gamma}{e}{\theta}{\mu_2} \\ \mathsf{compat}(k, \theta, \pi) \\ \eff(e) = 1 \Rightarrow \mathit{lv} \in \{x, s\}}{\jcmd{\Gamma}{\mathit{lv} := e}{\Gamma}{\mu_1 \sqcup \mu_2 \sqcup \mathsf{wr}(k)}}
+\\
+\inferrule*[right=S-AtrTup]{\jexp{\Gamma}{e}{\ttup{\theta_1, \dots, \theta_n}}{\mu} \\ \mathit{lv}_i \in \{x, s\} \text{ distintos} \\ \jlv{\Gamma}{\mathit{lv}_i}{\pi_i}{k_i}{\mpure} \\ \mathsf{compat}(k_i, \theta_i, \pi_i)}{\jcmd{\Gamma}{\sx{asgtup}(\mathit{lv}^{?}_1, \dots, \mathit{lv}^{?}_n;\, e)}{\Gamma}{\mu \sqcup \textstyle\bigsqcup_i \mathsf{wr}(k_i)}}
+\\
+\inferrule*[right=S-Del]{\jlv{\Gamma}{\mathit{lv}}{\pi}{k}{\mu} \\ k \neq \mathsf{ptr} \\ \pi \neq \at{\tmap{\tau_k}{\tau}}{\lstor}}{\jcmd{\Gamma}{\sx{delete}\ \mathit{lv}}{\Gamma}{\mu \sqcup \mathsf{wr}(k)}}
+\and
+\inferrule*[right=S-Pop]{\jlv{\Gamma}{\mathit{lv}}{\at{\tdarr{\tau}}{\lstor}}{k}{\mu}}{\jcmd{\Gamma}{\sx{pop}(\mathit{lv})}{\Gamma}{\mu \sqcup \mmut}}
+\\
+\inferrule*[right=S-Push]{\jlv{\Gamma}{\mathit{lv}}{\at{\tdarr{\tau}}{\lstor}}{k}{\mu} \\ (e^{?} = e \Rightarrow \jexp{\Gamma}{e}{\theta}{\mu'} \wedge \mathsf{compat}(\mathsf{cam}_{\lstor}, \theta, \locd{\tau}{\lstor}) \wedge (\eff(e) = 1 \Rightarrow \mathit{lv} \in \{x, s\}))}{\jcmd{\Gamma}{\sx{push}(\mathit{lv}, e^{?})}{\Gamma}{\mu \sqcup \mu' \sqcup \mmut}}
+\\
+\inferrule*[right=S-Do]{\jexp{\Gamma}{e}{\theta}{\mu} \\ e \text{ é chamada interna ou externa}}{\jcmd{\Gamma}{\sx{do}\ e}{\Gamma}{\mu}}
+\and
+\inferrule*[right=S-Low]{\jexp{\Gamma}{e_a}{\alpha}{\mu_a} \\ \alpha \in \mathcal{A} \\ (e_v^{?} = e_v \Rightarrow \jexp{\Gamma}{e_v}{\theta_v}{\mu_v} \wedge \theta_v \convi \tuint{256}) \\ \Gamma' = \mathsf{liga}(\Gamma, r)}{\jcmd{\Gamma}{\sx{lowcall}(r, e_a, e_v^{?})}{\Gamma'}{\mu_a \sqcup \mu_v \sqcup \mmut}}
+\end{mathpar}
+
+\noindent Em S-Low, $\mathsf{liga}(\Gamma, \sx{decl}\ x) = \Gamma, x{:}\tbool$ (com
+$\mathsf{fresco}(x)$), $\mathsf{liga}(\Gamma, \sx{asg}\ x) = \Gamma$ (com $\Gamma(x) = \tbool$)
+e $\mathsf{liga}(\Gamma, \_) = \Gamma$. Em S-Do, o resultado da chamada é descartado.
+
+\begin{mathpar}
+\inferrule*[right=S-Bloco]{\jcmd{\Gamma_{i-1}}{\mathit{st}_i}{\Gamma_i}{\mu_i}\ (i = 1..n) \\ \Gamma_0 = \Gamma}{\jcmd{\Gamma}{\{\mathit{st}_1 \dots \mathit{st}_n\}}{\Gamma}{\textstyle\bigsqcup_i \mu_i}}
+\and
+\inferrule*[right=S-Unck]{\neg\kappa.\mathsf{unck} \\ \jcmdk{\Gamma}{\kappa[\mathsf{unck}]}{\{\vec{\mathit{st}}\}}{\Gamma}{\mu}}{\jcmd{\Gamma}{\kwm{unchecked}\,\{\vec{\mathit{st}}\}}{\Gamma}{\mu}}
+\\
+\inferrule*[right=S-If]{\jexp{\Gamma}{e}{\tbool}{\mu} \\ \jcmd{\Gamma}{\mathit{st}_i}{\_}{\mu_i}}{\jcmd{\Gamma}{\kwm{if}\ e\ \mathit{st}_1\ \mathit{st}_2}{\Gamma}{\mu \sqcup \mu_1 \sqcup \mu_2}}
+\and
+\inferrule*[right=S-While]{\jexp{\Gamma}{e}{\tbool}{\mu} \\ \jcmdk{\Gamma}{\kappa[\mathsf{laço}]}{\mathit{st}}{\_}{\mu'}}{\jcmd{\Gamma}{\kwm{while}\ e\ \mathit{st}}{\Gamma}{\mu \sqcup \mu'}}
+\\
+\inferrule*[right=S-For]{\jcmd{\Gamma}{\mathit{st}_0^{?}}{\Gamma_0}{\mu_0} \\ \jexp{\Gamma_0}{e^{?}}{\tbool}{\mu_1} \\ \jcmdk{\Gamma_0}{\kappa[\mathsf{laço}]}{\mathit{st}_2^{?}}{\_}{\mu_2} \\ \jcmdk{\Gamma_0}{\kappa[\mathsf{laço}]}{\mathit{st}}{\_}{\mu_3}}{\jcmd{\Gamma}{\kwm{for}(\mathit{st}_0^{?}; e^{?}; \mathit{st}_2^{?})\ \mathit{st}}{\Gamma}{\mu_0 \sqcup \mu_1 \sqcup \mu_2 \sqcup \mu_3}}
+\\
+\inferrule*[right=S-Brk]{\kappa.\mathsf{laço}}{\jcmd{\Gamma}{\kwm{break}}{\Gamma}{\mpure} \\ \jcmd{\Gamma}{\kwm{continue}}{\Gamma}{\mpure}}
+\and
+\inferrule*[right=S-Ret0]{\kappa.\mathsf{rets} = [\,]}{\jcmd{\Gamma}{\kwm{return}}{\Gamma}{\mpure}}
+\and
+\inferrule*[right=S-Ret]{\kappa = \mathsf{fun}(\_, \_) \\ \kappa.\mathsf{rets} = (\pi_1, \dots, \pi_n),\ n \geq 1 \\ \jexp{\Gamma}{e}{\theta}{\mu} \\ (n = 1 \wedge \theta \passa \pi_1) \vee (\theta = \ttup{\theta_1, \dots, \theta_n} \wedge \forall i.\ \theta_i \passa \pi_i)}{\jcmd{\Gamma}{\kwm{return}\ e}{\Gamma}{\mu}}
+\end{mathpar}
+
+\noindent $\kwm{do}\ \mathit{st}\ \kwm{while}\ e$ é análogo a S-While. Um laço \kw{for}
+sem condição repete indefinidamente. \kw{unchecked} não pode ser aninhado nem ser o corpo
+direto de uma função (o \texttt{solc} exige um bloco comum em volta). \kw{return} sem
+expressão só é aceito quando não há retornos declarados, \emph{mesmo nomeados}: o
+\texttt{solc}~0.8.39 rejeita \texttt{return;} em função com \texttt{returns (uint r)}. Em
+modificadores, $\kappa.\mathsf{rets} = [\,]$, de modo que só \texttt{return;} é aceito. Se a
+execução chega ao fim do corpo, a função devolve os valores dos retornos nomeados, ou os
+valores padrão no caso de retornos sem nome.
+
+\begin{mathpar}
+\inferrule*[right=S-Emit]{\mathit{ev}(\tau_1, \dots, \tau_n) \text{ visível} \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \locd{\tau_i}{\lmem}}{\jcmd{\Gamma}{\sx{emit}\ \mathit{ev}(e_1, \dots, e_n)}{\Gamma}{\textstyle\bigsqcup_i \mu_i \sqcup \mmut}}
+\and
+\inferrule*[right=S-Assert]{\jexp{\Gamma}{e}{\tbool}{\mu}}{\jcmd{\Gamma}{\sx{assert}(e)}{\Gamma}{\mu}}
+\\
+\inferrule*[right=S-Req]{\jexp{\Gamma}{e}{\tbool}{\mu} \\ \Gamma \vdash \rho \mathrel{\triangleright} \mu'}{\jcmd{\Gamma}{\sx{require}(e, \rho)}{\Gamma}{\mu \sqcup \mu'}}
+\and
+\inferrule*[right=S-Rev]{\Gamma \vdash \rho \mathrel{\triangleright} \mu}{\jcmd{\Gamma}{\sx{revert}(\rho)}{\Gamma}{\mu}}
+\\
+\inferrule*[right=M-Nada]{ }{\Gamma \vdash \cdot \mathrel{\triangleright} \mpure}
+\and
+\inferrule*[right=M-Msg]{\jexp{\Gamma}{e}{\theta}{\mu} \\ \theta \passa \at{\tstring}{\lmem}}{\Gamma \vdash \sx{msg}(e) \mathrel{\triangleright} \mu}
+\and
+\inferrule*[right=M-Erro]{\mathit{er}(\tau_1, \dots, \tau_n) \text{ visível} \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \locd{\tau_i}{\lmem}}{\Gamma \vdash \mathit{er}(e_1, \dots, e_n) \mathrel{\triangleright} \textstyle\bigsqcup_i \mu_i}
+\end{mathpar}
+
+\noindent Eventos e erros de outra interface ou contrato são referidos pelo nome qualificado
+(\texttt{emit I.T(\dots)}); o nome sem qualificação não é visível fora da declaração, como no
+\texttt{solc}. Emitir um evento é $\mmut$. Em \texttt{require}, \emph{todos} os argumentos são
+avaliados mesmo quando a condição é verdadeira, inclusive os de um erro customizado
+(documentação oficial, seção \emph{Error handling}). A semântica da Fase~2 deve refletir
+isso.
+
+\begin{mathpar}
+\inferrule*[right=S-Try]{\jexp{\Gamma}{e_0.f\{e_v^{?}\}(e_1, \dots, e_n)}{\_}{\mu_c} \text{ por T-Ext} \\ \mathcal{X}_D(f) = (\_, \vec r, \_) \\ \vec d = \cdot \vee (|\vec d| = |\vec r| \wedge d_i = (\pi_i, x_i) \Rightarrow \pi_i = \mathsf{mem}(\vec r)_i \wedge \mathsf{fresco}(x_i)) \\ \jcmd{\Gamma, \vec x{:}\vec\pi}{\mathit{st}}{\_}{\mu_s} \\ \mathit{cl}_j \text{ de tipos distintos} \\ \Gamma \vdash \mathit{cl}_j \mathrel{\triangleright} \mu_j}{\jcmd{\Gamma}{\kwm{try}\ e_0.f\{e_v^{?}\}(\vec e)\ \sx{ret}(\vec d)\ \mathit{st}\ \mathit{cl}_1 \dots \mathit{cl}_m}{\Gamma}{\mu_c \sqcup \mu_s \sqcup \textstyle\bigsqcup_j \mu_j}}
+\end{mathpar}
+
+\noindent Cada cláusula liga sua variável opcional: $\sx{Error}(x)$ liga
+$x : \at{\tstring}{\lmem}$, $\sx{Panic}(x)$ liga $x : \tuint{256}$, e $\sx{all}$ não liga nada.
+Os tipos em \kw{returns} devem ser \emph{idênticos} aos retornos da função chamada; o
+\texttt{solc} não aplica conversão implícita ali. Há no máximo uma cláusula de cada tipo e ao
+menos uma. \kw{try} só se aplica a chamadas externas: \texttt{try f()} com $f$ interna é
+erro, e \texttt{try this.f()} é válido.
+
+\paragraph{Placeholder.} $\jcmd{\Gamma}{\_}{\Gamma}{\mpure}$ exige $\kappa = \mathsf{mod}$. A
+contagem de ocorrências é verificada na regra do modificador.
+
+\subsection{Funções, modificadores e contratos}
+\label{sec:decls}
+
+Seja $\usaval(\mathit{st})$ o predicado ``$\mathit{st}$ contém sintaticamente $\sx{value}$''
+(\texttt{msg.value}). A verificação é sintática: não atravessa chamadas.
+
+\paragraph{F-Fun.} Uma função $\sx{fun}(f, \vec p, \vec r, \mathit{vis}, \mu_d, \vec{\mathit{mi}},
+\mathit{st})$ é bem tipada quando:
+\begin{enumerate}[nosep]
+  \item os nomes de parâmetros e retornos são distintos e frescos;
+  \item se $\mathit{vis} \in \{\sx{public}, \sx{external}\}$, todo parâmetro e retorno é
+        tipo valor ou $\at{\tau}{\lmem}$ admissível; se $\mathit{vis} \in \{\sx{internal},
+        \sx{private}\}$, parâmetros podem ser também $\at{\tau}{\lstor}$, e retornos não
+        (\rref{R-STORAGE-RETURN});
+  \item para cada $\mathit{mi} = m(e_1, \dots, e_k)$, com $\mathcal{M}_C(m) = (\vec q,
+        \mathit{st}_m)$, os argumentos são tipados no ambiente dos parâmetros de $f$ com
+        $\theta_i \passa q_i$, e $\mu_{\mathit{mi}} = \bigsqcup_i \mu_i \sqcup
+        \mu(\mathit{st}_m)$;
+  \item o corpo é tipado com $\Gamma_0$ = parâmetros e retornos nomeados e
+        $\kappa = (\mathsf{fun}(\mathit{vis}, \mu_d), \vec r)$, resultando em $\mu_b$;
+  \item $\mu_b \sqcup \bigsqcup_j \mu_{\mathit{mi}_j} \sqsubseteq \overline{\mu_d}$ (o que o
+        \texttt{solc} verifica para \kw{pure} e \kw{view});
+  \item \textbf{uso de \texttt{msg.value}} (regras do \texttt{solc}): se
+        $\mathit{vis} \in \{\sx{public}, \sx{external}\}$ e $\mu_d \neq \sx{payable}$, então
+        $\neg\usaval(\mathit{st})$; e para cada modificador aplicado com
+        $\usaval(\mathit{st}_m)$, $\mathit{vis} \in \{\sx{internal}, \sx{private}\}$ ou
+        $\mu_d = \sx{payable}$.
+\end{enumerate}
+
+\paragraph{F-Mod.} Um modificador $\sx{mod}(m, \vec q, \mathit{st})$ é bem tipado quando os
+parâmetros são frescos, o corpo é tipado com $\kappa = \mathsf{mod}$ (sem retornos), e o
+corpo contém \emph{exatamente uma} ocorrência de \texttt{\_}, fora de qualquer laço
+(\rref{R-PLACEHOLDER}). O \texttt{solc} exige ao menos uma; com mais de uma, ou dentro de
+laços, os dois geradores de código divergem. A mutabilidade $\mu(\mathit{st})$ e
+$\usaval(\mathit{st})$ ficam registradas para F-Fun.
+
+\paragraph{F-Ctor, F-Recv, F-Fb.} O construtor é tipado como uma função \kw{public} sem
+retornos, com $\kappa = \mathsf{ctor}$ e $\mu_d \in \{\textit{nonpayable}, \sx{payable}\}$.
+Se não for \kw{payable}, nem o corpo nem os modificadores aplicados podem usar
+\texttt{msg.value}. \texttt{receive() external payable} não tem parâmetros. \texttt{fallback()
+external} pode ser \kw{payable}, não tem parâmetros nem retornos (\rref{R-FALLBACK-ARGS}) e,
+se não for \kw{payable}, não usa \texttt{msg.value}. Há no máximo um construtor, um
+\texttt{receive} e um \texttt{fallback} por contrato.
+
+\paragraph{F-Var.} Uma variável de estado $\sx{var}(\tau, \mathit{vis}, k, s, e^{?})$, com
+$\mathit{vis} \in \{\sx{public}, \sx{internal}, \sx{private}\}$, é bem tipada quando:
+\begin{itemize}[nosep]
+  \item $k = \sx{var}$: $\at{\tau}{\lstor}$ é admissível; um inicializador $e$ é tipado com
+        $\Gamma = \emptyset$ e $\kappa = \mathsf{init}$, com
+        $\mathsf{compat}(\mathsf{estado}, \theta, \locd{\tau}{\lstor})$. Inicializadores
+        podem chamar funções internas e ler outras variáveis; são executados na ordem de
+        declaração, antes do corpo do construtor. O \texttt{solc} aceita \texttt{msg.value}
+        em inicializadores, mesmo com construtor não \kw{payable}.
+  \item $k = \sx{const}$: $\tau$ é tipo valor ou $\tstring$; o inicializador é obrigatório e é
+        uma \emph{expressão constante} (literais, outras constantes, operadores, conversões,
+        $E.V$, $\sx{min}$/$\sx{max}$), com $\theta \passa \locd{\tau}{\lmem}$. A dependência
+        entre constantes é acíclica.
+  \item $k = \sx{immut}$: $\tau$ é tipo valor. O inicializador é opcional e tipado como
+        em $\sx{var}$. Imutáveis não atribuídas valem o valor padrão do tipo.
+\end{itemize}
+
+\paragraph{F-Contrato.} Um contrato é bem tipado quando cada membro é bem tipado e todos os
+nomes declarados nele (variáveis, funções, modificadores, structs, enums, eventos e erros)
+são distintos entre si e dos nomes de nível de arquivo. Não há sobrecarga de funções nem de
+eventos (\rref{R-OVERLOAD}). Daí decorre que o getter de uma variável \kw{public} não colide
+com nenhuma função.
+
+\paragraph{F-Interface.} Uma interface contém apenas declarações de tipos, eventos e erros e
+assinaturas de funções \kw{external} sem corpo. Ela não tem variáveis de estado,
+construtor, modificadores, \texttt{receive} ou \texttt{fallback}
+(\rref{R-INTERFACE-RECEIVE}).
+
+\paragraph{F-Programa.} Um programa é bem tipado quando os nomes de nível de arquivo são
+distintos, os tipos são bem formados (seção~\ref{sec:boa-formacao}), cada evento tem no
+máximo três parâmetros \kw{indexed}, parâmetros de eventos e erros são admissíveis em
+$\lmem$, cada contrato e interface é bem tipado e o programa satisfaz a disciplina de efeitos
+(seção~\ref{sec:disciplina}).
