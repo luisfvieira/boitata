@@ -36,3 +36,18 @@ segundo em EVM real. Abaixo de 10³ tx/s, a ferramenta deixaria de ser competiti
 
 - O benchmark faz parte do entregável do M1 e fica em `hs/solpbt-core/bench/`.
 - O resultado da medição é anexado a este ADR.
+
+## Medição preliminar (F4, 2026-11-22)
+
+Feita com o benchmark `hs/solpbt-core/bench` (`cabal bench solpbt-core-bench`), seguindo a
+metodologia acima:
+- carga: 10 000 transações, com 1 004 reverts (10%);
+- o invariante foi verificado depois de cada transação;
+- máquina: AMD Ryzen 5 5600X, GHC 9.10.3, `-O2`.
+
+Resultado: mediana de 5 execuções de 47 ms, ou seja, **cerca de 213 000 tx/s**. O tasty-bench
+mede 46,9 ms ± 4,4 ms. Isso fica bem acima do limite de 1 000 tx/s e da faixa de otimização
+(até 5 000 tx/s).
+
+A medição oficial do checkpoint é repetida no fim do M1, depois da versão mínima do motor PBT
+(F8). O limite continua "proposta" até o autor confirmá-lo.

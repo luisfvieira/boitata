@@ -26,8 +26,10 @@ library
   import:           shared
   hs-source-dirs:   src
   exposed-modules:
+    SolPbt.Core.Build
     SolPbt.Core.Examples
     SolPbt.Core.Interp
+    SolPbt.Core.World
   build-depends:
     , base                   >=4.18 && <5
     , containers             >=0.6
@@ -46,3 +48,17 @@ test-suite solpbt-core-test
     , tasty             >=1.4
     , tasty-hunit       >=0.10
     , tasty-quickcheck  >=0.10
+
+-- Checkpoint de desempenho do M1 (ADR 0003): cabal bench solpbt-core-bench
+benchmark solpbt-core-bench
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   bench
+  main-is:          Main.hs
+  ghc-options:      -O2 -fno-full-laziness -rtsopts
+  build-depends:
+    , base
+    , deepseq     >=1.4
+    , QuickCheck  >=2.14
+    , solpbt-core
+    , tasty-bench >=0.3
