@@ -3,8 +3,7 @@ module Main (main) where
 import qualified Data.Map.Strict as Map
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Binop (..), Contract (..), Mode (..), Mutability (..),
-                           Revdata (..), Stmt (..), Ty (..), Value (..), Visibility (..),
+import SolPbt.Core.Interp (Binop (..), Contract (..), Mode (..), Revdata (..), Stmt (..),
                            Xres (..), evalBinop, zQuot, zRem)
 import SolPbt.Core.World
 import Test.Tasty

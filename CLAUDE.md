@@ -11,8 +11,9 @@ de execução.
 
 ## Regras do projeto
 
-- Siga a ordem das fases e o marco M1 (fatia vertical) antes de ampliar o escopo. No fim do M1,
-  faça o checkpoint de desempenho descrito no plano antes de continuar.
+- Siga a ordem das fases. O marco M1 e o seu checkpoint de desempenho estão concluídos
+  (ADR 0003: arquitetura A, interpretador extraído). O benchmark `cabal bench` falha abaixo de
+  5 000 tx/s: se uma mudança derrubar o desempenho, investigue antes de continuar.
 - Escopo: só o MiniSol. Backend EVM, herança e demais itens da seção 8 do plano são trabalho
   futuro; não os implemente sem uma decisão nova registrada.
 - Alvo: Solidity 0.8.x mais recente. A semântica segue a documentação oficial do Solidity, não
@@ -25,7 +26,7 @@ de execução.
 - Mapas finitos no Coq só pelas operações de `coq/Maps.v` (`empty`, `get`, `set`, `restrict`),
   que a extração realiza com `Data.Map`. Nunca dependa da representação em lista (ADR 0006).
 - A formalização cobre por enquanto o fragmento do marco M1. O restante do MiniSol (F3b) entra
-  depois do checkpoint de desempenho, na ordem do ADR 0006.
+  agora, na ordem do ADR 0006.
 - Teoremas obrigatórios (seção 3 do plano) não podem ter `Admitted` na branch principal. Em
   branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
 - Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.

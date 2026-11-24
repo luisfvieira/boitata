@@ -1,0 +1,219 @@
+module Main (main) where
+
+import Data.List (isInfixOf)
+import SolPbt.Core.Build
+import SolPbt.Core.Examples
+import SolPbt.Core.World
+import SolPbt.PBT
+import SolPbt.PBT.Gen (uintEdges)
+import SolPbt.PBT.Shrink (shrinkValue)
+import Test.Tasty
+import Test.Tasty.HUnit hiding (assert)
+
+main :: IO ()
+main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
+  [ testGroup "MyTokenM1" tokenTests
+  , testGroup "assert" assertTests
+  , testGroup "motor" engineTests
+  ]
+
+-- * Atores e campanhas
+
+alice, bob, carol :: Address
+alice = 0xA11CE
+bob = 0xB0B
+carol = 0xCA201
+
+actors :: [Address]
+actors = [alice, bob, carol]
+
+labels :: Labels
+labels = [(alice, "alice"), (bob, "bob"), (carol, "carol")]
+
+-- | Implanta o contrato (sozinho no programa) com o remetente alice.
+deployAlone :: Contract -> String -> [Value] -> (Address, World)
+deployAlone c name args = case newWorld [c] of
+  Left e -> error (renderTypeError e)
+  Right w0 -> case deploy alice name args w0 of
+    (Success [], a, w) -> (a, w)
+    (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+
+-- | Campanha do token implantado por alice com 100 tokens e o invariante
+-- "soma de balanceOf = totalSupply".
+tokenCampaign :: Contract -> String -> Campaign
+tokenCampaign c name =
+  let (tok, w) = deployAlone c name [uint 100]
+  in (campaign w [tok] actors [supplyInvariant tok]) {campaignLabels = labels <> [(tok, "token")]}
+
+supplyInvariant :: Address -> Invariant
+supplyInvariant tok = invariant "soma de balanceOf = totalSupply" $ \w ->
+  case (sumOfMapping tok "balanceOf" w, getter tok "totalSupply" [] w) of
+    (Just s, Just (VInt t)) -> s == t
+    _ -> False
+
+steps :: Report -> [(Call, Outcome)]
+steps (Failed _ cx _) = cxSteps cx
+steps _ = []
+
+failure :: Report -> Maybe Failure
+failure (Failed _ cx _) = Just (cxFailure cx)
+failure _ = Nothing
+
+-- | Chamada sem o endereço do alvo: remetente, função e argumentos.
+shape :: Call -> (Address, String, [Value])
+shape c = (callSender c, callEntryName c, callArgs c)
+
+token :: Campaign -> Address
+token c = case campaignTargets c of
+  [t] -> t
+  _ -> error "uma campanha de token tem um alvo"
+
+seeds :: [Int]
+seeds = [1 .. 10]
+
+-- * MyTokenM1
+
+tokenTests :: [TestTree]
+tokenTests =
+  [ testCase "correto: 500 sequências sem falha" $ do
+      let r = checkWithSeed 7 defaultConfig (tokenCampaign myTokenM1 "MyTokenM1")
+      assertBool (renderReport r) (isPassed r)
+      case r of
+        Passed _ runs calls reverted -> do
+          runs @?= 500
+          assertBool "gerou chamadas" (calls > 1000)
+          assertBool "nem tudo reverte" (reverted < calls)
+        _ -> pure ()
+  , testCase "transferência para si mesmo: contraexemplo mínimo em todas as sementes" $
+      mapM_ (\s -> do
+        let r = checkWithSeed s defaultConfig selfCampaign
+        failure r @?= Just (InvariantBroken "soma de balanceOf = totalSupply")
+        map (shape . fst) (steps r) @?= [(alice, "transfer", [VInt alice, VInt 1])])
+        seeds
+  , testCase "transferência para si mesmo: relatório" $ do
+      let txt = renderReport (checkWithSeed 1 defaultConfig selfCampaign)
+      assertBool txt ("FALHOU" `isInfixOf` txt)
+      assertBool txt ("invariante quebrado: soma de balanceOf = totalSupply" `isInfixOf` txt)
+      assertBool txt ("alice → MyTokenM1SelfTransfer(token).transfer(alice, 1)  ⇒ ok (true)"
+                      `isInfixOf` txt)
+  , testCase "transferência para si mesmo: estado depois do contraexemplo (ver ExamplesM1.t.sol)" $ do
+      let c = selfCampaign
+          tok = token c
+          (rs, w) = runSequence [CallTx alice tok "transfer" [address alice, uint 1]]
+                      (campaignWorld c)
+      map snd rs @?= [Success [VBool True]]
+      getter tok "balanceOf" [address alice] w @?= Just (VInt 101)
+      getter tok "totalSupply" [] w @?= Just (VInt 100)
+  , testCase "unchecked: contraexemplo de uma transferência acima do saldo" $
+      mapM_ (\s -> do
+        let r = checkWithSeed s defaultConfig uncheckedCampaign
+        failure r @?= Just (InvariantBroken "soma de balanceOf = totalSupply")
+        case map (shape . fst) (steps r) of
+          [(from, "transfer", [_, VInt v])] ->
+            v @?= (if from == alice then 101 else 1)
+          other -> assertFailure ("semente " <> show s <> ": " <> show other))
+        seeds
+  , testCase "unchecked: o contraexemplo esperado, reexecutado (ver ExamplesM1.t.sol)" $ do
+      let c = uncheckedCampaign
+          tok = token c
+          (_, w) = runSequence [CallTx alice tok "transfer" [address bob, uint 101]]
+                     (campaignWorld c)
+      getter tok "balanceOf" [address alice] w @?= Just (VInt (2 ^ (256 :: Int) - 1))
+      getter tok "balanceOf" [address bob] w @?= Just (VInt 101)
+      getter tok "totalSupply" [] w @?= Just (VInt 100)
+  ]
+  where
+    selfCampaign = tokenCampaign myTokenM1SelfTransfer "MyTokenM1SelfTransfer"
+    uncheckedCampaign = tokenCampaign myTokenM1Unchecked "MyTokenM1Unchecked"
+
+-- * assert
+
+-- | @step()@ incrementa um contador e afirma que ele fica abaixo de 3;
+-- @reset()@ e @noise(uint256)@ são distrações.
+counter :: Contract
+counter = contract "Counter"
+  [ stateVar Public uint256 "count" Nothing
+  , stateVar Public uint256 "other" Nothing
+  ]
+  [ fun "step" [] [] Public Nonpayable
+      [ st "count" +=: lit 1
+      , assert (lt uint256 (st "count") (lit 3))
+      ]
+  , fun "reset" [] [] Public Nonpayable [st "count" =: lit 0]
+  , fun "noise" [("x", uint256)] [] Public Nonpayable [st "other" +=: var "x"]
+  ]
+  Nothing
+
+-- | Só acumula: um estouro checked (@Panic(0x11)@) é o único jeito de falhar.
+accumulator :: Contract
+accumulator = contract "Accumulator"
+  [stateVar Public uint256 "total" Nothing]
+  [fun "add" [("x", uint256)] [] Public Nonpayable [st "total" +=: var "x"]]
+  Nothing
+
+assertTests :: [TestTree]
+assertTests =
+  [ testCase "Panic(0x01) encontrado e reduzido a três chamadas de step" $
+      mapM_ (\s -> do
+        let r = checkWithSeed s defaultConfig counterCampaign
+        failure r @?= Just (PanicRaised 0x01)
+        map (callEntryName . fst) (steps r) @?= ["step", "step", "step"]
+        map snd (take 2 (steps r)) @?= [Success [], Success []])
+        seeds
+  , testCase "Panic(0x11) (estouro checked) não conta como falha por padrão" $ do
+      let r = checkWithSeed 3 defaultConfig {cfgFailOnPanic = [0x01]} noiseOnly
+      assertBool (renderReport r) (isPassed r)
+  , testCase "Panic(0x11) conta quando configurado" $ do
+      let r = checkWithSeed 3 defaultConfig {cfgFailOnPanic = [0x11]} noiseOnly
+      failure r @?= Just (PanicRaised 0x11)
+      assertBool (show (map (shape . fst) (steps r))) (length (steps r) <= 2)
+  ]
+  where
+    counterCampaign = let (a, w) = deployAlone counter "Counter" [] in campaign w [a] actors []
+    noiseOnly = let (a, w) = deployAlone accumulator "Accumulator" [] in campaign w [a] actors []
+
+-- * Motor
+
+engineTests :: [TestTree]
+engineTests =
+  [ testCase "determinístico: mesma semente, mesmo relatório" $ do
+      let c = tokenCampaign myTokenM1SelfTransfer "MyTokenM1SelfTransfer"
+      renderReport (checkWithSeed 42 defaultConfig c)
+        @?= renderReport (checkWithSeed 42 defaultConfig c)
+  , testCase "invariante falso já no estado inicial: contraexemplo vazio" $ do
+      let c = (tokenCampaign myTokenM1 "MyTokenM1")
+                {campaignInvariants = [invariant "nunca" (const False)]}
+      failure (checkWithSeed 1 defaultConfig c) @?= Just (InvariantBroken "nunca")
+      steps (checkWithSeed 1 defaultConfig c) @?= []
+  , testCase "campanha sem atores é rejeitada" $ do
+      let c = (tokenCampaign myTokenM1 "MyTokenM1") {campaignActors = []}
+      assertBool "SetupError" (isSetupError (checkWithSeed 1 defaultConfig c))
+  , testCase "alvo sem código é rejeitado" $ do
+      let c = (tokenCampaign myTokenM1 "MyTokenM1") {campaignTargets = [0xDEAD]}
+      assertBool "SetupError" (isSetupError (checkWithSeed 1 defaultConfig c))
+  , testCase "bordas de uint8" $
+      uintEdges 8 @?= [0, 1, 2, 127, 128, 254, 255]
+  , testCase "shrink de endereço: só atores anteriores" $ do
+      shrinkValue actors TAddress (VInt carol) @?= [VInt alice, VInt bob]
+      shrinkValue actors TAddress (VInt alice) @?= []
+      shrinkValue actors TAddress (VInt 0) @?= map VInt actors
+  , testCase "shrink de uint e bool" $ do
+      shrinkValue actors (TUint 256) (VInt 0) @?= []
+      take 1 (shrinkValue actors (TUint 256) (VInt 1000)) @?= [VInt 0]
+      shrinkValue actors TBool (VBool True) @?= [VBool False]
+  , testCase "renderArg: máximo do tipo e address(0)" $ do
+      renderArg labels (TUint 256) (VInt (2 ^ (256 :: Int) - 1)) @?= "type(uint256).max"
+      renderArg labels TAddress (VInt 0) @?= "address(0)"
+      renderArg labels TAddress (VInt bob) @?= "bob"
+  , testCase "mutabilidade: funções view também são chamadas" $ do
+      let c = contract "V" [] [fun "peek" [] [] Public View []] Nothing
+      case newWorld [c] of
+        Left e -> assertFailure (renderTypeError e)
+        Right w0 -> case deploy alice "V" [] w0 of
+          (Success [], a, w) ->
+            assertBool "passa" (isPassed (checkWithSeed 1 defaultConfig (campaign w [a] actors [])))
+          (o, _, _) -> assertFailure (renderOutcome o)
+  ]
+  where
+    isSetupError (SetupError _) = True
+    isSetupError _ = False

@@ -8,16 +8,18 @@
 --
 -- Rodar: @cabal bench solpbt-core-bench@. Além do relatório do tasty-bench
 -- (média), o programa imprime a mediana de 5 medições em tx/s e o veredito
--- em relação ao limite de 1 000 tx/s.
+-- em relação ao limite de 1 000 tx/s. Termina com falha (e quebra o CI) se o
+-- invariante for violado ou se a mediana ficar abaixo do piso de 5 000 tx/s,
+-- o início da faixa de otimização do ADR 0003.
 module Main (main) where
 
 import Control.DeepSeq (NFData (..), force)
 import Control.Exception (evaluate)
 import Data.List (sort)
 import SolPbt.Core.Examples (myTokenM1)
-import SolPbt.Core.Interp (Value (..))
 import SolPbt.Core.World
 import System.CPUTime (getCPUTime)
+import System.Exit (exitFailure)
 import Test.QuickCheck (Gen, choose, elements, frequency, vectorOf)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -31,6 +33,11 @@ actors = deployer : [0xA1, 0xA2, 0xA3, 0xA4]
 
 txCount :: Int
 txCount = 10000
+
+-- | Piso vigiado no CI (ADR 0003): abaixo dele, o desempenho entrou na faixa
+-- de otimização e a regressão precisa ser examinada.
+floorTxPerSecond :: Double
+floorTxPerSecond = 5000
 
 -- | Mundo inicial: o token implantado pelo primeiro ator e um milhão de
 -- tokens para cada ator. Fora da medição.
@@ -96,6 +103,12 @@ main = do
     <> " tx/s (limite do ADR 0003: 1000 tx/s; "
     <> (if rate >= 5000 then "acima de 5000" else if rate >= 1000 then "entre 1000 e 5000"
         else "ABAIXO do limite") <> ")"
+  if not inv || rate < floorTxPerSecond
+    then do
+      putStrLn $ "FALHA: " <> (if inv then "" else "invariante violado; ")
+        <> "piso do CI: " <> show (round floorTxPerSecond :: Integer) <> " tx/s"
+      exitFailure
+    else putStrLn $ "piso do CI (" <> show (round floorTxPerSecond :: Integer) <> " tx/s): ok"
   defaultMain [bgroup "MyTokenM1" [bench "10000 tx + invariante" (nf (run tok w0) txs)]]
 
 -- | Tempo de CPU, em segundos, de uma execução completa da carga.

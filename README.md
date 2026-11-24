@@ -4,9 +4,11 @@ Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com
 formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
-**Status:** Fases 1 a 4 concluídas; as Fases 3 e 4 no fragmento do marco M1
+**Status:** marco M1 concluído, inclusive o checkpoint de desempenho, que manteve a arquitetura A.
+Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 no fragmento do M1
 ([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md),
-[ADR 0007](docs/decisoes/0007-api-execucao.md)).
+[ADR 0007](docs/decisoes/0007-api-execucao.md),
+[ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md)).
 - A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
@@ -15,7 +17,12 @@ formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol) e
   [`AdoptionM1`](examples/AdoptionM1.sol), com os resultados confirmados no EVM.
-- O benchmark do checkpoint do M1 mede cerca de 200 mil tx/s
+- O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
+  invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
+  plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e
+  [`MyTokenM1Unchecked`](examples/MyTokenM1Unchecked.sol).
+- O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
+  abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).
 - O corpus de casos aceitos e rejeitados está em [`tests/minisol/`](tests/minisol/).
 - Os testes que confirmam no EVM os fatos de execução da semântica estão em
@@ -39,7 +46,7 @@ eval $(opam env --switch=solpbt)
 make -C coq              # provas + extração para hs/solpbt-core/extracted/
 make -C coq qc           # testes QuickChick
 cabal test all           # testes Haskell (depois do make)
-cabal run solpbt         # demo
+cabal run solpbt         # demo: API de execução e campanhas PBT
 cabal bench              # benchmark do checkpoint do M1 (ADR 0003)
 (cd ci/smoke && forge test)
 scripts/check-corpus.py   # corpus do MiniSol e exemplos contra o solc 0.8.39
@@ -56,9 +63,10 @@ O código extraído é gerado, não versionado e nunca editado à mão
 |-----------|----------|
 | `coq/` | Fonte da verdade: sintaxe, tipagem, semântica, interpretador, teoremas (tabela na seção 3 do PLANO), extração (`Extract.v`, `ExtrSolPbt.v`), QuickChick (`qc/`) |
 | `hs/solpbt-core/` | Código extraído + API de execução (`SolPbt.Core.World`) + benchmark |
+| `hs/solpbt-pbt/` | Motor PBT: geradores, execução de sequências, shrinking, relatórios |
 | `hs/solpbt-cli/` | Executável `solpbt` |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
 | `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |
-| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank e as versões M1) |
+| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank, as versões M1 e as variantes com bugs plantados) |
 | `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
 | `docs/` | Plano, decisões (ADRs), especificação do MiniSol em LaTeX |

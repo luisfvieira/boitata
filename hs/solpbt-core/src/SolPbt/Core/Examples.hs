@@ -5,6 +5,9 @@
 module SolPbt.Core.Examples
   ( myTokenM1
   , adoptionM1
+    -- * Variantes com bugs plantados (alvos do motor PBT, F8)
+  , myTokenM1SelfTransfer
+  , myTokenM1Unchecked
   ) where
 
 import SolPbt.Core.Build
@@ -12,7 +15,43 @@ import SolPbt.Core.Interp
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1 :: Contract
-myTokenM1 = contract "MyTokenM1"
+myTokenM1 = tokenM1 "MyTokenM1"
+  [ requireMsg (ne TAddress (var "to") addressZero) "zero address"
+  , decl uint256 "available" (st "balanceOf" ! var "from")
+  , requireMsg (ge uint256 (var "available") (var "value")) "insufficient balance"
+  , st "balanceOf" ! var "from" =: sub (var "available") (var "value")
+  , st "balanceOf" ! var "to" +=: var "value"
+  ]
+
+-- | @examples/MyTokenM1SelfTransfer.sol@: @_transfer@ lê os dois saldos antes
+-- de escrever, então uma transferência para si mesmo cria tokens.
+myTokenM1SelfTransfer :: Contract
+myTokenM1SelfTransfer = tokenM1 "MyTokenM1SelfTransfer"
+  [ requireMsg (ne TAddress (var "to") addressZero) "zero address"
+  , decl uint256 "fromBalance" (st "balanceOf" ! var "from")
+  , decl uint256 "toBalance" (st "balanceOf" ! var "to")
+  , requireMsg (ge uint256 (var "fromBalance") (var "value")) "insufficient balance"
+  , st "balanceOf" ! var "from" =: sub (var "fromBalance") (var "value")
+  , st "balanceOf" ! var "to" =: add (var "toBalance") (var "value")
+  ]
+
+-- | @examples/MyTokenM1Unchecked.sol@: @_transfer@ não confere o saldo e
+-- subtrai dentro de @unchecked@, então o saldo do remetente dá a volta.
+myTokenM1Unchecked :: Contract
+myTokenM1Unchecked = tokenM1 "MyTokenM1Unchecked"
+  [ requireMsg (ne TAddress (var "to") addressZero) "zero address"
+  , SUnchecked
+      [ from =: unchecked' (sub from (var "value"))
+      , to =: unchecked' (add to (var "value"))
+      ]
+  ]
+  where
+    from = st "balanceOf" ! var "from"
+    to = st "balanceOf" ! var "to"
+
+-- | O MyTokenM1 com o nome e o corpo de @_transfer@ dados.
+tokenM1 :: String -> [Stmt] -> Contract
+tokenM1 name transferBody = contract name
   [ stateVar Public uint256 "totalSupply" Nothing
   , stateVar Public TAddress "minter" Nothing
   , stateVar Public (TMapping TAddress uint256) "balanceOf" Nothing
@@ -40,13 +79,7 @@ myTokenM1 = contract "MyTokenM1"
       , callS "_mint" [var "to", var "value"]
       ]
   , fun "_transfer" [("from", TAddress), ("to", TAddress), ("value", uint256)] []
-      Internal Nonpayable
-      [ requireMsg (ne TAddress (var "to") addressZero) "zero address"
-      , decl uint256 "available" (st "balanceOf" ! var "from")
-      , requireMsg (ge uint256 (var "available") (var "value")) "insufficient balance"
-      , st "balanceOf" ! var "from" =: sub (var "available") (var "value")
-      , st "balanceOf" ! var "to" +=: var "value"
-      ]
+      Internal Nonpayable transferBody
   , fun "_mint" [("to", TAddress), ("value", uint256)] [] Internal Nonpayable
       [ requireMsg (ne TAddress (var "to") addressZero) "zero address"
       , st "totalSupply" +=: var "value"

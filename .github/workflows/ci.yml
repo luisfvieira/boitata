@@ -78,7 +78,8 @@ jobs:
       - run: cabal test all --test-show-details=direct
       - run: cabal run solpbt
       # Checkpoint de desempenho do M1 (ADR 0003). Os números do CI são só
-      # indicativos; a medição oficial é na máquina de desenvolvimento.
+      # indicativos; a medição oficial é na máquina de desenvolvimento. O
+      # benchmark falha abaixo do piso de 5 000 tx/s (vigia regressões).
       - run: cabal bench solpbt-core-bench
 
   solidity:
