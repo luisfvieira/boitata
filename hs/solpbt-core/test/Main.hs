@@ -1,10 +1,12 @@
 module Main (main) where
 
 import qualified Data.Map.Strict as Map
+import Annotated (elabExampleTests, typecheckTests)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Binop (..), Contract (..), Mode (..), Revdata (..), Stmt (..),
-                           Xres (..), convOk, evalBinop, zLand, zLor, zLxor, zQuot, zRem)
+import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Sexpr, Sstmt, Stmt (..),
+                           Xres (..), elabContract, evalBinop, zLand, zLor, zLxor, zQuot, zRem)
+import qualified SolPbt.Core.Interp as I
 import SolPbt.Core.World
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -13,6 +15,8 @@ import Test.Tasty.QuickCheck hiding (Success)
 main :: IO ()
 main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpretador extraído)"
   [ testGroup "type checker" typecheckTests
+  , testGroup "elaboração dos exemplos (ADR 0010)" elabExampleTests
+  , testGroup "elaboração" elabTests
   , testGroup "MyTokenM1" tokenTests
   , testGroup "AdoptionM1" adoptionTests
   , testGroup "ValueTypes (F3b: tipos valor e operadores)" valueTypesTests
@@ -168,14 +172,14 @@ apiTests =
       let loopC = contract "Loop" [stateVar Public uint256 "n" Nothing]
             [fun "spin" [] [] Public Nonpayable
                [st "n" =: lit 1, while (litBool True) []]] Nothing
-          (_, a, w) = deploy alice "Loop" [] (withFuel 5000 (world [loopC]))
+          (_, a, w) = deploy alice "Loop" [] (withFuel 5000 (world [elaborated loopC]))
           (o, w') = call alice a "spin" [] w
       o @?= OutOfFuel
       getter a "n" [] w' @?= Just (uint 0)
   , testCase "block.timestamp vem do mundo (warp)" $ do
       let clock = contract "Clock" []
             [fun "now" [] [("t", uint256)] Public View [ret timestamp]] Nothing
-          (_, a, w) = deploy alice "Clock" [] (world [clock])
+          (_, a, w) = deploy alice "Clock" [] (world [elaborated clock])
       query alice a "now" [] (warp 1234 w) @?= Success [uint 1234]
   , testCase "renderOutcome" $ do
       renderOutcome (Reverted (RevertPanic 0x11)) @?= "revert Panic(0x11): estouro aritmético"
@@ -261,79 +265,87 @@ valueTypesTests =
       vt "negate" [int 128] @?= Reverted RevertEmpty
   ]
 
-typecheckTests :: [TestTree]
-typecheckTests =
-  [ testCase "MyTokenM1 e AdoptionM1 são bem tipados" $ do
-      assertRight (newWorld [myTokenM1])
-      assertRight (newWorld [adoptionM1, myTokenM1])
-  , testCase "contratos com o mesmo nome" $
-      rejects [myTokenM1, myTokenM1] (DuplicateContracts ["MyTokenM1"])
-  , testCase "função view que escreve no storage" $
-      rejects [withFun (fun "f" [] [] Public View [st "totalSupply" =: lit 1])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "return sem valor numa função com retorno" $
-      rejects [withFun (fun "f" [] [("r", uint256)] Public Nonpayable [ret0])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "R-SIMPLE-TARGET: m[k] = g() com g mutável" $
-      rejects [withFuns
-        [ fun "f" [] [] Public Nonpayable [st "balanceOf" ! litAddr 1 =: callE "g" []]
-        , fun "g" [] [("r", uint256)] Internal Nonpayable [] ]]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "declaração como corpo de if" $
-      rejects [withFun (fun "f" [] [] Public Pure
-        [SIf (litBool True) (decl0 uint256 "x") (SBlock [])])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "ValueTypes é bem tipado" $ assertRight (newWorld [valueTypes])
-  , testCase "F3b: negação de uintN" $
-      rejects [withFun (fun "f" [("a", uint8)] [("r", uint8)] Public Pure
-        [var "r" =: neg uint8 (var "a")])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "F3b: conversão que muda sinal e largura (int8 -> uint16)" $
-      rejects [withFun (fun "f" [("a", intN 8)] [("r", uintN 16)] Public Pure
-        [var "r" =: conv (intN 8) (uintN 16) (var "a")])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "F3b: deslocamento por um inteiro com sinal" $
-      rejects [withFun (fun "f" [("a", uint8), ("n", intN 8)] [("r", uint8)] Public Pure
-        [var "r" =: binT BShl uint8 (var "a") (var "n")])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "F3b: aritmética em bytesM" $
-      rejects [withFun (fun "f" [("a", bytesN 2)] [("r", bytesN 2)] Public Pure
-        [var "r" =: binT BAdd (bytesN 2) (var "a") (var "a")])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "F3b: índice literal fora de bytesM" $
-      rejects [withFun (fun "f" [("a", bytesN 2)] [("r", bytesN 1)] Public Pure
-        [var "r" =: byteAt 2 (var "a") (lit 2)])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "F3b: ramos do condicional com tipos diferentes" $
-      rejects [withFun (fun "f" [("c", TBool)] [("r", uint8)] Public Pure
-        [var "r" =: cond (var "c") (litT uint8 1) (lit 2)])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "F3b: conversões admitidas (seção Conversões explícitas)" $ do
-      convOk (intN 8) (intN 16) @?= True
-      convOk (intN 8) (uintN 8) @?= True
-      convOk (intN 8) (uintN 16) @?= False
-      convOk (uintN 16) (bytesN 2) @?= True
-      convOk (uintN 8) (bytesN 2) @?= False
-      convOk (intN 16) (bytesN 2) @?= False
-      convOk (uintN 160) TAddress @?= True
-      convOk (bytesN 20) TAddress @?= True
-      convOk (uintN 256) TAddress @?= False
-      convOk TBool (uintN 8) @?= False
-  , testCase "literal fora da faixa" $
-      rejects [withFun (fun "f" [] [("r", uint256)] Public Pure [ret (lit (uintMax + 1))])]
-        (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "membro com o nome de um contrato" $
-      rejects [withFun (fun "MyTokenM1" [] [] Public Pure [])]
-        (IllTypedContract "MyTokenM1" [])
+-- * Elaboração
+
+-- | A expressão anotada de @return e@ numa função pura com os parâmetros e o
+-- tipo de retorno dados ('Nothing' se não se elabora).
+elabRet :: [(String, Ty)] -> Ty -> Sexpr -> Maybe Expr
+elabRet ps t e = case elabContract (contract "T" [] [fun "f" ps [("", t)] Public Pure [ret e]] Nothing) of
+  Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SReturn (Just e')]] _) -> Just e'
+  _ -> Nothing
+
+-- | Elabora e cria o mundo para um contrato com uma única função.
+oneFun :: [(String, Ty)] -> [(String, Ty)] -> [Sstmt] -> Either TypeError World
+oneFun ps rs body = newWorldFromSource [contract "T" [] [fun "f" ps rs Public Pure body] Nothing]
+
+elabTests :: [TestTree]
+elabTests =
+  [ testCase "tipo comum com literal: x + 300 com x : uint8 tem tipo uint16" $
+      elabRet [("x", uint8)] (uintN 16) (add (var "x") (lit 300))
+        @?= Just (EBin BAdd u16 Chk (EConv uint8 u16 (EVar "x")) (ELit u16 (VInt 300)))
+  , testCase "x += 300 com x : uint8 é rejeitado" $
+      isElabError (oneFun [] [] [decl0 uint8 "x", var "x" +=: lit 300]) @?= True
+  , testCase "expressões literais são calculadas: 2**256 - 1" $
+      elabRet [] uint256 (sub (pow (lit 2) (lit 256)) (lit 1))
+        @?= Just (ELit uint256 (VInt uintMax))
+  , testCase "R-LITERAL: divisão não exata e intermediário com 512 bits" $ do
+      elabRet [] uint256 (divE (lit 5) (lit 2)) @?= Nothing
+      elabRet [] uint256 (add (sub (pow (lit 2) (lit 512)) (pow (lit 2) (lit 512))) (lit 1))
+        @?= Nothing
+  , testCase "comparação entre literais usa o tipo comum: 1 == 1, mas não -1 < 300" $ do
+      elabRet [] TBool (eq (lit 1) (lit 1))
+        @?= Just (EBin BEq uint8 Chk (ELit uint8 (VInt 1)) (ELit uint8 (VInt 1)))
+      elabRet [] TBool (lt (neg (lit 1)) (lit 300)) @?= Nothing
+  , testCase "literal deslocado por não literal tem tipo uint256" $
+      elabRet [("n", uint8)] uint256 (shl (lit 1) (var "n"))
+        @?= Just (EBin BShl uint256 Chk (ELit uint256 (VInt 1)) (EVar "n"))
+  , testCase "base e expoente literais grandes demais" $ do
+      elabRet [("n", uint256)] uint256 (shl (pow (lit 2) (lit 300)) (var "n")) @?= Nothing
+      elabRet [("x", uint256)] uint256 (pow (var "x") (pow (lit 2) (lit 300))) @?= Nothing
+  , testCase "expoente literal recebe o tipo móvel" $
+      elabRet [("x", uint256)] uint256 (pow (var "x") (lit 2))
+        @?= Just (EBin BExp uint256 Chk (EVar "x") (ELit uint8 (VInt 2)))
+  , testCase "condicional: c ? 1 : 300 tem tipo uint16" $
+      elabRet [("c", TBool)] (uintN 16) (cond (var "c") (lit 1) (lit 300))
+        @?= Just (ECond (EVar "c") (ELit u16 (VInt 1)) (ELit u16 (VInt 300)))
+  , testCase "conversões de literais" $ do
+      elabRet [] TAddress addressZero @?= Just (ELit TAddress (VInt 0))
+      elabRet [] (bytesN 2) (conv (bytesN 2) (hex 4 0x1234)) @?= Just (ELit (bytesN 2) (VInt 0x1234))
+      elabRet [] (bytesN 2) (conv (bytesN 2) (hex 2 0x12)) @?= Nothing
+      elabRet [] uint8 (conv uint8 (lit 256)) @?= Nothing
+      elabRet [] (intN 8) (neg (lit 128)) @?= Just (ELit (intN 8) (VInt (-128)))
+  , testCase "type(T).min e type(T).max" $ do
+      elabRet [] uint8 (typeMax uint8) @?= Just (ELit uint8 (VInt 255))
+      elabRet [] (intN 8) (typeMin (intN 8)) @?= Just (ELit (intN 8) (VInt (-128)))
+  , testCase "sem tipo comum: int8 + 200" $
+      elabRet [("a", intN 8)] (intN 16) (add (var "a") (lit 200)) @?= Nothing
+  , testCase "unchecked dá modo Wrap" $
+      case newWorldFromSource [contract "T" []
+             [fun "f" [("a", uint8)] [("r", uint8)] Public Pure
+               [unchecked [var "r" =: add (var "a") (lit 1)]]] Nothing] of
+        Right w -> case worldProgram w of
+          [I.MkContract _ _ [MkFun _ _ _ _ _ [SUnchecked [SAssign _ e]]] _] ->
+            e @?= EBin BAdd uint8 Wrap (EVar "a") (ELit uint8 (VInt 1))
+          _ -> assertFailure "forma inesperada"
+        Left e -> assertFailure (renderTypeError e)
+  , testCase "índice literal fora de bytes2 é rejeitado na elaboração" $
+      oneFun [("b", bytesN 2)] [("r", bytesN 1)] [var "r" =: var "b" ! lit 2]
+        `rejectsWith` ElaborationFailed "T" ["f"]
+  , testCase "a elaboração aceita, o type checker rejeita: função pure que lê o estado" $
+      newWorldFromSource [contract "T" [stateVar Public uint256 "x" Nothing]
+        [fun "f" [] [("r", uint256)] Public Pure [ret (st "x")]] Nothing]
+        `rejectsWith` IllTypedContract "T" ["f"]
+  , testCase "a elaboração rejeita e aponta a função" $
+      oneFun [("x", uint8)] [("r", uint8)] [var "r" =: add (var "x") (lit 300)]
+        `rejectsWith` ElaborationFailed "T" ["f"]
   ]
   where
-    withFuns fds = case myTokenM1 of MkContract n vs fs c -> MkContract n vs (fs ++ fds) c
-    withFun fd = withFuns [fd]
-    assertRight (Right _) = pure ()
-    assertRight (Left e) = assertFailure (renderTypeError e)
-    rejects p err = case newWorld p of
+    u16 = uintN 16
+    isElabError (Left (ElaborationFailed _ _)) = True
+    isElabError _ = False
+    rejectsWith r err = case r of
       Left e -> e @?= err
-      Right _ -> assertFailure "esperava erro de tipo"
+      Right _ -> assertFailure "esperava erro"
 
 -- * Realizadores
 

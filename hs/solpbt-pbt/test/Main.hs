@@ -131,13 +131,13 @@ tokenTests =
 -- | @step()@ incrementa um contador e afirma que ele fica abaixo de 3;
 -- @reset()@ e @noise(uint256)@ são distrações.
 counter :: Contract
-counter = contract "Counter"
+counter = elaborated $ contract "Counter"
   [ stateVar Public uint256 "count" Nothing
   , stateVar Public uint256 "other" Nothing
   ]
   [ fun "step" [] [] Public Nonpayable
       [ st "count" +=: lit 1
-      , assert (lt uint256 (st "count") (lit 3))
+      , assert (lt (st "count") (lit 3))
       ]
   , fun "reset" [] [] Public Nonpayable [st "count" =: lit 0]
   , fun "noise" [("x", uint256)] [] Public Nonpayable [st "other" +=: var "x"]
@@ -146,7 +146,7 @@ counter = contract "Counter"
 
 -- | Só acumula: um estouro checked (@Panic(0x11)@) é o único jeito de falhar.
 accumulator :: Contract
-accumulator = contract "Accumulator"
+accumulator = elaborated $ contract "Accumulator"
   [stateVar Public uint256 "total" Nothing]
   [fun "add" [("x", uint256)] [] Public Nonpayable [st "total" +=: var "x"]]
   Nothing
@@ -207,7 +207,7 @@ engineTests =
       renderArg labels TAddress (VInt bob) @?= "bob"
   , testCase "mutabilidade: funções view também são chamadas" $ do
       let c = contract "V" [] [fun "peek" [] [] Public View []] Nothing
-      case newWorld [c] of
+      case newWorldFromSource [c] of
         Left e -> assertFailure (renderTypeError e)
         Right w0 -> case deploy alice "V" [] w0 of
           (Success [], a, w) ->

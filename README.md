@@ -12,10 +12,13 @@ Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 n
 - A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
-  interpretador com fuel e os cinco teoremas obrigatórios, provados sem axiomas. Eles cobrem o
-  fragmento M1 (`bool`, `uintN`, `address`, `mapping`, funções, `require` e transações) e o
-  primeiro incremento da F3b: `intN`, `bytesM`, todos os operadores sobre tipos valor,
-  conversões e o condicional ([ADR 0009](docs/decisoes/0009-f3b-tipos-valor.md)).
+  interpretador com fuel, a elaboração da forma concreta para a anotada e os teoremas
+  obrigatórios, provados sem axiomas. Eles cobrem o fragmento M1 (`bool`, `uintN`, `address`,
+  `mapping`, funções, `require` e transações) e os incrementos da F3b: `intN`, `bytesM`, todos os
+  operadores sobre tipos valor, conversões e o condicional
+  ([ADR 0009](docs/decisoes/0009-f3b-tipos-valor.md)), e a elaboração, que calcula os tipos dos
+  literais e o tipo comum e insere as conversões implícitas
+  ([ADR 0010](docs/decisoes/0010-elaboracao-rocq.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
   [`AdoptionM1`](examples/AdoptionM1.sol) e [`ValueTypes`](examples/ValueTypes.sol), com os

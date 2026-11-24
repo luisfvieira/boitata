@@ -95,8 +95,9 @@ solpbt/
 3. Segurança de tipos: programa bem tipado termina em sucesso, `Revert` ou `OutOfFuel`, nunca em erro de tipo.
 4. Correção do type checker em relação à relação de tipagem.
 5. Atomicidade do revert: transação revertida deixa o estado global intacto.
-6. Correção da elaboração (ADR 0010): o que a elaboração produz passa no type checker, ela
-   aceita todo programa bem tipado na forma concreta, e apagar as anotações devolve o programa.
+6. Correção da elaboração (ADR 0010): o que a elaboração produz é a elaboração da relação e
+   passa no type checker; ela aceita todo programa bem tipado na forma concreta; e cada
+   expressão elaborada tem, na forma anotada, o tipo que a tipagem concreta dá a ela.
 
 **Teoremas desejáveis:** completude (`s ⇓ r -> exists fuel, interp fuel s = Ok r`), conservação
 de ether, aritmética checked nunca dá wrap.
@@ -123,10 +124,11 @@ operadores `-`, `~`, `**`, `<<`, `>>`, `&`, `|` e `^`, as conversões entre inte
 `address`, o acesso a byte e o condicional. Os teoremas continuam provados sem axiomas, e as
 definições eficientes de potência e deslocamentos têm lemas de fidelidade à especificação.
 
-**Elaboração em Rocq** ([ADR 0010](decisoes/0010-elaboracao-rocq.md)): a passagem da forma
-concreta para a anotada (tipo dos literais, tipo comum, conversões implícitas, modo, nomes) é
-escrita e provada em Rocq e extraída. A F5 e a F7 produzem a forma concreta e chamam a
-elaboração extraída. É o próximo incremento da F3b, e os seguintes a estendem.
+**F3b, incremento 2: elaboração em Rocq** ([ADR 0010](decisoes/0010-elaboracao-rocq.md)): a
+passagem da forma concreta (`Surface.v`) para a anotada (tipo dos literais, tipo comum,
+cálculo das expressões literais, conversões implícitas, modo, nomes) está em `Elab.v`,
+provada e extraída. A F5 e a F7 produzem a forma concreta e chamam a elaboração extraída; os
+exemplos Haskell já são escritos na forma concreta. Os incrementos seguintes a estendem.
 
 | Teorema | Arquivo | Enunciado principal |
 |---------|---------|---------------------|
@@ -137,7 +139,7 @@ elaboração extraída. É o próximo incremento da F3b, e os seguintes a estend
 | 5. Atomicidade do revert | `Properties.v` | `tx_revert_atomic` |
 | Completude (desejável) | `Completeness.v` | `interp_tx_complete` |
 | Checked sem wrap (desejável) | `Values.v` | `checked_no_wrap` |
-| 6. Correção da elaboração (ADR 0010) | `Elab.v` | `elab_sound`, `elab_complete`, `elab_erase` |
+| 6. Correção da elaboração (ADR 0010) | `Elab.v` | `elab_sound`, `elab_complete`, `elab_exp_typed` |
 
 **Motor PBT mínimo (F8 no M1)** ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)): o pacote
 `hs/solpbt-pbt` gera sequências aleatórias de chamadas às funções externas dos contratos, com
@@ -194,7 +196,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
-| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md); elaboração: [ADR 0010](decisoes/0010-elaboracao-rocq.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |

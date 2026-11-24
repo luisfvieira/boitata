@@ -40,6 +40,11 @@ contract ArithmeticTarget {
     function u16ToBytes(uint16 a) external pure returns (bytes2) { return bytes2(a); }
     function toEnum(uint256 v) external pure returns (Three) { return Three(v); }
     function ltI(int8 a, int8 b) external pure returns (bool) { return a < b; }
+
+    uint256 public lengthCalls;
+    function bump() internal returns (bytes2) { lengthCalls += 1; return 0x1234; }
+    function lengthOfCall() external returns (uint8) { return bump().length; }
+    function lengthOfQuotient(uint16 x, uint16 y) external pure returns (uint8) { return bytes2(x / y).length; }
 }
 
 contract ArithmeticTest is Base {
@@ -130,5 +135,14 @@ contract ArithmeticTest is Base {
         expectPanic(a(), abi.encodeCall(t.bytesIndex, (0x12345678, 4)), 0x32);
         expectReturn(a(), abi.encodeCall(t.toEnum, (2)), abi.encode(uint8(2)));
         expectPanic(a(), abi.encodeCall(t.toEnum, (3)), 0x21);
+    }
+
+    // b.length de bytesM avalia b: os efeitos e os reverts de b acontecem (por isso a forma
+    // anotada ainda não tem b.length, ADR 0010).
+    function test_bytesLengthEvaluatesOperand() public {
+        expectReturn(a(), abi.encodeCall(t.lengthOfCall, ()), abi.encode(uint8(2)));
+        require(t.lengthCalls() == 1, "bump() not evaluated");
+        expectReturn(a(), abi.encodeCall(t.lengthOfQuotient, (6, 3)), abi.encode(uint8(2)));
+        expectPanic(a(), abi.encodeCall(t.lengthOfQuotient, (1, 0)), 0x12);
     }
 }

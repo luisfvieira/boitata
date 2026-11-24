@@ -21,8 +21,9 @@ Esse item não se separa bem do resto dos tipos valor escalares:
      CE-UB e CE-Addr).
    - Acesso a um byte de `bytesM` (`Panic(0x32)` fora da faixa).
    - O condicional `?:`.
-   - `type(T).min`/`max` e `b.length` de `bytesM` já são literais na forma anotada (a
-     elaboração os calcula) e não precisam de construtor.
+   - `type(T).min`/`max` já são literais na forma anotada (a elaboração os calcula) e não
+     precisam de construtor. `b.length` de `bytesM` não é: o solc avalia `b` (correção no
+     ADR 0010), e ele fica para um incremento posterior.
 
    Os demais tipos valor seguem com a estrutura a que pertencem: enums com structs e
    declarações de tipos, tipos de contrato com chamadas externas, e `address payable` com

@@ -83,7 +83,8 @@ A F3 transcreve esta parte para \texttt{coq/}, por enquanto no fragmento do marc
 transações (ADR~0006). O primeiro incremento da F3b acrescenta $\tint{N}$, $\tbytes{M}$, os
 operadores sobre tipos valor, $\sx{conv}$, o acesso a byte e o condicional (ADR~0009). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
-$\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. O restante do
+$\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
+forma concreta para a anotada também está em Rocq (ADR~0010). O restante do
 MiniSol entra nos próximos incrementos da F3b.
 
 \begin{center}
@@ -100,6 +101,7 @@ $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações 
 interpretador com fuel & \texttt{Interp.v}: \texttt{eval\_e}, \texttt{exec\_s}, \texttt{interp\_tx} \\
 regras T-*, L-*, S-*, F-*, R-EFFECTS, R-SHADOW & \texttt{Typing.v} \\
 type checker & \texttt{Typecheck.v}: \texttt{typecheck} \\
+sintaxe concreta, elaboração, $\mob$, $\convi$, $\ct$, literais & \texttt{Surface.v}; \texttt{Elab.v}: \texttt{elab\_e}, \texttt{elab\_s}, \texttt{elaborate}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
 T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
 T2 e completude & \texttt{Completeness.v}: \texttt{exec\_tx\_det}, \texttt{interp\_tx\_complete} \\
 T3 & \texttt{TypeSafety.v}: \texttt{interp\_tx\_safe} \\

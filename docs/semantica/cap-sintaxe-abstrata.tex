@@ -149,3 +149,14 @@ calculado e cada chamada guarda a assinatura do alvo. A semântica da Fase~2 é 
 essa forma anotada. Isso é necessário porque expressões literais são avaliadas com precisão
 arbitrária no \texttt{solc} (\texttt{2**256 - 1} é válido, embora \texttt{2**256} não caiba
 em \texttt{uint256}).
+
+\paragraph{Elaboração em Rocq.} A elaboração é escrita e provada em Rocq e extraída
+(ADR~0010): a sintaxe concreta abstrata está em \texttt{coq/Surface.v}, e a elaboração em
+\texttt{coq/Elab.v}. Ela tipa cada expressão concreta com um tipo $\theta$ (literal ou não),
+usando $\mob$, $\convi$, $\ct$, $\mathsf{bin}$ e o cálculo das expressões literais desta
+especificação, e produz ao mesmo tempo a expressão anotada: um literal vira o valor no tipo
+que o contexto exige, e uma expressão de outro tipo ganha $\sx{conv}$. As regras de comandos
+da forma concreta diferem das anotadas só por $\passa$ no lugar de tipos idênticos. A forma
+anotada ainda não tem $e.\sx{length}$ para $\tbytes{M}$: o \texttt{solc} avalia $e$, com os
+seus efeitos e reverts (teste \texttt{test\_bytesLengthEvaluatesOperand}), e trocar a
+expressão pelo literal $M$ só é correto quando $e$ não tem efeitos nem pode reverter.
