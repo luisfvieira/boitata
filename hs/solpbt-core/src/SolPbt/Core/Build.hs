@@ -1,9 +1,14 @@
--- | Construtores para escrever à mão programas na sintaxe anotada do núcleo,
--- até existirem o parser (F7) e a EDSL tipada (F5). Não fazem nenhuma
--- verificação: o type checker extraído ('SolPbt.Core.World.newWorld') decide.
+-- | Construtores para escrever programas MiniSol na sintaxe concreta
+-- (@coq/Surface.v@), até existirem o parser (F7) e a EDSL tipada (F5).
+--
+-- Não fazem nenhuma verificação. A elaboração extraída do Rocq (ADR 0010)
+-- calcula os tipos dos literais e o tipo comum das operações, insere as
+-- conversões implícitas e resolve os nomes; o type checker decide o resto.
+-- Para a sintaxe anotada, veja "SolPbt.Core.Build.Annotated".
 module SolPbt.Core.Build
   ( -- * Tipos
     Visibility (..)
+  , Mutability (..)
   , uint256
   , uint8
   , uintN
@@ -11,9 +16,8 @@ module SolPbt.Core.Build
   , bytesN
     -- * Expressões
   , lit
-  , litT
+  , hex
   , litBool
-  , litAddr
   , addressZero
   , var
   , st
@@ -27,7 +31,12 @@ module SolPbt.Core.Build
   , mul
   , divE
   , modE
-  , unchecked'
+  , pow
+  , shl
+  , shr
+  , bitAnd
+  , bitOr
+  , bitXor
   , eq
   , ne
   , lt
@@ -37,23 +46,24 @@ module SolPbt.Core.Build
   , notE
   , andE
   , orE
-    -- * Operadores com tipo anotado (F3b)
-  , binT
   , neg
   , bitNot
   , conv
-  , byteAt
   , cond
+  , typeMin
+  , typeMax
     -- * Comandos
   , decl
   , decl0
   , (=:)
   , (+=:)
   , (-=:)
+  , opAssign
   , callS
   , ifS
   , ifThen
   , while
+  , unchecked
   , ret
   , ret0
   , require
@@ -65,6 +75,8 @@ module SolPbt.Core.Build
   , fun
   , ctor
   , contract
+    -- * Elaboração
+  , elaborated
   ) where
 
 import SolPbt.Core.Interp
@@ -79,159 +91,159 @@ uintN = TUint
 intN = TInt
 bytesN = TBytes
 
--- | Literal @uint256@.
-lit :: Integer -> Expr
-lit = ELit uint256 . VInt
+-- | Literal decimal.
+lit :: Integer -> Sexpr
+lit = SxNum
 
--- | Literal de um tipo inteiro ou @bytesM@ qualquer, já calculado.
-litT :: Ty -> Integer -> Expr
-litT t = ELit t . VInt
+-- | Literal hexadecimal com o número de dígitos dado: @hex 4 0x1234@ é
+-- @0x1234@ (o número de dígitos decide se ele converte para @bytesM@).
+hex :: Integer -> Integer -> Sexpr
+hex d z = SxHex z d
 
-litBool :: Bool -> Expr
-litBool = ELit TBool . VBool
+litBool :: Bool -> Sexpr
+litBool = SxBool
 
-litAddr :: Integer -> Expr
-litAddr = ELit TAddress . VInt
+-- | @address(0)@.
+addressZero :: Sexpr
+addressZero = conv TAddress (lit 0)
 
--- | @address(0)@ já elaborado.
-addressZero :: Expr
-addressZero = litAddr 0
+-- | Um nome: variável local, parâmetro ou variável de estado (a elaboração
+-- resolve). 'st' é o mesmo construtor, para destacar variáveis de estado.
+var, st :: String -> Sexpr
+var = SxName
+st = SxName
 
-var, st :: String -> Expr
-var = EVar
-st = EState
-
--- | Indexação de mapeamento: @m ! k@ é @m[k]@.
-(!) :: Expr -> Expr -> Expr
-(!) = EIndex
+-- | Indexação: @m ! k@ é @m[k]@ (mapeamento ou @bytesM@).
+(!) :: Sexpr -> Sexpr -> Sexpr
+(!) = SxIndex
 infixl 9 !
 
-sender, timestamp, blockNumber :: Expr
-sender = EEnv EvSender
-timestamp = EEnv EvTimestamp
-blockNumber = EEnv EvNumber
+sender, timestamp, blockNumber :: Sexpr
+sender = SxEnv EvSender
+timestamp = SxEnv EvTimestamp
+blockNumber = SxEnv EvNumber
 
-callE :: String -> [Expr] -> Expr
-callE = ECall
+callE :: String -> [Sexpr] -> Sexpr
+callE = SxCall
 
--- | Aritmética @uint256@ checked (fora de @unchecked@).
-add, sub, mul, divE, modE :: Expr -> Expr -> Expr
-add = EBin BAdd uint256 Chk
-sub = EBin BSub uint256 Chk
-mul = EBin BMul uint256 Chk
-divE = EBin BDiv uint256 Chk
-modE = EBin BMod uint256 Chk
+add, sub, mul, divE, modE, pow, shl, shr, bitAnd, bitOr, bitXor :: Sexpr -> Sexpr -> Sexpr
+add = SxBin BAdd
+sub = SxBin BSub
+mul = SxBin BMul
+divE = SxBin BDiv
+modE = SxBin BMod
+pow = SxBin BExp
+shl = SxBin BShl
+shr = SxBin BShr
+bitAnd = SxBin BBitAnd
+bitOr = SxBin BBitOr
+bitXor = SxBin BBitXor
 
--- | Troca o modo de todas as operações da expressão para 'Wrap', como a
--- elaboração faz dentro de @unchecked { ... }@.
-unchecked' :: Expr -> Expr
-unchecked' e = case e of
-  EBin op t _ a b -> EBin op t Wrap (unchecked' a) (unchecked' b)
-  EUn op t _ a -> EUn op t Wrap (unchecked' a)
-  EConv t1 t2 a -> EConv t1 t2 (unchecked' a)
-  EByteAt m a b -> EByteAt m (unchecked' a) (unchecked' b)
-  ECond a b c -> ECond (unchecked' a) (unchecked' b) (unchecked' c)
-  EAnd a b -> EAnd (unchecked' a) (unchecked' b)
-  EOr a b -> EOr (unchecked' a) (unchecked' b)
-  EIndex a b -> EIndex (unchecked' a) (unchecked' b)
-  ECall f as -> ECall f (map unchecked' as)
-  _ -> e
+eq, ne, lt, le, gt, ge :: Sexpr -> Sexpr -> Sexpr
+eq = SxBin BEq
+ne = SxBin BNe
+lt = SxBin BLt
+le = SxBin BLe
+gt = SxBin BGt
+ge = SxBin BGe
 
--- | Comparações; o primeiro argumento é o tipo dos operandos.
-eq, ne, lt, le, gt, ge :: Ty -> Expr -> Expr -> Expr
-eq t = EBin BEq t Chk
-ne t = EBin BNe t Chk
-lt t = EBin BLt t Chk
-le t = EBin BLe t Chk
-gt t = EBin BGt t Chk
-ge t = EBin BGe t Chk
+notE, neg, bitNot :: Sexpr -> Sexpr
+notE = SxUn UNot
+neg = SxUn UNeg
+bitNot = SxUn UBitNot
 
-notE :: Expr -> Expr
-notE = EUn UNot TBool Chk
+andE, orE :: Sexpr -> Sexpr -> Sexpr
+andE = SxAnd
+orE = SxOr
 
--- | Operação binária checked com o tipo anotado: o tipo comum dos operandos, ou o
--- tipo da base em 'BExp', 'BShl' e 'BShr'.
-binT :: Binop -> Ty -> Expr -> Expr -> Expr
-binT op t = EBin op t Chk
-
--- | @-e@ (só @intN@) e @~e@, com o tipo do operando.
-neg, bitNot :: Ty -> Expr -> Expr
-neg t = EUn UNeg t Chk
-bitNot t = EUn UBitNot t Chk
-
--- | @conv t1 t2 e@: @e : t1@ convertido para @t2@ (explícita ou implícita).
-conv :: Ty -> Ty -> Expr -> Expr
-conv = EConv
-
--- | @byteAt m e i@: o byte @i@ de @e : bytesM@; o índice tem tipo @uint256@.
-byteAt :: Integer -> Expr -> Expr -> Expr
-byteAt = EByteAt
+-- | Conversão explícita @T(e)@.
+conv :: Ty -> Sexpr -> Sexpr
+conv = SxConv
 
 -- | @c ? a : b@.
-cond :: Expr -> Expr -> Expr -> Expr
-cond = ECond
+cond :: Sexpr -> Sexpr -> Sexpr -> Sexpr
+cond = SxCond
 
-andE, orE :: Expr -> Expr -> Expr
-andE = EAnd
-orE = EOr
+-- | @type(T).min@ e @type(T).max@.
+typeMin, typeMax :: Ty -> Sexpr
+typeMin = SxMin
+typeMax = SxMax
 
-decl :: Ty -> String -> Expr -> Stmt
-decl t x e = SDecl t x (Just e)
+decl :: Ty -> String -> Sexpr -> Sstmt
+decl t x e = SsDecl t x (Just e)
 
-decl0 :: Ty -> String -> Stmt
-decl0 t x = SDecl t x Nothing
+decl0 :: Ty -> String -> Sstmt
+decl0 t x = SsDecl t x Nothing
 
 -- | Atribuição.
-(=:) :: Expr -> Expr -> Stmt
-(=:) = SAssign
+(=:) :: Sexpr -> Sexpr -> Sstmt
+(=:) = SsAssign
 infix 1 =:
 
--- | @lv += e@ e @lv -= e@ elaborados (@lv := lv op e@, seção "Elaboração").
-(+=:), (-=:) :: Expr -> Expr -> Stmt
-lv +=: e = SAssign lv (add lv e)
-lv -=: e = SAssign lv (sub lv e)
+-- | @lv += e@ e @lv -= e@.
+(+=:), (-=:) :: Sexpr -> Sexpr -> Sstmt
+(+=:) = SsOpAssign BAdd
+(-=:) = SsOpAssign BSub
 infix 1 +=:, -=:
 
-callS :: String -> [Expr] -> Stmt
-callS = SCall
+-- | @lv op= e@.
+opAssign :: Binop -> Sexpr -> Sexpr -> Sstmt
+opAssign = SsOpAssign
 
-ifS :: Expr -> [Stmt] -> [Stmt] -> Stmt
-ifS c a b = SIf c (SBlock a) (SBlock b)
+callS :: String -> [Sexpr] -> Sstmt
+callS = SsCall
 
-ifThen :: Expr -> [Stmt] -> Stmt
+ifS :: Sexpr -> [Sstmt] -> [Sstmt] -> Sstmt
+ifS c a b = SsIf c (SsBlock a) (SsBlock b)
+
+ifThen :: Sexpr -> [Sstmt] -> Sstmt
 ifThen c a = ifS c a []
 
-while :: Expr -> [Stmt] -> Stmt
-while c b = SWhile c (SBlock b)
+while :: Sexpr -> [Sstmt] -> Sstmt
+while c b = SsWhile c (SsBlock b)
 
-ret :: Expr -> Stmt
-ret = SReturn . Just
+unchecked :: [Sstmt] -> Sstmt
+unchecked = SsUnchecked
 
-ret0 :: Stmt
-ret0 = SReturn Nothing
+ret :: Sexpr -> Sstmt
+ret = SsReturn . Just
 
-require :: Expr -> Stmt
-require c = SRequire c MNone
+ret0 :: Sstmt
+ret0 = SsReturn Nothing
 
-requireMsg :: Expr -> String -> Stmt
-requireMsg c m = SRequire c (MStr m)
+require :: Sexpr -> Sstmt
+require c = SsRequire c MNone
 
-revertMsg :: String -> Stmt
-revertMsg = SRevert . MStr
+requireMsg :: Sexpr -> String -> Sstmt
+requireMsg c m = SsRequire c (MStr m)
 
-assert :: Expr -> Stmt
-assert = SAssert
+revertMsg :: String -> Sstmt
+revertMsg = SsRevert . MStr
 
-stateVar :: Visibility -> Ty -> String -> Maybe Expr -> Var_decl
-stateVar vis t x = MkVar x t vis
+assert :: Sexpr -> Sstmt
+assert = SsAssert
 
--- | @fun nome parâmetros retornos visibilidade mutabilidade corpo@.
-fun :: String -> [(String, Ty)] -> [(String, Ty)] -> Visibility -> Mutability -> [Stmt]
-    -> Fun_decl
-fun = MkFun
+stateVar :: Visibility -> Ty -> String -> Maybe Sexpr -> Svar_decl
+stateVar vis t x = MkSVar x t vis
 
-ctor :: [(String, Ty)] -> [Stmt] -> Ctor_decl
-ctor = MkCtor
+-- | @fun nome parâmetros retornos visibilidade mutabilidade corpo@. Um retorno
+-- sem nome usa o nome vazio.
+fun :: String -> [(String, Ty)] -> [(String, Ty)] -> Visibility -> Mutability -> [Sstmt]
+    -> Sfun_decl
+fun = MkSFun
 
-contract :: String -> [Var_decl] -> [Fun_decl] -> Maybe Ctor_decl -> Contract
-contract = MkContract
+ctor :: [(String, Ty)] -> [Sstmt] -> Sctor_decl
+ctor = MkSCtor
+
+contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
+contract = MkSContract
+
+-- | A elaboração de um contrato escrito com estes construtores. Erro se ele
+-- não se elabora (o type checker ainda decide se a forma anotada é bem
+-- tipada, em 'SolPbt.Core.World.newWorld').
+elaborated :: Scontract -> Contract
+elaborated c = case elabContract c of
+  Just c' -> c'
+  Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
+  where
+    MkSContract name _ _ _ = c

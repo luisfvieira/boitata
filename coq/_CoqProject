@@ -12,5 +12,7 @@ Properties.v
 Typing.v
 Typecheck.v
 TypeSafety.v
+Surface.v
+Elab.v
 ExtrSolPbt.v
 Extract.v

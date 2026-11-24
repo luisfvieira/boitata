@@ -191,9 +191,14 @@ $z_1 \texttt{>{}>} z_2 = \lfloor z_1 / 2^{z_2} \rfloor$ com $z_2 \geq 0$; \textt
 $\texttt{-}z$ e $\texttt{\textasciitilde}z = -z-1$. O resultado tem tipo $\tlit{z}$ e deve
 satisfazer $|z| < 2^{512}$. Divisões não exatas e expoentes negativos produziriam racionais;
 o \texttt{solc} os aceita como valores intermediários (\texttt{(5/2)*2} vale 5), mas o
-MiniSol rejeita (\rref{R-LITERAL}). Comparações entre literais têm tipo $\tbool$.
+MiniSol rejeita (\rref{R-LITERAL}). Comparações entre literais \emph{não} são calculadas assim:
+seguem os demais casos, com o tipo comum dos tipos móveis. Por isso \texttt{1 == 1} é aceito
+(tipo comum \texttt{uint8}), mas \texttt{-1 < 300} e \texttt{2**300 > 1} não são (casos
+\texttt{type/literal-compare-no-common-type} e \texttt{type/literal-compare-too-large} do
+corpus).
 
-\paragraph{Demais casos.} Se ao menos um operando não é literal, o tipo do resultado é dado
+\paragraph{Demais casos.} Se ao menos um operando não é literal, ou se o operador é uma
+comparação, o tipo do resultado é dado
 pela função parcial $\mathsf{bin}(\oplus, \theta_1, \theta_2)$, com $\tau = \ct(\theta_1,
 \theta_2)$:
 
@@ -208,8 +213,8 @@ operador & condição & resultado \\
 \texttt{== !=} & $\tau \in \{\tbool\} \cup \Int \cup \mathcal{B} \cup \mathcal{A} \cup \mathcal{E} \cup \mathcal{C}$ & $\tbool$ \\
 \texttt{< <= > >=} & $\tau \in \Int \cup \mathcal{B} \cup \mathcal{A} \cup \mathcal{E} \cup \mathcal{C}$ & $\tbool$ \\
 \texttt{\&\& ||} & $\theta_1 = \theta_2 = \tbool$ & $\tbool$ \\
-\texttt{**} & $b = \mathsf{base}(\theta_1) \in \Int$,\ $\theta_2 \in \Int_u$ ou $\theta_2 = \tlit{z}$ com $z \geq 0$ & $b$ \\
-\texttt{<{}< >{}>} & $b = \mathsf{base}(\theta_1) \in \Int \cup \mathcal{B}$,\ $\theta_2$ como acima & $b$ \\
+\texttt{**} & $b = \mathsf{base}(\theta_1) \in \Int$,\ $\theta_1 \convi b$,\ $\theta_2 \in \Int_u$ ou $\theta_2 = \tlit{z}$ com $0 \leq z < 2^{256}$ & $b$ \\
+\texttt{<{}< >{}>} & $b = \mathsf{base}(\theta_1) \in \Int \cup \mathcal{B}$,\ $\theta_1 \convi b$,\ $\theta_2$ como acima & $b$ \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -217,7 +222,10 @@ operador & condição & resultado \\
 \noindent onde $\mathsf{base}(\tlit{z}) = \tuint{256}$ se $z \geq 0$ e $\tint{256}$ se
 $z < 0$ (a regra do Solidity 0.8 para literais elevados ou deslocados por não literais:
 \texttt{1 <{}< n} tem tipo \texttt{uint256}), e $\mathsf{base}(\tau) = \tau$. Na
-exponenciação e nos deslocamentos, o resultado tem o tipo da base, e não o tipo comum.
+exponenciação e nos deslocamentos, o resultado tem o tipo da base, e não o tipo comum. Uma
+base literal precisa caber nesse tipo, e um expoente literal recebe o seu tipo móvel (por isso
+precisa ter um): \texttt{(2**300) <{}< n} e \texttt{x ** (2**300)} são rejeitados (casos
+\texttt{type/literal-base-too-large} e \texttt{type/literal-exponent-too-large}).
 
 \paragraph{Unários.} $\mathsf{un}(\texttt{-}, \tint{N}) = \tint{N}$ (negar inteiros sem sinal é
 erro); $\mathsf{un}(\texttt{!}, \tbool) = \tbool$; $\mathsf{un}(\texttt{\textasciitilde}, \tau)

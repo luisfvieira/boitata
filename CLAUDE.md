@@ -26,8 +26,11 @@ de execução.
 - Mapas finitos no Coq só pelas operações de `coq/Maps.v` (`empty`, `get`, `set`, `restrict`),
   que a extração realiza com `Data.Map`. Nunca dependa da representação em lista (ADR 0006).
 - A formalização cobre o fragmento do marco M1 e os incrementos já feitos da F3b (tipos valor:
-  ADR 0009). O restante do MiniSol entra em incrementos, na ordem do ADR 0006; cada incremento
-  mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
+  ADR 0009; elaboração da forma concreta em `coq/Elab.v`: ADR 0010). O restante do MiniSol
+  entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
+  `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
+- Programas Haskell são escritos na forma concreta (`SolPbt.Core.Build`) e elaborados pelo
+  código extraído; a forma anotada à mão (`SolPbt.Core.Build.Annotated`) só nos testes.
 - Teoremas obrigatórios (seção 3 do plano) não podem ter `Admitted` na branch principal. Em
   branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
 - Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.

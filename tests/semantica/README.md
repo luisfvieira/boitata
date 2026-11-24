@@ -17,7 +17,7 @@ registrado na seção de fidelidade da especificação.
 
 | Arquivo | Assunto |
 |---------|---------|
-| `Arithmetic.t.sol` | aritmética checked/unchecked, divisão, resto, potência, deslocamentos, conversões, Panic |
+| `Arithmetic.t.sol` | aritmética checked/unchecked, divisão, resto, potência, deslocamentos, conversões, Panic, `b.length` de `bytesM` avalia `b` |
 | `Storage.t.sol` | ponteiros pendentes, `push`/`pop`, `delete` com mapeamentos, cópias, limites |
 | `Memory.t.sol` | compartilhamento, cópias storage↔memory, `delete` em memory, valores padrão, alocação |
 | `Control.t.sol` | modificadores e `return`, `require`, dados de revert, laços, ordem de inicialização |

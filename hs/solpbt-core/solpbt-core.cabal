@@ -27,6 +27,7 @@ library
   hs-source-dirs:   src
   exposed-modules:
     SolPbt.Core.Build
+    SolPbt.Core.Build.Annotated
     SolPbt.Core.Examples
     SolPbt.Core.Interp
     SolPbt.Core.World
@@ -40,6 +41,7 @@ test-suite solpbt-core-test
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Main.hs
+  other-modules:    Annotated
   build-depends:
     , base
     , containers

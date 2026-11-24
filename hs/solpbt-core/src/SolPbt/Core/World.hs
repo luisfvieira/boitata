@@ -18,6 +18,7 @@ module SolPbt.Core.World
   , TypeError (..)
   , renderTypeError
   , newWorld
+  , newWorldFromSource
   , withFuel
     -- * Programas, tipos e valores (reexportados da sintaxe extraída)
   , Program
@@ -87,6 +88,9 @@ data World = World
 -- localização do erro usa as checagens por declaração extraídas.
 data TypeError
   = DuplicateContracts [String]
+  | ElaborationFailed String [String]
+    -- ^ contrato e as declarações que não se elaboram (forma concreta mal
+    -- tipada: tipo comum indefinido, literal que não cabe, conversão inválida...)
   | IllTypedContract String [String]
     -- ^ contrato e as declarações rejeitadas; lista vazia quando o problema
     -- são os nomes dos membros (repetidos ou iguais a um contrato)
@@ -94,6 +98,8 @@ data TypeError
 
 renderTypeError :: TypeError -> String
 renderTypeError (DuplicateContracts cs) = "contratos com nomes repetidos: " <> unwords cs
+renderTypeError (ElaborationFailed c ds) = "contrato " <> c <> ": declarações mal tipadas "
+  <> "(elaboração): " <> unwords ds
 renderTypeError (IllTypedContract c []) =
   "contrato " <> c <> ": nomes de membros repetidos ou iguais ao de um contrato"
 renderTypeError (IllTypedContract c ds) = "contrato " <> c <> ": declarações mal tipadas: "
@@ -114,6 +120,20 @@ newWorld p
       [vdName v | v <- vs, not (checkVar c v)]
       <> [fdName f | f <- fs, not (checkFun p c f)]
       <> ["constructor" | Just cd <- [k], not (checkCtor p c cd)]
+
+-- | Cria o mundo vazio para um programa na sintaxe concreta: elabora cada
+-- contrato (ADR 0010) e cria o mundo com a forma anotada.
+newWorldFromSource :: Sprogram -> Either TypeError World
+newWorldFromSource sp = traverse elab sp >>= newWorld
+  where
+    elab c@(MkSContract n vs fs k) = case elabContract c of
+      Just c' -> Right c'
+      Nothing -> Left (ElaborationFailed n bad)
+      where
+        h = header c
+        bad = [x | v@(MkSVar x _ _ _) <- vs, Nothing <- [elabVar h v]]
+          <> [f | d@(MkSFun f _ _ _ _ _) <- fs, Nothing <- [elabFun h d]]
+          <> ["constructor" | Just d <- [k], Nothing <- [elabCtor h d]]
 
 defaultBlock :: Block
 defaultBlock = MkBlock 1 1 0

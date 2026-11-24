@@ -24,6 +24,20 @@ module SolPbt.Core.Interp
   , E.Ctor_decl (..)
   , E.Contract (..)
   , E.Program
+    -- * Sintaxe concreta e elaboração (@coq/Surface.v@, @coq/Elab.v@)
+  , E.Sexpr (..)
+  , E.Sstmt (..)
+  , E.Svar_decl (..)
+  , E.Sfun_decl (..)
+  , E.Sctor_decl (..)
+  , E.Scontract (..)
+  , E.Sprogram
+  , elaborate
+  , elabContract
+  , elabVar
+  , elabFun
+  , elabCtor
+  , header
     -- * Estado e transações (@coq/State.v@)
   , E.Revdata (..)
   , E.Xres (..)
@@ -81,6 +95,34 @@ deriving instance Eq E.Binop
 deriving instance Show E.Binop
 deriving instance Eq E.Unop
 deriving instance Show E.Unop
+deriving instance Eq E.Env_var
+deriving instance Show E.Env_var
+deriving instance Eq E.Expr
+deriving instance Show E.Expr
+deriving instance Eq E.Rmsg
+deriving instance Show E.Rmsg
+deriving instance Eq E.Stmt
+deriving instance Show E.Stmt
+deriving instance Eq E.Var_decl
+deriving instance Show E.Var_decl
+deriving instance Eq E.Fun_decl
+deriving instance Show E.Fun_decl
+deriving instance Eq E.Ctor_decl
+deriving instance Show E.Ctor_decl
+deriving instance Eq E.Contract
+deriving instance Show E.Contract
+deriving instance Eq E.Sexpr
+deriving instance Show E.Sexpr
+deriving instance Eq E.Sstmt
+deriving instance Show E.Sstmt
+deriving instance Eq E.Svar_decl
+deriving instance Show E.Svar_decl
+deriving instance Eq E.Sfun_decl
+deriving instance Show E.Sfun_decl
+deriving instance Eq E.Sctor_decl
+deriving instance Show E.Sctor_decl
+deriving instance Eq E.Scontract
+deriving instance Show E.Scontract
 deriving instance Eq a => Eq (E.Xres a)
 deriving instance Show a => Show (E.Xres a)
 
@@ -108,6 +150,31 @@ interpTx = E.interp_tx
 
 typecheck :: E.Program -> Bool
 typecheck = E.typecheck
+
+-- | Elaboração da forma concreta para a anotada (ADR 0010): o programa
+-- anotado, se o programa concreto é bem tipado (teoremas @elab_sound@ e
+-- @elab_complete@ de @coq/Elab.v@).
+elaborate :: E.Sprogram -> Maybe E.Program
+elaborate = E.elaborate
+
+-- | Elaboração de um contrato, sem a checagem de tipos final. Com as funções
+-- abaixo, localiza a declaração que não se elabora.
+elabContract :: E.Scontract -> Maybe E.Contract
+elabContract = E.elab_contract
+
+-- | Cabeçalho de um contrato: variáveis e assinaturas, que a elaboração das
+-- expressões consulta.
+header :: E.Scontract -> E.Contract
+header = E.header
+
+elabVar :: E.Contract -> E.Svar_decl -> Maybe E.Var_decl
+elabVar = E.elab_var
+
+elabFun :: E.Contract -> E.Sfun_decl -> Maybe E.Fun_decl
+elabFun = E.elab_fun
+
+elabCtor :: E.Contract -> E.Sctor_decl -> Maybe E.Ctor_decl
+elabCtor = E.elab_ctor
 
 -- | Checagens por declaração, usadas para localizar um erro de tipo.
 checkContract :: E.Program -> E.Contract -> Bool

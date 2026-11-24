@@ -6,7 +6,8 @@
     realizadores (ADR 0006). *)
 
 From Stdlib Require Import ZArith String List.
-From SolPbt Require Import ExtrSolPbt Maps Syntax Values State Interp Typing Typecheck.
+From SolPbt Require Import ExtrSolPbt Maps Syntax Values State Interp Typing Typecheck
+  Surface Elab.
 
 (** Expostos só para os testes dos realizadores de [ExtrSolPbt.v]. *)
 Definition z_quot (a b : Z) : Z := Z.quot a b.
@@ -24,6 +25,8 @@ Extraction "../hs/solpbt-core/extracted/Extracted.hs"
   interp_tx eval_e exec_s call
   (* type checker *)
   typecheck check_contract check_fun check_var check_ctor type_of check_stmt
+  (* elaboração (ADR 0010) *)
+  elaborate elab_program elab_contract header elab_var elab_fun elab_ctor
   (* valores e estado *)
   fits_uint wrap_uint fits wrap adjust eval_binop eval_unop eval_conv conv_ok byte_at
   vtype_ok wf_ty zero_value
