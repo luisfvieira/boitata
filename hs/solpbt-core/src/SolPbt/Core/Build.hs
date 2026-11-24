@@ -6,8 +6,12 @@ module SolPbt.Core.Build
     Visibility (..)
   , uint256
   , uint8
+  , uintN
+  , intN
+  , bytesN
     -- * Expressões
   , lit
+  , litT
   , litBool
   , litAddr
   , addressZero
@@ -33,6 +37,13 @@ module SolPbt.Core.Build
   , notE
   , andE
   , orE
+    -- * Operadores com tipo anotado (F3b)
+  , binT
+  , neg
+  , bitNot
+  , conv
+  , byteAt
+  , cond
     -- * Comandos
   , decl
   , decl0
@@ -62,9 +73,19 @@ uint256, uint8 :: Ty
 uint256 = TUint 256
 uint8 = TUint 8
 
+-- | @uintN@, @intN@ e @bytesM@.
+uintN, intN, bytesN :: Integer -> Ty
+uintN = TUint
+intN = TInt
+bytesN = TBytes
+
 -- | Literal @uint256@.
 lit :: Integer -> Expr
 lit = ELit uint256 . VInt
+
+-- | Literal de um tipo inteiro ou @bytesM@ qualquer, já calculado.
+litT :: Ty -> Integer -> Expr
+litT t = ELit t . VInt
 
 litBool :: Bool -> Expr
 litBool = ELit TBool . VBool
@@ -106,7 +127,10 @@ modE = EBin BMod uint256 Chk
 unchecked' :: Expr -> Expr
 unchecked' e = case e of
   EBin op t _ a b -> EBin op t Wrap (unchecked' a) (unchecked' b)
-  EUn op a -> EUn op (unchecked' a)
+  EUn op t _ a -> EUn op t Wrap (unchecked' a)
+  EConv t1 t2 a -> EConv t1 t2 (unchecked' a)
+  EByteAt m a b -> EByteAt m (unchecked' a) (unchecked' b)
+  ECond a b c -> ECond (unchecked' a) (unchecked' b) (unchecked' c)
   EAnd a b -> EAnd (unchecked' a) (unchecked' b)
   EOr a b -> EOr (unchecked' a) (unchecked' b)
   EIndex a b -> EIndex (unchecked' a) (unchecked' b)
@@ -123,7 +147,29 @@ gt t = EBin BGt t Chk
 ge t = EBin BGe t Chk
 
 notE :: Expr -> Expr
-notE = EUn UNot
+notE = EUn UNot TBool Chk
+
+-- | Operação binária checked com o tipo anotado: o tipo comum dos operandos, ou o
+-- tipo da base em 'BExp', 'BShl' e 'BShr'.
+binT :: Binop -> Ty -> Expr -> Expr -> Expr
+binT op t = EBin op t Chk
+
+-- | @-e@ (só @intN@) e @~e@, com o tipo do operando.
+neg, bitNot :: Ty -> Expr -> Expr
+neg t = EUn UNeg t Chk
+bitNot t = EUn UBitNot t Chk
+
+-- | @conv t1 t2 e@: @e : t1@ convertido para @t2@ (explícita ou implícita).
+conv :: Ty -> Ty -> Expr -> Expr
+conv = EConv
+
+-- | @byteAt m e i@: o byte @i@ de @e : bytesM@; o índice tem tipo @uint256@.
+byteAt :: Integer -> Expr -> Expr -> Expr
+byteAt = EByteAt
+
+-- | @c ? a : b@.
+cond :: Expr -> Expr -> Expr -> Expr
+cond = ECond
 
 andE, orE :: Expr -> Expr -> Expr
 andE = EAnd

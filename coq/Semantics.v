@@ -1,4 +1,4 @@
-(** * Semantics — semântica relacional de passos grandes (fragmento M1)
+(** * Semantics — semântica relacional de passos grandes
 
     Transcrição das seções "Semântica de expressões", "Semântica de comandos",
     "Chamadas internas" e "Transações" da especificação. O esquema de
@@ -37,13 +37,13 @@ Inductive eval_expr (F : frame)
     is_place e = true ->
     eval_place F rho sg e (XRev err) sg' ->
     eval_expr F rho sg e (XRev err) sg'
-| E_Un : forall rho sg op e v sg' v',
+| E_Un : forall rho sg op t m e v sg' r,
     eval_expr F rho sg e (XOk v) sg' ->
-    eval_unop op v = Some v' ->
-    eval_expr F rho sg (EUn op e) (XOk v') sg'
-| E_UnRev : forall rho sg op e err sg',
+    eval_unop op t m v = Some r ->
+    eval_expr F rho sg (EUn op t m e) r sg'
+| E_UnRev : forall rho sg op t m e err sg',
     eval_expr F rho sg e (XRev err) sg' ->
-    eval_expr F rho sg (EUn op e) (XRev err) sg'
+    eval_expr F rho sg (EUn op t m e) (XRev err) sg'
 | E_Bin : forall rho sg op t m e1 e2 v1 sg1 v2 sg2 r,
     eval_expr F rho sg e1 (XOk v1) sg1 ->
     eval_expr F rho sg1 e2 (XOk v2) sg2 ->
@@ -56,6 +56,35 @@ Inductive eval_expr (F : frame)
     eval_expr F rho sg e1 (XOk v1) sg1 ->
     eval_expr F rho sg1 e2 (XRev err) sg2 ->
     eval_expr F rho sg (EBin op t m e1 e2) (XRev err) sg2
+| E_Conv : forall rho sg t1 t2 e v sg' r,
+    eval_expr F rho sg e (XOk v) sg' ->
+    eval_conv t1 t2 v = Some r ->
+    eval_expr F rho sg (EConv t1 t2 e) r sg'
+| E_ConvRev : forall rho sg t1 t2 e err sg',
+    eval_expr F rho sg e (XRev err) sg' ->
+    eval_expr F rho sg (EConv t1 t2 e) (XRev err) sg'
+| E_ByteAt : forall rho sg m e1 e2 z sg1 i sg2,
+    eval_expr F rho sg e1 (XOk (VInt z)) sg1 ->
+    eval_expr F rho sg1 e2 (XOk (VInt i)) sg2 ->
+    eval_expr F rho sg (EByteAt m e1 e2) (byte_at m z i) sg2
+| E_ByteAtRev1 : forall rho sg m e1 e2 err sg1,
+    eval_expr F rho sg e1 (XRev err) sg1 ->
+    eval_expr F rho sg (EByteAt m e1 e2) (XRev err) sg1
+| E_ByteAtRev2 : forall rho sg m e1 e2 z sg1 err sg2,
+    eval_expr F rho sg e1 (XOk (VInt z)) sg1 ->
+    eval_expr F rho sg1 e2 (XRev err) sg2 ->
+    eval_expr F rho sg (EByteAt m e1 e2) (XRev err) sg2
+| E_CondT : forall rho sg e0 e1 e2 sg1 r sg2,
+    eval_expr F rho sg e0 (XOk (VBool true)) sg1 ->
+    eval_expr F rho sg1 e1 r sg2 ->
+    eval_expr F rho sg (ECond e0 e1 e2) r sg2
+| E_CondF : forall rho sg e0 e1 e2 sg1 r sg2,
+    eval_expr F rho sg e0 (XOk (VBool false)) sg1 ->
+    eval_expr F rho sg1 e2 r sg2 ->
+    eval_expr F rho sg (ECond e0 e1 e2) r sg2
+| E_CondRev : forall rho sg e0 e1 e2 err sg1,
+    eval_expr F rho sg e0 (XRev err) sg1 ->
+    eval_expr F rho sg (ECond e0 e1 e2) (XRev err) sg1
 | E_AndF : forall rho sg e1 e2 sg1,
     eval_expr F rho sg e1 (XOk (VBool false)) sg1 ->
     eval_expr F rho sg (EAnd e1 e2) (XOk (VBool false)) sg1

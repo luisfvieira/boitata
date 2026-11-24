@@ -29,6 +29,8 @@ module SolPbt.Core.World
     -- * Endereços e valores
   , Address
   , uint
+  , int
+  , bytes
   , address
   , bool
   , renderValue
@@ -146,6 +148,15 @@ fdName (MkFun n _ _ _ _ _) = n
 
 uint :: Integer -> Value
 uint = VInt
+
+-- | Valor de um @intN@ (o inteiro matemático, negativo ou não).
+int :: Integer -> Value
+int = VInt
+
+-- | Valor de um @bytesM@: o inteiro sem sinal cujo byte mais significativo é o
+-- primeiro (@bytes 0x1234@ é @hex"1234"@ em @bytes2@).
+bytes :: Integer -> Value
+bytes = VInt
 
 address :: Address -> Value
 address = VInt

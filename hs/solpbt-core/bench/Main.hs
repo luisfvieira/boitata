@@ -81,10 +81,10 @@ run tok w0 = go w0 (Summary 0 0 True)
           s' = if isSuccess o then Summary (ok + 1) rv inv' else Summary ok (rv + 1) inv'
       in s' `seq` go w' s' ts
     invariant w =
-      sum (map (\a -> int (readVar tok "balanceOf" [address a] w)) actors)
-        == int (readVar tok "totalSupply" [] w)
-    int (Just (VInt n)) = n
-    int _ = error "valor ilegível no storage"
+      sum (map (\a -> asInt (readVar tok "balanceOf" [address a] w)) actors)
+        == asInt (readVar tok "totalSupply" [] w)
+    asInt (Just (VInt n)) = n
+    asInt _ = error "valor ilegível no storage"
 
 main :: IO ()
 main = do

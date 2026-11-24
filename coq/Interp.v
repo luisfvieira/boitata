@@ -1,4 +1,4 @@
-(** * Interp — semântica funcional: interpretador com fuel (fragmento M1)
+(** * Interp — semântica funcional: interpretador com fuel
 
     Implementa as mesmas regras de [Semantics.v] como funções. Cada chamada
     recursiva consome uma unidade de fuel; o esgotamento produz [OutOfFuel],
@@ -46,11 +46,38 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
         | (XOk l, sg') => opt! v := load F rho sg' l in Ok (XOk v, sg')
         | (XRev err, sg') => Ok (XRev err, sg')
         end
-    | EUn op e1 =>
+    | EUn op t m e1 =>
         let! r := eval_e n F rho sg e1 in
         match r with
-        | (XOk v, sg') => opt! v' := eval_unop op v in Ok (XOk v', sg')
+        | (XOk v, sg') => opt! r' := eval_unop op t m v in Ok (r', sg')
         | (XRev err, sg') => Ok (XRev err, sg')
+        end
+    | EConv t1 t2 e1 =>
+        let! r := eval_e n F rho sg e1 in
+        match r with
+        | (XOk v, sg') => opt! r' := eval_conv t1 t2 v in Ok (r', sg')
+        | (XRev err, sg') => Ok (XRev err, sg')
+        end
+    | EByteAt m e1 e2 =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VInt z), sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk (VInt i), sg2) => Ok (byte_at m z i, sg2)
+            | (XOk _, _) => Stuck
+            end
+        | (XOk _, _) => Stuck
+        end
+    | ECond e0 e1 e2 =>
+        let! r0 := eval_e n F rho sg e0 in
+        match r0 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VBool true), sg1) => eval_e n F rho sg1 e1
+        | (XOk (VBool false), sg1) => eval_e n F rho sg1 e2
+        | (XOk _, _) => Stuck
         end
     | EBin op t m e1 e2 =>
         let! r1 := eval_e n F rho sg e1 in

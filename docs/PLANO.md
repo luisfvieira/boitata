@@ -113,8 +113,13 @@ cinco teoremas obrigatórios estão provados sem axiomas para o fragmento do mar
 `bool`, `uintN`, `address`, `mapping`, funções e chamadas internas, `require`/`revert`/`assert`,
 laços, construtor e transações. A completude do interpretador também está provada, e o
 determinismo sai dela. A sintaxe Rocq é a forma anotada da especificação. Os mapas finitos
-são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, agora que
-o checkpoint de desempenho do M1 foi feito.
+são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, em
+incrementos, na ordem do ADR 0006.
+
+**F3b, incremento 1** ([ADR 0009](decisoes/0009-f3b-tipos-valor.md)): `intN`, `bytesM`, os
+operadores `-`, `~`, `**`, `<<`, `>>`, `&`, `|` e `^`, as conversões entre inteiros, `bytesM` e
+`address`, o acesso a byte e o condicional. Os teoremas continuam provados sem axiomas, e as
+definições eficientes de potência e deslocamentos têm lemas de fidelidade à especificação.
 
 | Teorema | Arquivo | Enunciado principal |
 |---------|---------|---------------------|
@@ -181,7 +186,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
-| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, elaboração para Core | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |

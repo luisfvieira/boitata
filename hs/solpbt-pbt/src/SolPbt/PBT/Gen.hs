@@ -6,8 +6,10 @@ module SolPbt.PBT.Gen
   , genCall
   , genValue
   , genUint
+  , genInt
   , genAddress
   , uintEdges
+  , intEdges
   ) where
 
 import Data.List (nub)
@@ -26,7 +28,12 @@ data GenEnv = GenEnv
 remember :: Call -> GenEnv -> GenEnv
 remember c env = env {envUints = take dictionarySize (nub (new <> envUints env))}
   where
-    new = [z | (TUint _, VInt z) <- zip (entryParams (entrySig (callEntry c))) (callArgs c)]
+    new = [z | (t, VInt z) <- zip (entryParams (entrySig (callEntry c))) (callArgs c), numeric t]
+    numeric t = case t of
+      TUint _ -> True
+      TInt _ -> True
+      TBytes _ -> True
+      _ -> False
 
 dictionarySize :: Int
 dictionarySize = 32
@@ -43,6 +50,8 @@ genCall env entries = do
 genValue :: GenEnv -> Ty -> Gen Value
 genValue _ TBool = VBool <$> arbitrary
 genValue env (TUint n) = VInt <$> genUint (envUints env) n
+genValue env (TInt n) = VInt <$> genInt (envUints env) n
+genValue env (TBytes m) = VInt <$> genUint (envUints env) (8 * m)
 genValue env TAddress = VInt <$> genAddress env
 genValue _ (TMapping _ _) = pure (VInt 0)
 
@@ -58,6 +67,27 @@ genUint dict n = frequency $
   where
     top = 2 ^ n - 1
     near = nub [v | d <- dict, v <- [d - 1, d, d + 1], v >= 0, v <= top]
+
+-- | Inteiro de @n@ bits com sinal: bordas, pequenos (perto de zero), vizinhos
+-- do dicionário ou uniformes no intervalo todo.
+genInt :: [Integer] -> Integer -> Gen Integer
+genInt dict n = frequency $
+  [ (3, elements (intEdges n))
+  , (4, choose (max lo (-100), min hi 100))
+  , (2, choose (lo, hi))
+  ]
+  <> [(3, elements near) | not (null near)]
+  where
+    lo = -(2 ^ (n - 1))
+    hi = 2 ^ (n - 1) - 1
+    near = nub [v | d <- dict, v <- [d - 1, d, d + 1, negate d], v >= lo, v <= hi]
+
+-- | Valores de borda de um @intN@.
+intEdges :: Integer -> [Integer]
+intEdges n = nub [lo, lo + 1, -2, -1, 0, 1, 2, hi - 1, hi]
+  where
+    lo = -(2 ^ (n - 1))
+    hi = 2 ^ (n - 1) - 1
 
 -- | Valores de borda de um @uintN@.
 uintEdges :: Integer -> [Integer]

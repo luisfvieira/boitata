@@ -25,15 +25,16 @@ de execução.
   que gerem `unsafeCoerce` na extração).
 - Mapas finitos no Coq só pelas operações de `coq/Maps.v` (`empty`, `get`, `set`, `restrict`),
   que a extração realiza com `Data.Map`. Nunca dependa da representação em lista (ADR 0006).
-- A formalização cobre por enquanto o fragmento do marco M1. O restante do MiniSol (F3b) entra
-  agora, na ordem do ADR 0006.
+- A formalização cobre o fragmento do marco M1 e os incrementos já feitos da F3b (tipos valor:
+  ADR 0009). O restante do MiniSol entra em incrementos, na ordem do ADR 0006; cada incremento
+  mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
 - Teoremas obrigatórios (seção 3 do plano) não podem ter `Admitted` na branch principal. Em
   branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
 - Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.
 - Fora de `solpbt-core`, execute contratos só pela API `SolPbt.Core.World` (ADR 0007), que
   garante as hipóteses dos teoremas: programa aceito pelo type checker e estado alterado só
   por transações. Resultados esperados nos testes Haskell dos exemplos são confirmados no EVM
-  em `tests/semantica/test/ExamplesM1.t.sol`.
+  em `tests/semantica/test/ExamplesM1.t.sol` e `ExamplesF3b.t.sol`.
 - Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI).
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), golden tests em `hs/solpbt-syntax/test/golden`,

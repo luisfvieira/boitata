@@ -8,6 +8,8 @@ module SolPbt.Core.Examples
     -- * Variantes com bugs plantados (alvos do motor PBT, F8)
   , myTokenM1SelfTransfer
   , myTokenM1Unchecked
+    -- * Tipos valor e operadores (primeiro incremento da F3b)
+  , valueTypes
   ) where
 
 import SolPbt.Core.Build
@@ -104,3 +106,44 @@ adoptionM1 = contract "AdoptionM1"
       ]
   ]
   Nothing
+
+-- | @examples/ValueTypes.sol@, na forma anotada: as conversões implícitas
+-- aparecem como 'conv' (por exemplo, @return a@ com @a : int16@ numa função que
+-- devolve @int256@) e os literais já têm o tipo comum da operação.
+valueTypes :: Contract
+valueTypes = contract "ValueTypes"
+  [ stateVar Public i16 "last" Nothing ]
+  [ pureFun "quotient" [("a", i8), ("b", i8)] i8 (binT BDiv i8 (var "a") (var "b"))
+  , pureFun "remainder" [("a", i8), ("b", i8)] i8 (binT BMod i8 (var "a") (var "b"))
+  , pureFun "negate" [("a", i8)] i8 (neg i8 (var "a"))
+  , fun "negateUnchecked" [("a", i8)] [("", i8)] Public Pure
+      [SUnchecked [ret (unchecked' (neg i8 (var "a")))]]
+  , pureFun "power" [("b", uint8), ("e", uint8)] uint8 (binT BExp uint8 (var "b") (var "e"))
+  , fun "powerUnchecked" [("b", i8), ("e", uint256)] [("", i8)] Public Pure
+      [SUnchecked [ret (unchecked' (binT BExp i8 (var "b") (var "e")))]]
+  , pureFun "shiftLeft" [("a", i16), ("n", uint8)] i16 (binT BShl i16 (var "a") (var "n"))
+  , pureFun "shiftRight" [("a", i16), ("n", uint8)] i16 (binT BShr i16 (var "a") (var "n"))
+  , pureFun "bitAnd" [("a", i8), ("b", i8)] i8 (binT BBitAnd i8 (var "a") (var "b"))
+  , pureFun "bitOr" [("a", i8), ("b", i8)] i8 (binT BBitOr i8 (var "a") (var "b"))
+  , pureFun "bitXor" [("a", i8), ("b", i8)] i8 (binT BBitXor i8 (var "a") (var "b"))
+  , pureFun "bitNot" [("a", i8)] i8 (bitNot i8 (var "a"))
+  , pureFun "byteAt" [("x", b2), ("i", uint256)] b1 (byteAt 2 (var "x") (var "i"))
+  , pureFun "widen" [("x", b2)] (bytesN 4) (conv b2 (bytesN 4) (var "x"))
+  , pureFun "narrow" [("x", b2)] b1 (conv b2 b1 (var "x"))
+  , pureFun "bytesToUint" [("x", b2)] (uintN 16) (conv b2 (uintN 16) (var "x"))
+  , pureFun "toUint16" [("a", i16)] (uintN 16) (conv i16 (uintN 16) (var "a"))
+  , pureFun "toInt8" [("a", i16)] i8 (conv i16 i8 (var "a"))
+  , pureFun "toInt256" [("a", i16)] (intN 256) (conv i16 (intN 256) (var "a"))
+  , pureFun "choose" [("c", TBool), ("a", uint8), ("b", uint8)] uint8
+      (cond (var "c") (var "a") (var "b"))
+  , fun "store" [("v", i16)] [] Public Nonpayable
+      [ st "last" =: binT BSub i16 (var "v") (litT i16 1) ]
+  ]
+  Nothing
+  where
+    i8 = intN 8
+    i16 = intN 16
+    b1 = bytesN 1
+    b2 = bytesN 2
+    -- Função pública pura com um retorno sem nome: @return e@.
+    pureFun f ps t e = fun f ps [("", t)] Public Pure [ret e]

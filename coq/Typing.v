@@ -1,11 +1,13 @@
-(** * Typing — relação de tipagem do MiniSol anotado (fragmento M1)
+(** * Typing — relação de tipagem do MiniSol anotado
 
     Transcrição das regras T-*, L-*, S-* e F-* da seção "Regras de tipagem"
     e das restrições R-EFFECTS, R-SIMPLE-TARGET e R-SHADOW, sobre a sintaxe
     anotada de [Syntax.v]. Como as conversões implícitas já estão explícitas
-    na forma anotada (e no M1 não há conversões), os operandos de uma
-    operação têm o tipo anotado nela, e cada argumento tem exatamente o tipo
-    do parâmetro.
+    na forma anotada ([EConv]), os operandos de uma operação têm o tipo
+    anotado nela (exceto o segundo operando de [**], [<<] e [>>], que é
+    qualquer [uintN]), e cada argumento tem exatamente o tipo do parâmetro.
+    Os tipos dos operadores e as conversões admitidas ([unop_ty],
+    [binop_ty], [conv_ok]) estão em [Values.v].
 
     O type checker executável está em [Typecheck.v], com a prova de que
     coincide com esta relação (T4). *)
@@ -53,15 +55,11 @@ Definition env_ty (a : env_var) : ty :=
   | EvTimestamp | EvNumber | EvPrevrandao => TUint 256
   end.
 
-(** Classes de operadores binários e os tipos de operando admitidos. *)
-Definition is_arith (op : binop) : bool :=
-  match op with BAdd | BSub | BMul | BDiv | BMod => true | _ => false end.
-
-Definition cmp_ty (op : binop) (t : ty) : bool :=
-  match op, t with
-  | (BEq | BNe), _ => is_value_type t
-  | (BLt | BLe | BGt | BGe), (TUint _ | TAddress) => true
-  | _, _ => false
+(** T-IdxB: um índice literal de [bytesM] precisa ser menor que [M]. *)
+Definition lit_index_ok (m : Z) (e : expr) : bool :=
+  match e with
+  | ELit _ (VInt z) => Z.ltb z m
+  | _ => true
   end.
 
 Definition ext_only (v : visibility) : bool :=
@@ -82,16 +80,19 @@ Definition fun_eff (C : contract) (f : ident) : bool :=
 Fixpoint eff (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => false
-  | EUn _ e1 => eff C e1
-  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 => eff C e1 || eff C e2
+  | EUn _ _ _ e1 | EConv _ _ e1 => eff C e1
+  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 =>
+      eff C e1 || eff C e2
+  | ECond e0 e1 e2 => eff C e0 || eff C e1 || eff C e2
   | ECall f args => fun_eff C f || existsb (eff C) args
   end.
 
 Fixpoint est (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EEnv _ => true
-  | EUn _ e1 => est e1
-  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 => est e1 && est e2
+  | EUn _ _ _ e1 | EConv _ _ e1 => est e1
+  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EByteAt _ e1 e2 => est e1 && est e2
+  | ECond e0 e1 e2 => est e0 && est e1 && est e2
   | EState _ | EIndex _ _ | ECall _ _ => false
   end.
 
@@ -101,15 +102,16 @@ Definition group_ok (C : contract) (g : list expr) : bool :=
   let n := List.length (filter (eff C) g) in
   Nat.leb n 1 && (Nat.eqb n 0 || forallb (fun e => eff C e || est e) g).
 
-(** R-EFFECTS em todos os grupos de uma expressão. [&&] e [||] não formam
-    grupo (curto-circuito garantido). *)
+(** R-EFFECTS em todos os grupos de uma expressão. [&&], [||] e [?:] não
+    formam grupo (a ordem é garantida). *)
 Fixpoint effects_ok (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => true
-  | EUn _ e1 => effects_ok C e1
-  | EBin _ _ _ e1 e2 | EIndex e1 e2 =>
+  | EUn _ _ _ e1 | EConv _ _ e1 => effects_ok C e1
+  | EBin _ _ _ e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 =>
       group_ok C [e1; e2] && effects_ok C e1 && effects_ok C e2
   | EAnd e1 e2 | EOr e1 e2 => effects_ok C e1 && effects_ok C e2
+  | ECond e0 e1 e2 => effects_ok C e0 && effects_ok C e1 && effects_ok C e2
   | ECall _ args => group_ok C args && forallb (effects_ok C) args
   end.
 
@@ -141,21 +143,36 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     has_type C u G (EState s) (vd_type vd) MView
 | T_Env : forall a,
     has_type C u G (EEnv a) (env_ty a) MView
-| T_Not : forall e mu,
-    has_type C u G e TBool mu ->
-    has_type C u G (EUn UNot e) TBool mu
-| T_Arith : forall op n e1 e2 mu1 mu2,
-    is_arith op = true ->
-    wf_vty (TUint n) = true ->
-    has_type C u G e1 (TUint n) mu1 ->
-    has_type C u G e2 (TUint n) mu2 ->
-    has_type C u G (EBin op (TUint n) (mode_of u) e1 e2) (TUint n) (mut_join mu1 mu2)
-| T_Cmp : forall op t e1 e2 mu1 mu2,
-    cmp_ty op t = true ->
+| T_Un : forall op t tr e mu,
+    unop_ty op t = Some tr ->
     wf_vty t = true ->
+    has_type C u G e t mu ->
+    has_type C u G (EUn op t (mode_of u) e) tr mu
+| T_Bin : forall op t t2 tr e1 e2 mu1 mu2,
+    binop_ty op t t2 = Some tr ->
+    wf_vty t = true ->
+    wf_vty t2 = true ->
+    has_type C u G e1 t mu1 ->
+    has_type C u G e2 t2 mu2 ->
+    has_type C u G (EBin op t (mode_of u) e1 e2) tr (mut_join mu1 mu2)
+| T_Conv : forall t1 t2 e mu,
+    conv_ok t1 t2 = true ->
+    wf_vty t1 = true ->
+    wf_vty t2 = true ->
+    has_type C u G e t1 mu ->
+    has_type C u G (EConv t1 t2 e) t2 mu
+| T_ByteAt : forall m e1 e2 mu1 mu2,
+    wf_vty (TBytes m) = true ->
+    lit_index_ok m e2 = true ->
+    has_type C u G e1 (TBytes m) mu1 ->
+    has_type C u G e2 (TUint 256) mu2 ->
+    has_type C u G (EByteAt m e1 e2) (TBytes 1) (mut_join mu1 mu2)
+| T_Cond : forall e0 e1 e2 t mu0 mu1 mu2,
+    wf_vty t = true ->
+    has_type C u G e0 TBool mu0 ->
     has_type C u G e1 t mu1 ->
     has_type C u G e2 t mu2 ->
-    has_type C u G (EBin op t (mode_of u) e1 e2) TBool (mut_join mu1 mu2)
+    has_type C u G (ECond e0 e1 e2) t (mut_join (mut_join mu0 mu1) mu2)
 | T_And : forall e1 e2 mu1 mu2,
     has_type C u G e1 TBool mu1 ->
     has_type C u G e2 TBool mu2 ->

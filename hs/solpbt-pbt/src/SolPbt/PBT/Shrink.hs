@@ -51,10 +51,12 @@ shrinkCall actors c@(Call from e args) =
      | (i, (t, v)) <- zip [0 ..] (zip (entryParams (entrySig e)) args)
      , v' <- shrinkValue actors t v ]
 
--- | Inteiros em direção a zero; endereços em direção aos primeiros atores
+-- | Inteiros e @bytesM@ em direção a zero; endereços em direção aos primeiros atores
 -- (um endereço que não é ator pode virar qualquer ator); @true@ vira @false@.
 shrinkValue :: [Address] -> Ty -> Value -> [Value]
 shrinkValue _ (TUint _) (VInt z) = map VInt (shrinkIntegral z)
+shrinkValue _ (TInt _) (VInt z) = map VInt (shrinkIntegral z)
+shrinkValue _ (TBytes _) (VInt z) = map VInt (shrinkIntegral z)
 shrinkValue actors TAddress (VInt a) = map VInt (earlierActors actors a)
 shrinkValue _ TBool (VBool True) = [VBool False]
 shrinkValue _ _ _ = []
@@ -69,7 +71,7 @@ sequenceCost actors xs = (length xs, sum (map callCost xs))
     callCost (Call from e args) =
       rank from + sum (zipWith argCost (entryParams (entrySig e)) args)
     argCost TAddress (VInt a) = rank a
-    argCost _ (VInt z) = z
+    argCost _ (VInt z) = abs z
     argCost _ (VBool b) = if b then 1 else 0
     argCost _ _ = 0
 

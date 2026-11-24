@@ -16,6 +16,9 @@ Definition mode_eqb (m1 m2 : mode) : bool :=
 Lemma mode_eqb_spec : forall m1 m2, mode_eqb m1 m2 = true <-> m1 = m2.
 Proof. intros [] []; simpl; split; congruence. Qed.
 
+Lemma mode_eqb_refl : forall m, mode_eqb m m = true.
+Proof. intros []; reflexivity. Qed.
+
 (** ** Expressões *)
 
 Fixpoint check_args (tf : expr -> option (ty * mut)) (es : list expr) (ts : list ty)
@@ -38,21 +41,44 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
   | EState s =>
       match find_var (c_vars C) s with Some vd => Some (vd_type vd, MView) | None => None end
   | EEnv a => Some (env_ty a, MView)
-  | EUn UNot e1 =>
-      match type_of C u G e1 with Some (TBool, mu) => Some (TBool, mu) | _ => None end
+  | EUn op t m e1 =>
+      match type_of C u G e1, unop_ty op t with
+      | Some (t1, mu), Some tr =>
+          if ty_eqb t1 t && mode_eqb m (mode_of u) && wf_vty t then Some (tr, mu) else None
+      | _, _ => None
+      end
   | EBin op t m e1 e2 =>
       match type_of C u G e1, type_of C u G e2 with
       | Some (t1, mu1), Some (t2, mu2) =>
-          if ty_eqb t1 t && ty_eqb t2 t && mode_eqb m (mode_of u) && wf_vty t then
-            if is_arith op then
-              match t with
-              | TUint n => Some (TUint n, mut_join mu1 mu2)
-              | _ => None
-              end
-            else if cmp_ty op t then Some (TBool, mut_join mu1 mu2)
-            else None
+          if ty_eqb t1 t && mode_eqb m (mode_of u) && wf_vty t && wf_vty t2 then
+            match binop_ty op t t2 with
+            | Some tr => Some (tr, mut_join mu1 mu2)
+            | None => None
+            end
           else None
       | _, _ => None
+      end
+  | EConv t1 t2 e1 =>
+      match type_of C u G e1 with
+      | Some (t', mu) =>
+          if ty_eqb t' t1 && conv_ok t1 t2 && wf_vty t1 && wf_vty t2 then Some (t2, mu)
+          else None
+      | None => None
+      end
+  | EByteAt m e1 e2 =>
+      match type_of C u G e1, type_of C u G e2 with
+      | Some (t1, mu1), Some (t2, mu2) =>
+          if ty_eqb t1 (TBytes m) && ty_eqb t2 (TUint 256) && wf_vty (TBytes m)
+             && lit_index_ok m e2
+          then Some (TBytes 1, mut_join mu1 mu2) else None
+      | _, _ => None
+      end
+  | ECond e0 e1 e2 =>
+      match type_of C u G e0, type_of C u G e1, type_of C u G e2 with
+      | Some (TBool, mu0), Some (t1, mu1), Some (t2, mu2) =>
+          if ty_eqb t1 t2 && wf_vty t1 then Some (t1, mut_join (mut_join mu0 mu1) mu2)
+          else None
+      | _, _, _ => None
       end
   | EAnd e1 e2 | EOr e1 e2 =>
       match type_of C u G e1, type_of C u G e2 with
@@ -113,24 +139,37 @@ Proof.
   - destruct (find_var (c_vars C) s) eqn:E; [|discriminate].
     injection Hty as <- <-. now constructor.
   - injection Hty as <- <-. constructor.
-  - destruct op. destruct (type_of C u G e) as [[[] mu]|]; try discriminate.
-    injection Hty as <- <-. constructor. auto.
+  - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
+    destruct (unop_ty op t) as [tr|] eqn:Eu; [|discriminate].
+    destruct (ty_eqb t1 t && mode_eqb m (mode_of u) && wf_vty t) eqn:Ec; [|discriminate].
+    bool_hyps. injection Hty as <- <-. constructor; auto.
   - destruct (type_of C u G e1) as [[t1 mu1]|] eqn:E1; [|discriminate].
     destruct (type_of C u G e2) as [[t2 mu2]|] eqn:E2; [|discriminate].
-    destruct (ty_eqb t1 t && ty_eqb t2 t && mode_eqb m (mode_of u) && wf_vty t) eqn:Ec;
+    destruct (ty_eqb t1 t && mode_eqb m (mode_of u) && wf_vty t && wf_vty t2) eqn:Ec;
       [|discriminate].
-    bool_hyps.
-    destruct (is_arith op) eqn:Ea.
-    + destruct t; try discriminate. injection Hty as <- <-. constructor; auto.
-    + destruct (cmp_ty op t) eqn:Ecmp; [|discriminate].
-      injection Hty as <- <-. constructor; auto.
+    destruct (binop_ty op t t2) as [tr|] eqn:Eb; [|discriminate].
+    bool_hyps. injection Hty as <- <-. econstructor; eauto.
+  - destruct (type_of C u G e) as [[t3 mu]|] eqn:E1; [|discriminate].
+    destruct (ty_eqb t3 t1 && conv_ok t1 t2 && wf_vty t1 && wf_vty t2) eqn:Ec;
+      [|discriminate].
+    bool_hyps. injection Hty as <- <-. constructor; auto.
+  - destruct (type_of C u G e1) as [[t1 mu1]|] eqn:E1; [|discriminate].
+    destruct (type_of C u G e2) as [[t2 mu2]|] eqn:E2; [|discriminate].
+    destruct (ty_eqb t1 (TBytes m) && ty_eqb t2 (TUint 256) && wf_vty (TBytes m)
+              && lit_index_ok m e2) eqn:Ec; [|discriminate].
+    bool_hyps. injection Hty as <- <-. constructor; auto.
+  - destruct (type_of C u G e1) as [[[] mu0]|] eqn:E0; try discriminate.
+    destruct (type_of C u G e2) as [[t1 mu1]|] eqn:E1; [|discriminate].
+    destruct (type_of C u G e3) as [[t2 mu2]|] eqn:E2; [|discriminate].
+    destruct (ty_eqb t1 t2 && wf_vty t1) eqn:Ec; [|discriminate].
+    bool_hyps. injection Hty as <- <-. constructor; auto.
   - destruct (type_of C u G e1) as [[[] mu1]|]; try discriminate.
     destruct (type_of C u G e2) as [[[] mu2]|]; try discriminate.
     injection Hty as <- <-. constructor; auto.
   - destruct (type_of C u G e1) as [[[] mu1]|]; try discriminate.
     destruct (type_of C u G e2) as [[[] mu2]|]; try discriminate.
     injection Hty as <- <-. constructor; auto.
-  - destruct (type_of C u G e1) as [[[|n| |kt vt] mu1]|] eqn:E1; try discriminate.
+  - destruct (type_of C u G e1) as [[[|n|n|n| |kt vt] mu1]|] eqn:E1; try discriminate.
     destruct (type_of C u G e2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb_spec t2 kt); [|discriminate]. subst.
     injection Hty as <- <-. econstructor; eauto.
@@ -142,6 +181,19 @@ Proof.
     injection Hty as <- <-. econstructor; eauto using check_args_sound.
 Qed.
 
+(** Reescreve as hipóteses de tipagem e de checagem na meta. *)
+Ltac tc_rw :=
+  repeat (match goal with
+          | H : type_of _ _ _ _ = Some _ |- _ => rewrite H
+          | H : unop_ty _ _ = Some _ |- _ => rewrite H
+          | H : binop_ty _ _ _ = Some _ |- _ => rewrite H
+          | H : _ = true |- _ => rewrite H
+          | |- context [ty_eqb ?t ?t] => rewrite ty_eqb_refl
+          | |- context [mode_eqb ?m ?m] => rewrite mode_eqb_refl
+          | |- context [Z.eqb ?z ?z] => rewrite Z.eqb_refl
+          end; simpl);
+  reflexivity.
+
 Theorem type_of_complete : forall C u G,
   (forall e t mu, has_type C u G e t mu -> type_of C u G e = Some (t, mu)) /\
   (forall es ts mu, args_typed C u G es ts mu ->
@@ -152,13 +204,11 @@ Proof.
   - now rewrite e.
   - now rewrite e.
   - reflexivity.
-  - now rewrite H.
-  - rewrite H, H0, !ty_eqb_refl, e0. simpl.
-    destruct u; simpl; rewrite e; reflexivity.
-  - rewrite H, H0, !ty_eqb_refl, e0. simpl.
-    destruct (is_arith op) eqn:Ea.
-    + destruct op; simpl in Ea, e; try discriminate.
-    + destruct u; simpl; rewrite e; reflexivity.
+  - tc_rw.
+  - tc_rw.
+  - tc_rw.
+  - tc_rw.
+  - tc_rw.
   - now rewrite H, H0.
   - now rewrite H, H0.
   - now rewrite H, H0, ty_eqb_refl.
@@ -215,7 +265,7 @@ Proof.
   - destruct (find_var (c_vars C) s) eqn:E; [|discriminate]. injection H as <- <- <-.
     now constructor.
   - inversion H; subst. now rewrite H1.
-  - destruct (lv_type_of C u G lv1) as [[[[|n| |kt vt] k0] mu1]|] eqn:E1; try discriminate.
+  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| |kt vt] k0] mu1]|] eqn:E1; try discriminate.
     destruct (type_of C u G lv2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb t2 kt && negb (eff C lv2)) eqn:Ec; [|discriminate].
     bool_hyps. apply negb_true_iff in H1. injection H as <- <- <-.

@@ -131,12 +131,11 @@ Qed.
 
 Lemma zero_sv_ok : forall t, wf_ty t = true -> sval_ok (zero_sv t) t.
 Proof.
-  intros t H. destruct t as [|n| |kt vt].
-  - apply SV_Val; [reflexivity | apply zero_value_ok; reflexivity].
-  - assert (Hw : wf_vty (TUint n) = true) by (unfold wf_vty; simpl in *; exact H).
-    apply SV_Val; [exact Hw | apply zero_value_ok; exact Hw].
-  - apply SV_Val; [reflexivity | apply zero_value_ok; reflexivity].
-  - apply SV_Map; [exact H|]. intros z sv Hg. rewrite ZMap.get_empty in Hg. discriminate.
+  intros t H. destruct t as [| | | | |kt vt];
+    try (match goal with |- sval_ok _ ?t =>
+           assert (Hw : wf_vty t = true) by (unfold wf_vty; simpl in *; exact H) end;
+         apply SV_Val; [exact Hw | apply zero_value_ok; exact Hw]).
+  apply SV_Map; [exact H|]. intros z sv Hg. rewrite ZMap.get_empty in Hg. discriminate.
 Qed.
 
 Lemma sval_ok_wf : forall sv t, sval_ok sv t -> wf_ty t = true.
@@ -449,36 +448,10 @@ Qed.
 
 (** ** Operadores *)
 
-Lemma arith_safe : forall C op n m v1 v2,
-  is_arith op = true -> wf_vty (TUint n) = true ->
-  vtype_ok (TUint n) v1 = true -> vtype_ok (TUint n) v2 = true ->
-  exists r, eval_binop op (TUint n) m v1 v2 = Some r /\
-    match r with XOk v => val_ok C v (TUint n) | XRev _ => True end.
+Lemma res_vt_ok : forall C t r, res_vt t r ->
+  match r with XOk v => val_ok C v t | XRev _ => True end.
 Proof.
-  intros C op n m v1 v2 Ha Hw H1 H2.
-  destruct v1 as [|z1|]; try discriminate. destruct v2 as [|z2|]; try discriminate.
-  simpl in H1, H2. apply fits_uint_spec in H1, H2.
-  assert (Hn : 0 <= n) by (apply andb_true_iff in Hw as [_ Hw]; apply valid_width_pos in Hw; lia).
-  assert (Hadj : forall z, match adjust m n z with XOk v => val_ok C v (TUint n)
-                                               | XRev _ => True end).
-  { intro z. destruct (adjust m n z) eqn:E; auto. simpl. eapply adjust_ok; eauto. }
-  destruct op; try discriminate; eexists; (split; [reflexivity|]).
-  - apply Hadj.
-  - apply Hadj.
-  - apply Hadj.
-  - destruct (z2 =? 0); [exact I | apply Hadj].
-  - destruct (Z.eqb_spec z2 0); [exact I|]. simpl. apply fits_uint_spec.
-    pose proof (Z.rem_bound_pos z1 z2 ltac:(lia) ltac:(lia)). lia.
-Qed.
-
-Lemma cmp_safe : forall C op t m v1 v2,
-  cmp_ty op t = true -> vtype_ok t v1 = true -> vtype_ok t v2 = true ->
-  exists r, eval_binop op t m v1 v2 = Some r /\
-    match r with XOk v => val_ok C v TBool | XRev _ => True end.
-Proof.
-  intros C op t m v1 v2 Hc H1 H2.
-  destruct t; destruct v1; try discriminate; destruct v2; try discriminate;
-    destruct op; try discriminate; simpl; eexists; split; reflexivity.
+  intros C t [v|e] H; [|exact I]. apply val_ok_vtype. now apply H.
 Qed.
 
 (** ** O lema principal *)
@@ -631,38 +604,60 @@ Section Safety.
     split; [|split; [|split; [|split; [|split]]]].
     (* expressões *)
     - intros F rho sg u G e t mu Hwf Ht He Hi.
-      destruct Ht as [t0 v Hw Hv|x t0 Hx|s vd Hs|a|e1 mu1 H1
-                     |op n0 e1 e2 mu1 mu2 Ha Hw H1 H2|op t0 e1 e2 mu1 mu2 Hc Hw H1 H2
+      destruct Ht as [t0 v Hw Hv|x t0 Hx|s vd Hs|a
+                     |op t0 tr e1 mu1 Hu Hw H1
+                     |op t0 t2 tr e1 e2 mu1 mu2 Hb Hw Hw2 H1 H2
+                     |t1 t2 e1 mu1 Hc Hw1 Hw2 H1
+                     |m e1 e2 mu1 mu2 Hw Hl H1 H2
+                     |e0 e1 e2 t0 mu0 mu1 mu2 Hw H0 H1 H2
                      |e1 e2 mu1 mu2 H1 H2|e1 e2 mu1 mu2 H1 H2|e1 e2 kt vt mu1 mu2 H1 H2
                      |f args fd y t0 mu0 Hf Hx Hr Ha]; simpl.
       + split; auto. now apply val_ok_vtype.
       + apply (Hplace F rho sg u G (EVar x) t0 MPure); auto. now constructor.
       + apply (Hplace F rho sg u G (EState s) (vd_type vd) MView); auto. now constructor.
       + split; auto. apply val_ok_vtype. apply Hwf.
-      + specialize (IHe F rho sg u G e1 TBool mu1 Hwf H1 He Hi).
-        destruct (eval_e n F rho sg e1) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        destruct IHe as [Hv Hi1]. simpl in Hv. apply vtype_bool in Hv as [b ->]. simpl.
-        split; auto.
-      + specialize (IHe F rho sg u G e1 (TUint n0) mu1 Hwf H1 He Hi) as IH1.
+      + (* T-Un *)
+        specialize (IHe F rho sg u G e1 t0 mu1 Hwf H1 He Hi) as IH1.
         destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
         destruct IH1 as [Hv1 Hi1].
-        specialize (IHe F rho sg1 u G e2 (TUint n0) mu2 Hwf H2 He Hi1) as IH2.
-        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-        destruct IH2 as [Hv2 Hi2]. simpl in Hv1, Hv2.
-        destruct (arith_safe (fr_contract F) op n0 (mode_of u) v1 v2 Ha Hw Hv1 Hv2)
-          as [r [Hr Hrok]].
-        rewrite Hr. simpl. auto.
-      + specialize (IHe F rho sg u G e1 t0 mu1 Hwf H1 He Hi) as IH1.
+        apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
+        destruct (unop_safe op t0 tr (mode_of u) v1 Hu Hw Hv1) as [r [Hr Hrok]].
+        rewrite Hr. simpl. split; auto. now apply res_vt_ok.
+      + (* T-Bin *)
+        specialize (IHe F rho sg u G e1 t0 mu1 Hwf H1 He Hi) as IH1.
         destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
         destruct IH1 as [Hv1 Hi1].
-        specialize (IHe F rho sg1 u G e2 t0 mu2 Hwf H2 He Hi1) as IH2.
+        specialize (IHe F rho sg1 u G e2 t2 mu2 Hwf H2 He Hi1) as IH2.
         destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
         destruct IH2 as [Hv2 Hi2].
-        assert (Hvt : is_value_type t0 = true) by now apply wf_vty_value.
-        apply val_ok_value_type in Hv1, Hv2; auto.
-        destruct (cmp_safe (fr_contract F) op t0 (mode_of u) v1 v2 Hc Hv1 Hv2)
+        apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
+        apply val_ok_value_type in Hv2; [|now apply wf_vty_value].
+        destruct (binop_safe op t0 t2 tr (mode_of u) v1 v2 Hb Hw Hw2 Hv1 Hv2)
           as [r [Hr Hrok]].
-        rewrite Hr. simpl. auto.
+        rewrite Hr. simpl. split; auto. now apply res_vt_ok.
+      + (* T-Conv *)
+        specialize (IHe F rho sg u G e1 t1 mu1 Hwf H1 He Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
+        destruct IH1 as [Hv1 Hi1].
+        apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
+        destruct (conv_safe t1 t2 v1 Hc Hw1 Hw2 Hv1) as [r [Hr Hrok]].
+        rewrite Hr. simpl. split; auto. now apply res_vt_ok.
+      + (* T-IdxB *)
+        specialize (IHe F rho sg u G e1 (TBytes m) mu1 Hwf H1 He Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
+        destruct IH1 as [Hv1 Hi1]. simpl in Hv1.
+        destruct v1 as [|z|]; try discriminate. simpl.
+        specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 Hwf H2 He Hi1) as IH2.
+        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
+        destruct IH2 as [Hv2 Hi2]. simpl in Hv2.
+        destruct v2 as [|i|]; try discriminate. simpl.
+        split; auto. apply res_vt_ok, byte_at_vt.
+      + (* T-Cond *)
+        specialize (IHe F rho sg u G e0 TBool mu0 Hwf H0 He Hi) as IH0.
+        destruct (eval_e n F rho sg e0) as [[[v0|err] sg1]| |]; simpl in *; try tauto.
+        destruct IH0 as [Hv0 Hi1]. simpl in Hv0. apply vtype_bool in Hv0 as [[|] ->].
+        * exact (IHe F rho sg1 u G e1 t0 mu1 Hwf H1 He Hi1).
+        * exact (IHe F rho sg1 u G e2 t0 mu2 Hwf H2 He Hi1).
       + specialize (IHe F rho sg u G e1 TBool mu1 Hwf H1 He Hi) as IH1.
         destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
         destruct IH1 as [Hv1 Hi1]. simpl in Hv1. apply vtype_bool in Hv1 as [[|] ->]; simpl.
@@ -901,15 +896,13 @@ Lemma getter_path_ty : forall t args ks,
   getter_path t args = Some ks ->
   exists t', path_ty_from t ks = Some t' /\ is_value_type t' = true.
 Proof.
-  induction t as [| | |kt _ vt IH]; intros args ks H; destruct args as [|a args];
-    simpl in H; try discriminate.
-  - injection H as <-. eexists; split; reflexivity.
-  - injection H as <-. eexists; split; reflexivity.
-  - injection H as <-. eexists; split; reflexivity.
-  - destruct (vtype_ok kt a); [|discriminate].
+  induction t as [| | | | |kt _ vt IH]; intros args ks H; destruct args as [|a args];
+    simpl in H; try discriminate;
+    try (injection H as <-; eexists; split; reflexivity).
+  destruct (vtype_ok kt a); [|discriminate].
     destruct (key_of a) as [z|]; [|discriminate].
-    destruct (getter_path vt args) as [ks'|] eqn:E; [|discriminate].
-    injection H as <-. simpl. eauto.
+  destruct (getter_path vt args) as [ks'|] eqn:E; [|discriminate].
+  injection H as <-. simpl. eauto.
 Qed.
 
 Section TxSafety.
