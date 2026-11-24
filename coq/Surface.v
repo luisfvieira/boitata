@@ -12,15 +12,32 @@
     - [lv op= e] é um comando ([SsOpAssign]); [lv++] e [lv--] chegam como
       [lv += 1] e [lv -= 1].
 
-    O fragmento é o da forma anotada (M1 e o incremento 1 da F3b). Ficam de
-    fora [b.length] de [bytesM], que a forma anotada não representa (o solc
-    avalia [b]), e strings literais fora das mensagens de [require] e
+    - os tipos podem nomear structs e enums declarados no contrato
+      ([SyNamed]); campos são acessados pelo nome e membros de enum por
+      [E.V].
+
+    O fragmento é o da forma anotada (M1 e os incrementos 1 e 3a da F3b).
+    Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
+    (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
     parser. Retornos sem nome usam o nome vazio, como na forma anotada. *)
 
 From Stdlib Require Import ZArith String List.
 From SolPbt Require Import Syntax.
 Import ListNotations.
+
+(** ** Tipos *)
+
+Inductive sty : Type :=
+| SyBool
+| SyUint (n : Z)
+| SyInt (n : Z)
+| SyBytes (m : Z)
+| SyAddress
+| SyMapping (k v : sty)
+| SyNamed (x : ident)                    (** struct ou enum declarado no contrato *)
+| SyArray (t : sty) (n : Z)
+| SyDArray (t : sty).
 
 (** ** Expressões *)
 
@@ -36,15 +53,18 @@ Inductive sexpr : Type :=
 | SxOr (e1 e2 : sexpr)
 | SxCond (e0 e1 e2 : sexpr)
 | SxIndex (e1 e2 : sexpr)                (** mapeamento ou [bytesM] *)
-| SxConv (t : ty) (e : sexpr)            (** conversão explícita [T(e)] *)
-| SxMin (t : ty)                         (** [type(T).min] *)
-| SxMax (t : ty)                         (** [type(T).max] *)
+| SxConv (t : sty) (e : sexpr)           (** conversão explícita [T(e)] *)
+| SxMin (t : sty)                        (** [type(T).min] *)
+| SxMax (t : sty)                        (** [type(T).max] *)
+| SxField (e : sexpr) (fl : ident)       (** [e.fl] *)
+| SxEnumVal (en v : ident)               (** [E.V] *)
+| SxLength (e : sexpr)                   (** [e.length] de um array *)
 | SxCall (f : ident) (args : list sexpr).
 
 (** ** Comandos *)
 
 Inductive sstmt : Type :=
-| SsDecl (t : ty) (x : ident) (init : option sexpr)
+| SsDecl (t : sty) (x : ident) (init : option sexpr)
 | SsAssign (lv e : sexpr)
 | SsOpAssign (op : binop) (lv e : sexpr)   (** [lv op= e] *)
 | SsCall (f : ident) (args : list sexpr)
@@ -57,33 +77,48 @@ Inductive sstmt : Type :=
 | SsReturn (e : option sexpr)
 | SsRequire (e : sexpr) (m : rmsg)
 | SsRevert (m : rmsg)
-| SsAssert (e : sexpr).
+| SsAssert (e : sexpr)
+| SsDelete (lv : sexpr)
+| SsPush (lv : sexpr) (e : option sexpr)
+| SsPop (lv : sexpr).
 
 (** ** Declarações *)
 
+Record sstruct_decl : Type := mkSStruct {
+  st_name : ident;
+  st_fields : list (ident * sty)
+}.
+
+Record senum_decl : Type := mkSEnum {
+  en_name : ident;
+  en_members : list ident
+}.
+
 Record svar_decl : Type := mkSVar {
   sv_name : ident;
-  sv_type : ty;
+  sv_type : sty;
   sv_vis : visibility;
   sv_init : option sexpr
 }.
 
 Record sfun_decl : Type := mkSFun {
   sf_name : ident;
-  sf_params : list (ident * ty);
-  sf_rets : list (ident * ty);
+  sf_params : list (ident * sty);
+  sf_rets : list (ident * sty);
   sf_vis : visibility;
   sf_mut : mutability;
   sf_body : list sstmt
 }.
 
 Record sctor_decl : Type := mkSCtor {
-  sk_params : list (ident * ty);
+  sk_params : list (ident * sty);
   sk_body : list sstmt
 }.
 
 Record scontract : Type := mkSContract {
   sc_name : ident;
+  sc_structs : list sstruct_decl;
+  sc_enums : list senum_decl;
   sc_vars : list svar_decl;
   sc_funs : list sfun_decl;
   sc_ctor : option sctor_decl
@@ -109,6 +144,9 @@ Section SexprInd.
   Hypothesis HConv : forall t e, P e -> P (SxConv t e).
   Hypothesis HMin : forall t, P (SxMin t).
   Hypothesis HMax : forall t, P (SxMax t).
+  Hypothesis HField : forall e fl, P e -> P (SxField e fl).
+  Hypothesis HEnumVal : forall en v, P (SxEnumVal en v).
+  Hypothesis HLength : forall e, P e -> P (SxLength e).
   Hypothesis HCall : forall f args, Forall P args -> P (SxCall f args).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
@@ -127,6 +165,9 @@ Section SexprInd.
     | SxConv t e1 => HConv t e1 (sexpr_ind' e1)
     | SxMin t => HMin t
     | SxMax t => HMax t
+    | SxField e1 fl => HField e1 fl (sexpr_ind' e1)
+    | SxEnumVal en v => HEnumVal en v
+    | SxLength e1 => HLength e1 (sexpr_ind' e1)
     | SxCall f args =>
         HCall f args
           ((fix go (l : list sexpr) : Forall P l :=
@@ -153,6 +194,9 @@ Section SstmtInd.
   Hypothesis HRequire : forall e m, P (SsRequire e m).
   Hypothesis HRevert : forall m, P (SsRevert m).
   Hypothesis HAssert : forall e, P (SsAssert e).
+  Hypothesis HDelete : forall lv, P (SsDelete lv).
+  Hypothesis HPush : forall lv e, P (SsPush lv e).
+  Hypothesis HPop : forall lv, P (SsPop lv).
 
   Fixpoint sstmt_ind' (s : sstmt) : P s :=
     let fix go (l : list sstmt) : Forall P l :=
@@ -175,5 +219,8 @@ Section SstmtInd.
     | SsRequire e m => HRequire e m
     | SsRevert m => HRevert m
     | SsAssert e => HAssert e
+    | SsDelete lv => HDelete lv
+    | SsPush lv e => HPush lv e
+    | SsPop lv => HPop lv
     end.
 End SstmtInd.

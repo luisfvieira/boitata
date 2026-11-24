@@ -3,6 +3,7 @@ pragma solidity ^0.8.27;
 
 import {Base} from "./Base.sol";
 import {ValueTypes} from "examples/ValueTypes.sol";
+import {Registry} from "examples/Registry.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -103,5 +104,99 @@ contract ExamplesF3bTest is Base {
     function test_f3bBadIntArgument() public {
         bytes memory data = abi.encodeWithSelector(v.negate.selector, uint256(128));
         expectRevert(address(v), data, "");
+    }
+}
+
+/// Confirma no EVM os resultados que os testes Haskell do incremento 3a da F3b
+/// (hs/solpbt-core/test/Main.hs, grupo "Registry") esperam do interpretador extraído para
+/// examples/Registry.sol. O estado inicial é o mesmo: alice cria a tarefa 0 e bob a tarefa 1.
+contract ExamplesF3bRegistryTest is Base {
+    Registry internal r;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+
+    function setUp() public {
+        r = new Registry();
+        vm.prank(alice);
+        require(r.add() == 0, "add alice");
+        vm.prank(bob);
+        require(r.add() == 1, "add bob");
+    }
+
+    function ret(bytes memory callData, bytes memory expected) internal {
+        expectReturn(address(r), callData, expected);
+    }
+
+    function asAlice(bytes memory callData) internal {
+        vm.prank(alice);
+        (bool ok,) = address(r).call(callData);
+        require(ok, "call failed");
+    }
+
+    function test_registryAdd() public {
+        ret(abi.encodeCall(r.count, ()), abi.encode(uint256(2)));
+        ret(abi.encodeCall(r.nextId, ()), abi.encode(uint32(2)));
+        ret(abi.encodeCall(r.ownedCount, (alice)), abi.encode(uint256(1)));
+        ret(abi.encodeCall(r.tasks, (0)), abi.encode(uint32(0), alice, uint8(0)));
+        ret(abi.encodeCall(r.tasks, (1)), abi.encode(uint32(1), bob, uint8(0)));
+    }
+
+    function test_registryGetterOutOfRange() public {
+        expectRevert(address(r), abi.encodeCall(r.tasks, (2)), "");
+        expectRevert(address(r), abi.encodeCall(r.slots, (4)), "");
+    }
+
+    function test_registryFinish() public {
+        vm.prank(bob);
+        expectRevert(address(r), abi.encodeCall(r.finish, (0)), errorData("not owner"));
+        asAlice(abi.encodeCall(r.finish, (0)));
+        ret(abi.encodeCall(r.statusOf, (0)), abi.encode(uint8(1)));
+        vm.prank(alice);
+        expectRevert(address(r), abi.encodeCall(r.finish, (0)), errorData("not open"));
+    }
+
+    function test_registryScores() public {
+        asAlice(abi.encodeCall(r.score, (0, 2, 7)));
+        ret(abi.encodeCall(r.scoreOf, (0, 2)), abi.encode(uint8(7)));
+        expectPanic(address(r), abi.encodeCall(r.score, (0, 3, 1)), 0x32);
+        expectPanic(address(r), abi.encodeCall(r.scoreOf, (5, 0)), 0x32);
+    }
+
+    function test_registryEnumConversion() public {
+        asAlice(abi.encodeCall(r.setStatus, (1, 2)));
+        ret(abi.encodeCall(r.statusOf, (1)), abi.encode(uint8(2)));
+        expectPanic(address(r), abi.encodeCall(r.setStatus, (1, 3)), 0x21);
+    }
+
+    function test_registryDeepCopy() public {
+        asAlice(abi.encodeCall(r.score, (0, 2, 7)));
+        asAlice(abi.encodeCall(r.finish, (0)));
+        asAlice(abi.encodeCall(r.copy, (0, 1)));
+        ret(abi.encodeCall(r.tasks, (1)), abi.encode(uint32(0), alice, uint8(1)));
+        asAlice(abi.encodeCall(r.score, (0, 2, 9)));
+        ret(abi.encodeCall(r.scoreOf, (1, 2)), abi.encode(uint8(7)));
+        ret(abi.encodeCall(r.scoreOf, (0, 2)), abi.encode(uint8(9)));
+    }
+
+    function test_registryDelete() public {
+        asAlice(abi.encodeCall(r.score, (1, 0, 4)));
+        asAlice(abi.encodeCall(r.clear, (1)));
+        ret(abi.encodeCall(r.tasks, (1)), abi.encode(uint32(0), address(0), uint8(0)));
+        ret(abi.encodeCall(r.scoreOf, (1, 0)), abi.encode(uint8(0)));
+        ret(abi.encodeCall(r.count, ()), abi.encode(uint256(2)));
+    }
+
+    function test_registryPop() public {
+        asAlice(abi.encodeCall(r.removeLast, ()));
+        asAlice(abi.encodeCall(r.removeLast, ()));
+        ret(abi.encodeCall(r.count, ()), abi.encode(uint256(0)));
+        expectPanic(address(r), abi.encodeCall(r.removeLast, ()), 0x31);
+        ret(abi.encodeCall(r.ownedCount, (alice)), abi.encode(uint256(1)));
+    }
+
+    function test_registrySlots() public {
+        asAlice(abi.encodeCall(r.setSlot, (3, 500)));
+        ret(abi.encodeCall(r.slots, (3)), abi.encode(uint16(500)));
+        expectPanic(address(r), abi.encodeCall(r.setSlot, (4, 1)), 0x32);
     }
 }

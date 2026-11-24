@@ -26,10 +26,10 @@ Extraction "../hs/solpbt-core/extracted/Extracted.hs"
   (* type checker *)
   typecheck check_contract check_fun check_var check_ctor type_of check_stmt
   (* elaboração (ADR 0010) *)
-  elaborate elab_program elab_contract header elab_var elab_fun elab_ctor
+  elaborate elab_program elab_contract header elab_var elab_fun elab_ctor tdecls_ok resolve
   (* valores e estado *)
   fits_uint wrap_uint fits wrap adjust eval_binop eval_unop eval_conv conv_ok byte_at
   vtype_ok wf_ty zero_value
-  default_storage read_storage getter_path dispatch has_code
+  default_storage read_storage getter_read getter_sig dispatch has_code
   (* testes dos realizadores *)
   z_quot z_rem z_land z_lor z_lxor.

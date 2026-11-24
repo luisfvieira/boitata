@@ -139,6 +139,9 @@ seus campos, exceto mapeamentos e arrays:
 \[
 \mathsf{G}(\tau) = ([\,], \locd{\tau}{\lmem}) \text{ nos demais casos.}
 \]
+\noindent Um índice fora do comprimento atual de um array faz o getter reverter \emph{sem
+dados}, e não com $\sx{Panic}(\texttt{0x32})$ como o acesso $a[i]$
+[Storage: \texttt{test\_getterOutOfRange}].
 
 \paragraph{Tuplas.} $\jexp{\Gamma}{(e_1, \dots, e_n)}{\ttup{\theta_1, \dots, \theta_n}}
 {\bigsqcup_i \mu_i}$ quando $\jexp{\Gamma}{e_i}{\theta_i}{\mu_i}$. Expressões de tipo tupla só

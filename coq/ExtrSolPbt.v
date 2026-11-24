@@ -46,6 +46,12 @@ Extract Constant ZMap.t "a" => "Data.Map.Strict.Map Prelude.Integer a".
 Extract Inlined Constant ZMap.empty => "Data.Map.Strict.empty".
 Extract Inlined Constant ZMap.get => "(\m k -> Data.Map.Strict.lookup k m)".
 Extract Inlined Constant ZMap.set => "(\m k v -> Data.Map.Strict.insert k v m)".
+Extract Inlined Constant ZMap.mapi => "Data.Map.Strict.mapMaybeWithKey".
+(** [mapi_aux] só existe para definir [mapi] sobre listas; a extração o gera
+    como dependência, mas o código extraído nunca o chama. *)
+Extract Constant ZMap.mapi_aux =>
+  "(\_ _ _ -> Prelude.error ""ZMap.mapi_aux: use ZMap.mapi"")".
+Extract Inlined Constant ZMap.union => "Data.Map.Strict.union".
 
 Extract Constant SMap.t "a" => "Data.Map.Strict.Map Prelude.String a".
 Extract Inlined Constant SMap.empty => "Data.Map.Strict.empty".

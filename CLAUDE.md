@@ -26,7 +26,8 @@ de execução.
 - Mapas finitos no Coq só pelas operações de `coq/Maps.v` (`empty`, `get`, `set`, `restrict`),
   que a extração realiza com `Data.Map`. Nunca dependa da representação em lista (ADR 0006).
 - A formalização cobre o fragmento do marco M1 e os incrementos já feitos da F3b (tipos valor:
-  ADR 0009; elaboração da forma concreta em `coq/Elab.v`: ADR 0010). O restante do MiniSol
+  ADR 0009; elaboração da forma concreta em `coq/Elab.v`: ADR 0010; arrays, structs e enums em
+  storage: ADR 0011). O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
 - Programas Haskell são escritos na forma concreta (`SolPbt.Core.Build`) e elaborados pelo

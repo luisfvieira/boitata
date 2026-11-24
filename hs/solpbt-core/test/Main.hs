@@ -4,7 +4,8 @@ import qualified Data.Map.Strict as Map
 import Annotated (elabExampleTests, typecheckTests)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Sexpr, Sstmt, Stmt (..),
+import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Scontract,
+                           Sexpr, Sfun_decl, Sstmt, Stmt (..),
                            Xres (..), elabContract, evalBinop, zLand, zLor, zLxor, zQuot, zRem)
 import qualified SolPbt.Core.Interp as I
 import SolPbt.Core.World
@@ -20,6 +21,7 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "MyTokenM1" tokenTests
   , testGroup "AdoptionM1" adoptionTests
   , testGroup "ValueTypes (F3b: tipos valor e operadores)" valueTypesTests
+  , testGroup "Registry (F3b: arrays, structs e enums em storage)" registryTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -161,7 +163,7 @@ apiTests =
         ["transfer", "approve", "transferFrom", "mint", "totalSupply", "minter", "balanceOf"
         , "allowance"]
       lookup "allowance" [(entryName e, (entryParams e, entryReturns e)) | e <- entries]
-        @?= Just ([TAddress, TAddress], [uint256])
+        @?= Just ([TAddress, TAddress], [TUint 256])
       lookup "mint" [(entryName e, entryMutability e) | e <- entries] @?= Just Nonpayable
   , testCase "deploy usa endereços distintos" $ do
       let w0 = world [myTokenM1]
@@ -265,58 +267,143 @@ valueTypesTests =
       vt "negate" [int 128] @?= Reverted RevertEmpty
   ]
 
+-- * Registry (incremento 3a)
+
+-- | Registry implantado por alice, com uma tarefa de alice (0) e uma de bob (1).
+registryWorld :: (Address, World)
+registryWorld =
+  let (o0, a, w0) = deploy alice "Registry" [] (world [registry])
+      (o1, w1) = call alice a "add" [] w0
+      (o2, w2) = call bob a "add" [] w1
+  in case (o0, o1, o2) of
+       (Success [], Success [VInt 0], Success [VInt 1]) -> (a, w2)
+       _ -> error ("Registry: " <> show (o0, o1, o2))
+
+registryTests :: [TestTree]
+registryTests =
+  [ testCase "add: push, ponteiro de storage e getter da struct" $ do
+      q "count" [] w0 @?= Success [uint 2]
+      q "nextId" [] w0 @?= Success [uint 2]
+      q "ownedCount" [address alice] w0 @?= Success [uint 1]
+      q "tasks" [uint 0] w0 @?= Success [uint 0, address alice, uint 0]
+      q "tasks" [uint 1] w0 @?= Success [uint 1, address bob, uint 0]
+  , testCase "getter fora do comprimento reverte sem dados" $ do
+      q "tasks" [uint 2] w0 @?= Reverted RevertEmpty
+      q "slots" [uint 4] w0 @?= Reverted RevertEmpty
+  , testCase "finish: enum, require e escrita pelo ponteiro" $ do
+      fst (call bob a "finish" [uint 0] w0) @?= Reverted (RevertError "not owner")
+      let (o, w1) = call alice a "finish" [uint 0] w0
+      o @?= Success []
+      q "statusOf" [uint 0] w1 @?= Success [uint 1]
+      fst (call alice a "finish" [uint 0] w1) @?= Reverted (RevertError "not open")
+  , testCase "array fixo dentro da struct: Panic(0x32) fora da faixa" $ do
+      let (o, w1) = call alice a "score" [uint 0, uint 2, uint 7] w0
+      o @?= Success []
+      q "scoreOf" [uint 0, uint 2] w1 @?= Success [uint 7]
+      fst (call alice a "score" [uint 0, uint 3, uint 1] w0) @?= Reverted (RevertPanic 0x32)
+      q "scoreOf" [uint 5, uint 0] w0 @?= Reverted (RevertPanic 0x32)
+  , testCase "conversão para enum: Panic(0x21) fora da faixa" $ do
+      let (o, w1) = call alice a "setStatus" [uint 1, uint 2] w0
+      o @?= Success []
+      q "statusOf" [uint 1] w1 @?= Success [uint 2]
+      fst (call alice a "setStatus" [uint 1, uint 3] w0) @?= Reverted (RevertPanic 0x21)
+  , testCase "cópia de storage para storage é profunda" $ do
+      let (_, w1) = call alice a "score" [uint 0, uint 2, uint 7] w0
+          (_, w2) = call alice a "finish" [uint 0] w1
+          (o, w3) = call alice a "copy" [uint 0, uint 1] w2
+          (_, w4) = call alice a "score" [uint 0, uint 2, uint 9] w3
+      o @?= Success []
+      q "tasks" [uint 1] w3 @?= Success [uint 0, address alice, uint 1]
+      q "scoreOf" [uint 1, uint 2] w4 @?= Success [uint 7]
+      q "scoreOf" [uint 0, uint 2] w4 @?= Success [uint 9]
+  , testCase "delete zera a struct, inclusive o array fixo" $ do
+      let (_, w1) = call alice a "score" [uint 1, uint 0, uint 4] w0
+          (o, w2) = call alice a "clear" [uint 1] w1
+      o @?= Success []
+      q "tasks" [uint 1] w2 @?= Success [uint 0, address 0, uint 0]
+      q "scoreOf" [uint 1, uint 0] w2 @?= Success [uint 0]
+      q "count" [] w2 @?= Success [uint 2]
+  , testCase "pop até esvaziar: Panic(0x31)" $ do
+      let (o1, w1) = call alice a "removeLast" [] w0
+          (o2, w2) = call alice a "removeLast" [] w1
+      (o1, o2) @?= (Success [], Success [])
+      q "count" [] w2 @?= Success [uint 0]
+      fst (call alice a "removeLast" [] w2) @?= Reverted (RevertPanic 0x31)
+      q "ownedCount" [address alice] w2 @?= Success [uint 1]
+  , testCase "array fixo público" $ do
+      let (o, w1) = call alice a "setSlot" [uint 3, uint 500] w0
+      o @?= Success []
+      q "slots" [uint 3] w1 @?= Success [uint 500]
+      fst (call alice a "setSlot" [uint 4, uint 1] w0) @?= Reverted (RevertPanic 0x32)
+  ]
+  where
+    (a, w0) = registryWorld
+    q f args = query alice a f args
+
 -- * Elaboração
 
 -- | A expressão anotada de @return e@ numa função pura com os parâmetros e o
 -- tipo de retorno dados ('Nothing' se não se elabora).
-elabRet :: [(String, Ty)] -> Ty -> Sexpr -> Maybe Expr
+elabRet :: [(String, Sty)] -> Sty -> Sexpr -> Maybe Expr
 elabRet ps t e = case elabContract (contract "T" [] [fun "f" ps [("", t)] Public Pure [ret e]] Nothing) of
   Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SReturn (Just e')]] _) -> Just e'
   _ -> Nothing
 
 -- | Elabora e cria o mundo para um contrato com uma única função.
-oneFun :: [(String, Ty)] -> [(String, Ty)] -> [Sstmt] -> Either TypeError World
+oneFun :: [(String, Sty)] -> [(String, Sty)] -> [Sstmt] -> Either TypeError World
 oneFun ps rs body = newWorldFromSource [contract "T" [] [fun "f" ps rs Public Pure body] Nothing]
+
+-- | Um contrato com a struct @P { uint8 x; bool ok; }@, o enum @S { A, B, C }@ e um
+-- array dinâmico de @P@ em storage, mais a função dada.
+withTypes :: [Sfun_decl] -> Scontract
+withTypes fs = contractT "T"
+  [struct "P" [("x", uint8), ("ok", boolT)]]
+  [enum "S" ["A", "B", "C"]]
+  [ stateVar Public (dynArray (named "P")) "ps" Nothing
+  , stateVar Public (named "S") "s" Nothing
+  , stateVar Public (arrayOf uint8 3) "fixed" Nothing
+  ]
+  fs Nothing
 
 elabTests :: [TestTree]
 elabTests =
   [ testCase "tipo comum com literal: x + 300 com x : uint8 tem tipo uint16" $
       elabRet [("x", uint8)] (uintN 16) (add (var "x") (lit 300))
-        @?= Just (EBin BAdd u16 Chk (EConv uint8 u16 (EVar "x")) (ELit u16 (VInt 300)))
+        @?= Just (EBin BAdd a16 Chk (EConv a8 a16 (EVar "x")) (ELit a16 (VInt 300)))
   , testCase "x += 300 com x : uint8 é rejeitado" $
       isElabError (oneFun [] [] [decl0 uint8 "x", var "x" +=: lit 300]) @?= True
   , testCase "expressões literais são calculadas: 2**256 - 1" $
       elabRet [] uint256 (sub (pow (lit 2) (lit 256)) (lit 1))
-        @?= Just (ELit uint256 (VInt uintMax))
+        @?= Just (ELit a256 (VInt uintMax))
   , testCase "R-LITERAL: divisão não exata e intermediário com 512 bits" $ do
       elabRet [] uint256 (divE (lit 5) (lit 2)) @?= Nothing
       elabRet [] uint256 (add (sub (pow (lit 2) (lit 512)) (pow (lit 2) (lit 512))) (lit 1))
         @?= Nothing
   , testCase "comparação entre literais usa o tipo comum: 1 == 1, mas não -1 < 300" $ do
-      elabRet [] TBool (eq (lit 1) (lit 1))
-        @?= Just (EBin BEq uint8 Chk (ELit uint8 (VInt 1)) (ELit uint8 (VInt 1)))
-      elabRet [] TBool (lt (neg (lit 1)) (lit 300)) @?= Nothing
+      elabRet [] boolT (eq (lit 1) (lit 1))
+        @?= Just (EBin BEq a8 Chk (ELit a8 (VInt 1)) (ELit a8 (VInt 1)))
+      elabRet [] boolT (lt (neg (lit 1)) (lit 300)) @?= Nothing
   , testCase "literal deslocado por não literal tem tipo uint256" $
       elabRet [("n", uint8)] uint256 (shl (lit 1) (var "n"))
-        @?= Just (EBin BShl uint256 Chk (ELit uint256 (VInt 1)) (EVar "n"))
+        @?= Just (EBin BShl a256 Chk (ELit a256 (VInt 1)) (EVar "n"))
   , testCase "base e expoente literais grandes demais" $ do
       elabRet [("n", uint256)] uint256 (shl (pow (lit 2) (lit 300)) (var "n")) @?= Nothing
       elabRet [("x", uint256)] uint256 (pow (var "x") (pow (lit 2) (lit 300))) @?= Nothing
   , testCase "expoente literal recebe o tipo móvel" $
       elabRet [("x", uint256)] uint256 (pow (var "x") (lit 2))
-        @?= Just (EBin BExp uint256 Chk (EVar "x") (ELit uint8 (VInt 2)))
+        @?= Just (EBin BExp a256 Chk (EVar "x") (ELit a8 (VInt 2)))
   , testCase "condicional: c ? 1 : 300 tem tipo uint16" $
-      elabRet [("c", TBool)] (uintN 16) (cond (var "c") (lit 1) (lit 300))
-        @?= Just (ECond (EVar "c") (ELit u16 (VInt 1)) (ELit u16 (VInt 300)))
+      elabRet [("c", boolT)] (uintN 16) (cond (var "c") (lit 1) (lit 300))
+        @?= Just (ECond (EVar "c") (ELit a16 (VInt 1)) (ELit a16 (VInt 300)))
   , testCase "conversões de literais" $ do
-      elabRet [] TAddress addressZero @?= Just (ELit TAddress (VInt 0))
-      elabRet [] (bytesN 2) (conv (bytesN 2) (hex 4 0x1234)) @?= Just (ELit (bytesN 2) (VInt 0x1234))
+      elabRet [] addressT addressZero @?= Just (ELit TAddress (VInt 0))
+      elabRet [] (bytesN 2) (conv (bytesN 2) (hex 4 0x1234)) @?= Just (ELit (TBytes 2) (VInt 0x1234))
       elabRet [] (bytesN 2) (conv (bytesN 2) (hex 2 0x12)) @?= Nothing
       elabRet [] uint8 (conv uint8 (lit 256)) @?= Nothing
-      elabRet [] (intN 8) (neg (lit 128)) @?= Just (ELit (intN 8) (VInt (-128)))
+      elabRet [] (intN 8) (neg (lit 128)) @?= Just (ELit (TInt 8) (VInt (-128)))
   , testCase "type(T).min e type(T).max" $ do
-      elabRet [] uint8 (typeMax uint8) @?= Just (ELit uint8 (VInt 255))
-      elabRet [] (intN 8) (typeMin (intN 8)) @?= Just (ELit (intN 8) (VInt (-128)))
+      elabRet [] uint8 (typeMax uint8) @?= Just (ELit a8 (VInt 255))
+      elabRet [] (intN 8) (typeMin (intN 8)) @?= Just (ELit (TInt 8) (VInt (-128)))
   , testCase "sem tipo comum: int8 + 200" $
       elabRet [("a", intN 8)] (intN 16) (add (var "a") (lit 200)) @?= Nothing
   , testCase "unchecked dá modo Wrap" $
@@ -325,7 +412,7 @@ elabTests =
                [unchecked [var "r" =: add (var "a") (lit 1)]]] Nothing] of
         Right w -> case worldProgram w of
           [I.MkContract _ _ [MkFun _ _ _ _ _ [SUnchecked [SAssign _ e]]] _] ->
-            e @?= EBin BAdd uint8 Wrap (EVar "a") (ELit uint8 (VInt 1))
+            e @?= EBin BAdd a8 Wrap (EVar "a") (ELit a8 (VInt 1))
           _ -> assertFailure "forma inesperada"
         Left e -> assertFailure (renderTypeError e)
   , testCase "índice literal fora de bytes2 é rejeitado na elaboração" $
@@ -338,14 +425,62 @@ elabTests =
   , testCase "a elaboração rejeita e aponta a função" $
       oneFun [("x", uint8)] [("r", uint8)] [var "r" =: add (var "x") (lit 300)]
         `rejectsWith` ElaborationFailed "T" ["f"]
+    -- incremento 3a: structs, arrays e enums em storage
+  , testCase "campo pelo nome, enum pelo membro e comprimento" $ do
+      let pT = TStruct "P" [a8, TBool]
+          sT = TEnum "S" 3
+      case elabContract (withTypes
+             [ fun "f" [("i", uint256)] [("", uint8)] Public View
+                 [ret (field (st "ps" ! var "i") "x")]
+             , fun "g" [] [("", named "S")] Public Pure [ret (enumVal "S" "C")]
+             , fun "h" [] [("", uint256)] Public View [ret (lengthE (st "ps"))] ]) of
+        Just (I.MkContract _ _ [ MkFun _ _ _ _ _ [SReturn (Just e1)]
+                               , MkFun _ _ _ _ _ [SReturn (Just e2)]
+                               , MkFun _ _ _ _ _ [SReturn (Just e3)] ] _) -> do
+          e1 @?= EField (EArrIdx (EState "ps") (EVar "i")) 0
+          e2 @?= ELit sT (VInt 2)
+          e3 @?= ELength (EState "ps")
+          _ <- pure pT
+          pure ()
+        other -> assertFailure ("forma inesperada: " <> show other)
+  , testCase "o contrato com tipos é bem tipado" $
+      assertRightW (newWorldFromSource [withTypes []])
+  , testCase "índice literal fora de um array fixo é rejeitado" $
+      newWorldFromSource [withTypes [fun "f" [] [("", uint8)] Public View
+        [ret (st "fixed" ! lit 3)]]]
+        `rejectsWith` ElaborationFailed "T" ["f"]
+  , testCase "push com o tipo do elemento" $ do
+      assertRightW (newWorldFromSource [withTypes [fun "f" [] [] Public Nonpayable
+        [push0 (st "ps")]]])
+      newWorldFromSource [withTypes [fun "f" [] [] Public Nonpayable [push (st "ps") (lit 1)]]]
+        `rejectsWith` ElaborationFailed "T" ["f"]
+  , testCase "literal converte para enum só dentro da faixa" $ do
+      assertRightW (newWorldFromSource [withTypes [fun "f" [] [("", named "S")] Public Pure
+        [ret (conv (named "S") (lit 2))]]])
+      newWorldFromSource [withTypes [fun "f" [] [("", named "S")] Public Pure
+        [ret (conv (named "S") (lit 3))]]]
+        `rejectsWith` ElaborationFailed "T" ["f"]
+  , testCase "struct recursiva e nomes de tipos repetidos são rejeitados" $ do
+      newWorldFromSource [contractT "T" [struct "R" [("next", named "R")]] []
+        [stateVar Internal (named "R") "r" Nothing] [] Nothing]
+        `rejectsWith` ElaborationFailed "T" ["tipos"]
+      newWorldFromSource [contractT "T" [struct "X" [("a", uint8)]] [enum "X" ["A"]] [] [] Nothing]
+        `rejectsWith` ElaborationFailed "T" ["tipos"]
+  , testCase "R-SHADOW: local com o nome de um tipo" $
+      newWorldFromSource [withTypes [fun "f" [("P", uint8)] [] Public Pure []]]
+        `rejectsWith` ElaborationFailed "T" ["tipos"]
   ]
   where
-    u16 = uintN 16
+    a8 = TUint 8
+    a16 = TUint 16
+    a256 = TUint 256
     isElabError (Left (ElaborationFailed _ _)) = True
     isElabError _ = False
     rejectsWith r err = case r of
       Left e -> e @?= err
       Right _ -> assertFailure "esperava erro"
+    assertRightW (Right _) = pure ()
+    assertRightW (Left e) = assertFailure (renderTypeError e)
 
 -- * Realizadores
 
@@ -380,6 +515,16 @@ realizerTests =
   , testProperty "Data.Map: get após set (outra chave)" $
       \(m :: [(Integer, Int)]) k k' v -> k /= k' ==>
         Map.lookup k' (Map.insert k v (Map.fromList m)) === Map.lookup k' (Map.fromList m)
+  , testProperty "Data.Map: mapMaybeWithKey realiza ZMap.mapi (ZMap.get_mapi)" $
+      \(m :: [(Integer, Int)]) k (d :: Int) ->
+        let mm = Map.fromList m
+            f key v = if even (key + fromIntegral v) then Just (v + d) else Nothing
+        in Map.lookup k (Map.mapMaybeWithKey f mm) === (Map.lookup k mm >>= f k)
+  , testProperty "Data.Map: union realiza ZMap.union (ZMap.get_union)" $
+      \(m1 :: [(Integer, Int)]) (m2 :: [(Integer, Int)]) k ->
+        let a = Map.fromList m1; b = Map.fromList m2
+        in Map.lookup k (Map.union a b)
+             === maybe (Map.lookup k b) Just (Map.lookup k a)
   , testProperty "Data.Map: intersection realiza SMap.restrict" $
       \(m :: [(String, Int)]) (d :: [(String, Bool)]) k ->
         let mm = Map.fromList m; dd = Map.fromList d
@@ -387,12 +532,12 @@ realizerTests =
              === (if Map.member k dd then Map.lookup k mm else Nothing)
   , testProperty "divisão checked em uint8 (Values.eval_binop)" $
       forAll (choose (0, 255)) $ \a -> forAll (choose (0, 255)) $ \b ->
-        evalBinop BDiv uint8 Chk (VInt a) (VInt b)
+        evalBinop BDiv (TUint 8) Chk (VInt a) (VInt b)
           === Just (if b == 0 then XRev (RPanic 0x12) else XOk (VInt (a `quot` b)))
   , testProperty "soma checked e unchecked em uint8" $
       forAll (choose (0, 255)) $ \a -> forAll (choose (0, 255)) $ \b ->
-        evalBinop BAdd uint8 Chk (VInt a) (VInt b)
+        evalBinop BAdd (TUint 8) Chk (VInt a) (VInt b)
           === Just (if a + b <= 255 then XOk (VInt (a + b)) else XRev (RPanic 0x11))
-        .&&. evalBinop BAdd uint8 Wrap (VInt a) (VInt b)
+        .&&. evalBinop BAdd (TUint 8) Wrap (VInt a) (VInt b)
           === Just (XOk (VInt ((a + b) `mod` 256)))
   ]

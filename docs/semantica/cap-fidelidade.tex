@@ -81,11 +81,14 @@ A F3 transcreve esta parte para \texttt{coq/}, por enquanto no fragmento do marc
 \texttt{bool}, $\tuint{N}$, \texttt{address}, mapeamentos, funções e chamadas internas,
 \texttt{require}/\texttt{revert}/\texttt{assert} com mensagem literal, laços, construtor e
 transações (ADR~0006). O primeiro incremento da F3b acrescenta $\tint{N}$, $\tbytes{M}$, os
-operadores sobre tipos valor, $\sx{conv}$, o acesso a byte e o condicional (ADR~0009). A
+operadores sobre tipos valor, $\sx{conv}$, o acesso a byte e o condicional (ADR~0009); o
+incremento 3a, arrays, structs e enums em storage, com \kw{delete}, \texttt{push},
+\texttt{pop}, cópia de storage para storage e ponteiros de storage (ADR~0011). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
-forma concreta para a anotada também está em Rocq (ADR~0010). O restante do
-MiniSol entra nos próximos incrementos da F3b.
+forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
+nomeado carrega a sua definição, e toda expressão de tipo referência denota storage (a memória
+é o incremento 3b). O restante do MiniSol entra nos próximos incrementos da F3b.
 
 \begin{center}
 \small
@@ -94,6 +97,8 @@ MiniSol entra nos próximos incrementos da F3b.
 especificação & Rocq \\
 \midrule
 valores, storage, $\Phi$, $\varepsilon$, $o$ & \texttt{Values.v}, \texttt{State.v} \\
+\textsf{lê}, \textsf{escreve}, \textsf{limpa}, \textsf{atrib}, \textsf{push}, \textsf{pop}, $\mathsf{G}$ &
+  \texttt{State.v}: \texttt{read\_sv}, \texttt{update\_sv}, \texttt{clear\_sv}, \texttt{assign\_sv}, \texttt{push\_sv}, \texttt{pop\_sv}, \texttt{getter\_sig}, \texttt{getter\_read} \\
 $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
   \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
@@ -114,7 +119,11 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
 \noindent Diferenças de forma, todas equivalentes para programas bem tipados:
 \begin{itemize}[nosep]
   \item \textsf{carrega} escolhe entre ler o valor e devolver o caminho pela forma da árvore
-        de storage, e não pelo tipo anotado da expressão;
+        de storage, e não pelo tipo anotado da expressão; pelo mesmo motivo, arrays fixos e
+        dinâmicos têm construtores distintos ($\sx{fix}$ e $\sx{dyn}$), e \textsf{limpa} e
+        \textsf{atrib} são calculadas sobre a árvore, sem o tipo;
+  \item os elementos de arrays em storage são esparsos: posições ausentes valem o padrão, e um
+        array fixo grande não ocupa nada até ser escrito;
   \item o esquema de propagação de revert vira uma regra por premissa que pode reverter, e
         \texttt{require}/\texttt{assert} têm uma regra para cada valor da condição;
   \item o corpo de funções e construtores é uma lista de comandos, executada como bloco;

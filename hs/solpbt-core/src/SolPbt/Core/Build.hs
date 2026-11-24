@@ -9,11 +9,18 @@ module SolPbt.Core.Build
   ( -- * Tipos
     Visibility (..)
   , Mutability (..)
+  , Sty
   , uint256
   , uint8
   , uintN
   , intN
   , bytesN
+  , boolT
+  , addressT
+  , mapping
+  , arrayOf
+  , dynArray
+  , named
     -- * Expressões
   , lit
   , hex
@@ -52,6 +59,9 @@ module SolPbt.Core.Build
   , cond
   , typeMin
   , typeMax
+  , field
+  , enumVal
+  , lengthE
     -- * Comandos
   , decl
   , decl0
@@ -70,26 +80,49 @@ module SolPbt.Core.Build
   , requireMsg
   , revertMsg
   , assert
+  , delete
+  , push
+  , push0
+  , pop
     -- * Declarações
   , stateVar
   , fun
   , ctor
   , contract
+  , contractT
+  , struct
+  , enum
     -- * Elaboração
   , elaborated
   ) where
 
 import SolPbt.Core.Interp
 
-uint256, uint8 :: Ty
-uint256 = TUint 256
-uint8 = TUint 8
+uint256, uint8, boolT, addressT :: Sty
+uint256 = SyUint 256
+uint8 = SyUint 8
+boolT = SyBool
+addressT = SyAddress
 
 -- | @uintN@, @intN@ e @bytesM@.
-uintN, intN, bytesN :: Integer -> Ty
-uintN = TUint
-intN = TInt
-bytesN = TBytes
+uintN, intN, bytesN :: Integer -> Sty
+uintN = SyUint
+intN = SyInt
+bytesN = SyBytes
+
+-- | @mapping(K => V)@, @T[n]@ e @T[]@.
+mapping :: Sty -> Sty -> Sty
+mapping = SyMapping
+
+arrayOf :: Sty -> Integer -> Sty
+arrayOf = SyArray
+
+dynArray :: Sty -> Sty
+dynArray = SyDArray
+
+-- | Uma struct ou um enum declarado no contrato ('contractT').
+named :: String -> Sty
+named = SyNamed
 
 -- | Literal decimal.
 lit :: Integer -> Sexpr
@@ -105,7 +138,7 @@ litBool = SxBool
 
 -- | @address(0)@.
 addressZero :: Sexpr
-addressZero = conv TAddress (lit 0)
+addressZero = conv addressT (lit 0)
 
 -- | Um nome: variável local, parâmetro ou variável de estado (a elaboração
 -- resolve). 'st' é o mesmo construtor, para destacar variáveis de estado.
@@ -157,7 +190,7 @@ andE = SxAnd
 orE = SxOr
 
 -- | Conversão explícita @T(e)@.
-conv :: Ty -> Sexpr -> Sexpr
+conv :: Sty -> Sexpr -> Sexpr
 conv = SxConv
 
 -- | @c ? a : b@.
@@ -165,14 +198,26 @@ cond :: Sexpr -> Sexpr -> Sexpr -> Sexpr
 cond = SxCond
 
 -- | @type(T).min@ e @type(T).max@.
-typeMin, typeMax :: Ty -> Sexpr
+typeMin, typeMax :: Sty -> Sexpr
 typeMin = SxMin
 typeMax = SxMax
 
-decl :: Ty -> String -> Sexpr -> Sstmt
+-- | @e.fl@.
+field :: Sexpr -> String -> Sexpr
+field = SxField
+
+-- | @E.V@.
+enumVal :: String -> String -> Sexpr
+enumVal = SxEnumVal
+
+-- | @e.length@ de um array.
+lengthE :: Sexpr -> Sexpr
+lengthE = SxLength
+
+decl :: Sty -> String -> Sexpr -> Sstmt
 decl t x e = SsDecl t x (Just e)
 
-decl0 :: Ty -> String -> Sstmt
+decl0 :: Sty -> String -> Sstmt
 decl0 t x = SsDecl t x Nothing
 
 -- | Atribuição.
@@ -223,20 +268,46 @@ revertMsg = SsRevert . MStr
 assert :: Sexpr -> Sstmt
 assert = SsAssert
 
-stateVar :: Visibility -> Ty -> String -> Maybe Sexpr -> Svar_decl
+-- | @delete lv@, @lv.push(e)@, @lv.push()@ e @lv.pop()@.
+delete :: Sexpr -> Sstmt
+delete = SsDelete
+
+push :: Sexpr -> Sexpr -> Sstmt
+push lv e = SsPush lv (Just e)
+
+push0 :: Sexpr -> Sstmt
+push0 lv = SsPush lv Nothing
+
+pop :: Sexpr -> Sstmt
+pop = SsPop
+
+stateVar :: Visibility -> Sty -> String -> Maybe Sexpr -> Svar_decl
 stateVar vis t x = MkSVar x t vis
 
 -- | @fun nome parâmetros retornos visibilidade mutabilidade corpo@. Um retorno
 -- sem nome usa o nome vazio.
-fun :: String -> [(String, Ty)] -> [(String, Ty)] -> Visibility -> Mutability -> [Sstmt]
+fun :: String -> [(String, Sty)] -> [(String, Sty)] -> Visibility -> Mutability -> [Sstmt]
     -> Sfun_decl
 fun = MkSFun
 
-ctor :: [(String, Ty)] -> [Sstmt] -> Sctor_decl
+ctor :: [(String, Sty)] -> [Sstmt] -> Sctor_decl
 ctor = MkSCtor
 
+-- | Contrato sem declarações de tipos.
 contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
-contract = MkSContract
+contract n = MkSContract n [] []
+
+-- | Contrato com structs e enums.
+contractT :: String -> [Sstruct_decl] -> [Senum_decl] -> [Svar_decl] -> [Sfun_decl]
+          -> Maybe Sctor_decl -> Scontract
+contractT = MkSContract
+
+-- | @struct S { T1 f1; ... }@ e @enum E { V1, ... }@.
+struct :: String -> [(String, Sty)] -> Sstruct_decl
+struct = MkSStruct
+
+enum :: String -> [String] -> Senum_decl
+enum = MkSEnum
 
 -- | A elaboração de um contrato escrito com estes construtores. Erro se ele
 -- não se elabora (o type checker ainda decide se a forma anotada é bem
@@ -246,4 +317,4 @@ elaborated c = case elabContract c of
   Just c' -> c'
   Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
   where
-    MkSContract name _ _ _ = c
+    MkSContract name _ _ _ _ _ = c

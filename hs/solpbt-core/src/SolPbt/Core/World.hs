@@ -56,6 +56,9 @@ module SolPbt.Core.World
     -- * Leitura do estado
   , getter
   , readVar
+  , readPath
+  , arrayLength
+  , Selector (..)
   , mappingEntries
   , codeAt
     -- * Interface externa
@@ -90,7 +93,8 @@ data TypeError
   = DuplicateContracts [String]
   | ElaborationFailed String [String]
     -- ^ contrato e as declarações que não se elaboram (forma concreta mal
-    -- tipada: tipo comum indefinido, literal que não cabe, conversão inválida...)
+    -- tipada: tipo comum indefinido, literal que não cabe, conversão
+    -- inválida...); @["tipos"]@ quando o problema são as declarações de tipos
   | IllTypedContract String [String]
     -- ^ contrato e as declarações rejeitadas; lista vazia quando o problema
     -- são os nomes dos membros (repetidos ou iguais a um contrato)
@@ -126,14 +130,18 @@ newWorld p
 newWorldFromSource :: Sprogram -> Either TypeError World
 newWorldFromSource sp = traverse elab sp >>= newWorld
   where
-    elab c@(MkSContract n vs fs k) = case elabContract c of
+    elab c@(MkSContract n _ _ vs fs k) = case elabContract c of
       Just c' -> Right c'
       Nothing -> Left (ElaborationFailed n bad)
       where
-        h = header c
-        bad = [x | v@(MkSVar x _ _ _) <- vs, Nothing <- [elabVar h v]]
-          <> [f | d@(MkSFun f _ _ _ _ _) <- fs, Nothing <- [elabFun h d]]
-          <> ["constructor" | Just d <- [k], Nothing <- [elabCtor h d]]
+        bad
+          | not (tdeclsOk c) = ["tipos"]
+          | otherwise = case header c of
+              Nothing -> ["tipos"]
+              Just h ->
+                [x | v@(MkSVar x _ _ _) <- vs, Nothing <- [elabVar c h v]]
+                <> [f | d@(MkSFun f _ _ _ _ _) <- fs, Nothing <- [elabFun c h d]]
+                <> ["constructor" | Just d <- [k], Nothing <- [elabCtor c h d]]
 
 defaultBlock :: Block
 defaultBlock = MkBlock 1 1 0
@@ -320,10 +328,27 @@ getter addr f args w = case query 0 addr f args w of
 readVar :: Address -> String -> [Value] -> World -> Maybe Value
 readVar addr s keys w = do
   ks <- traverse keyOf keys
+  readPath addr s (map SelKey ks) w
+
+-- | Lê diretamente o storage seguindo seletores: chaves de mapeamento
+-- ('SelKey', já codificadas), campos de struct ('SelField', pelo índice) e
+-- índices de array ('SelIdx', sem verificar o comprimento). 'Nothing' se o
+-- caminho não leva a um valor escalar.
+readPath :: Address -> String -> [Selector] -> World -> Maybe Value
+readPath addr s ks w = do
   sv <- readStorage (worldState w) addr s ks
   case sv of
     SVal v -> Just v
-    SMap _ _ -> Nothing
+    _ -> Nothing
+
+-- | Comprimento do array no caminho dado.
+arrayLength :: Address -> String -> [Selector] -> World -> Maybe Integer
+arrayLength addr s ks w = do
+  sv <- readStorage (worldState w) addr s ks
+  case sv of
+    SFix _ n _ -> Just n
+    SDyn _ n _ -> Just n
+    _ -> Nothing
 
 -- | Entradas com valor escalar do mapeamento @s@ do contrato em @addr@
 -- (depois das chaves @keys@): a chave codificada como inteiro e o valor.
@@ -334,13 +359,13 @@ readVar addr s keys w = do
 mappingEntries :: Address -> String -> [Value] -> World -> Maybe [(Integer, Value)]
 mappingEntries addr s keys w = do
   ks <- traverse keyOf keys
-  sv <- readStorage (worldState w) addr s ks
+  sv <- readStorage (worldState w) addr s (map SelKey ks)
   case sv of
     SMap _ m -> traverse scalar (Map.toList m)
-    SVal _ -> Nothing
+    _ -> Nothing
   where
     scalar (k, SVal v) = Just (k, v)
-    scalar (_, SMap _ _) = Nothing
+    scalar _ = Nothing
 
 -- | Nome do contrato implantado em @addr@.
 codeAt :: Address -> World -> Maybe String
@@ -367,15 +392,13 @@ externalInterface :: Contract -> [EntrySig]
 externalInterface c@(MkContract _ vs fs _) =
   [ EntrySig n FunctionEntry (map snd ps) (map snd rs) m
   | MkFun n ps rs _ m _ <- fs, isFun (dispatch c n) ]
-  <> [ EntrySig n GetterEntry keys [final] View
-     | MkVar n t _ _ <- vs, isGetter (dispatch c n), let (keys, final) = getterSig t ]
+  <> [ EntrySig n GetterEntry keys rets View
+     | MkVar n t _ _ <- vs, isGetter (dispatch c n), let (keys, rets) = getterSig t ]
   where
     isFun (Just (EntFun _)) = True
     isFun _ = False
     isGetter (Just (EntGetter _)) = True
     isGetter _ = False
-    getterSig (TMapping k v) = let (ks, r) = getterSig v in (k : ks, r)
-    getterSig t = ([], t)
 
 findContract :: String -> World -> Maybe Contract
 findContract n w = find ((== n) . cName) (worldProgram w)

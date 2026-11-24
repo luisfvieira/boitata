@@ -113,6 +113,14 @@ Inductive eval_expr (F : frame)
     eval_expr F rho sg e1 (XOk (VBool false)) sg1 ->
     eval_expr F rho sg1 e2 (XRev err) sg2 ->
     eval_expr F rho sg (EOr e1 e2) (XRev err) sg2
+| E_Length : forall rho sg e s ks sg1 sv n,
+    eval_expr F rho sg e (XOk (VPtr s ks)) sg1 ->
+    read_storage sg1 (fr_this F) s ks = Some sv ->
+    sv_length sv = Some n ->
+    eval_expr F rho sg (ELength e) (XOk (VInt n)) sg1
+| E_LengthRev : forall rho sg e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    eval_expr F rho sg (ELength e) (XRev err) sg1
 | E_Call : forall rho sg f args vs sg1 v sg2,
     eval_list F rho sg args (XOk vs) sg1 ->
     call_fun F sg1 f vs (XOk [v]) sg2 ->
@@ -144,6 +152,35 @@ with eval_place (F : frame)
     eval_expr F rho sg1 e2 (XRev err) sg2 ->
     eval_place F rho sg (EIndex e1 e2) (XRev err) sg2
 
+(** L-CampoS e L-IdxS: o índice é verificado contra o comprimento no momento
+    em que o caminho é criado. *)
+| L_Field : forall rho sg e i s ks sg1,
+    eval_expr F rho sg e (XOk (VPtr s ks)) sg1 ->
+    eval_place F rho sg (EField e i) (XOk (PSt s (ks ++ [SelField i]))) sg1
+| L_FieldRev : forall rho sg e i err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    eval_place F rho sg (EField e i) (XRev err) sg1
+| L_Idx : forall rho sg e1 e2 s ks sg1 i sg2 sv n,
+    eval_expr F rho sg e1 (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e2 (XOk (VInt i)) sg2 ->
+    read_storage sg2 (fr_this F) s ks = Some sv ->
+    sv_length sv = Some n ->
+    (0 <=? i) && (i <? n) = true ->
+    eval_place F rho sg (EArrIdx e1 e2) (XOk (PSt s (ks ++ [SelIdx i]))) sg2
+| L_IdxOut : forall rho sg e1 e2 s ks sg1 i sg2 sv n,
+    eval_expr F rho sg e1 (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e2 (XOk (VInt i)) sg2 ->
+    read_storage sg2 (fr_this F) s ks = Some sv ->
+    sv_length sv = Some n ->
+    (0 <=? i) && (i <? n) = false ->
+    eval_place F rho sg (EArrIdx e1 e2) (XRev (RPanic panic_index)) sg2
+| L_IdxRev1 : forall rho sg e1 e2 err sg1,
+    eval_expr F rho sg e1 (XRev err) sg1 ->
+    eval_place F rho sg (EArrIdx e1 e2) (XRev err) sg1
+| L_IdxRev2 : forall rho sg e1 e2 s ks sg1 err sg2,
+    eval_expr F rho sg e1 (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e2 (XRev err) sg2 ->
+    eval_place F rho sg (EArrIdx e1 e2) (XRev err) sg2
 with eval_list (F : frame)
   : locals -> state -> list expr -> xres (list value) -> state -> Prop :=
 | EL_Nil : forall rho sg,
@@ -273,6 +310,65 @@ with exec_stmt (F : frame)
     eval_expr F rho sg e (XRev err) sg1 ->
     exec_stmt F ys rho sg (SAssert e) (ORev err) rho sg1
 
+(** S-Del: [apaga]. *)
+| S_Delete : forall ys rho sg lv l sg1 rho' sg2,
+    eval_place F rho sg lv (XOk l) sg1 ->
+    delete F rho sg1 l = Some (rho', sg2) ->
+    exec_stmt F ys rho sg (SDelete lv) ONorm rho' sg2
+| S_DeleteRev : forall ys rho sg lv err sg1,
+    eval_place F rho sg lv (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SDelete lv) (ORev err) rho sg1
+(** S-Push: o array é avaliado como expressão (vale o seu caminho), depois o
+    valor; um valor de tipo referência é copiado do storage. *)
+| S_Push0 : forall ys rho sg lv s ks sg1 sv sv' sg2,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    read_storage sg1 (fr_this F) s ks = Some sv ->
+    push_sv None sv = Some (Some sv') ->
+    update_storage sg1 (fr_this F) s ks (fun _ => Some sv') = Some sg2 ->
+    exec_stmt F ys rho sg (SPush lv None) ONorm rho sg2
+| S_Push0Full : forall ys rho sg lv s ks sg1 sv,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    read_storage sg1 (fr_this F) s ks = Some sv ->
+    push_sv None sv = Some None ->
+    exec_stmt F ys rho sg (SPush lv None) (ORev (RPanic panic_alloc)) rho sg1
+| S_Push : forall ys rho sg lv e s ks sg1 v sg2 y sv sv' sg3,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e (XOk v) sg2 ->
+    src_sval F sg2 v = Some y ->
+    read_storage sg2 (fr_this F) s ks = Some sv ->
+    push_sv (Some y) sv = Some (Some sv') ->
+    update_storage sg2 (fr_this F) s ks (fun _ => Some sv') = Some sg3 ->
+    exec_stmt F ys rho sg (SPush lv (Some e)) ONorm rho sg3
+| S_PushFull : forall ys rho sg lv e s ks sg1 v sg2 y sv,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e (XOk v) sg2 ->
+    src_sval F sg2 v = Some y ->
+    read_storage sg2 (fr_this F) s ks = Some sv ->
+    push_sv (Some y) sv = Some None ->
+    exec_stmt F ys rho sg (SPush lv (Some e)) (ORev (RPanic panic_alloc)) rho sg2
+| S_PushRev1 : forall ys rho sg lv oe err sg1,
+    eval_expr F rho sg lv (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SPush lv oe) (ORev err) rho sg1
+| S_PushRev2 : forall ys rho sg lv e s ks sg1 err sg2,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    eval_expr F rho sg1 e (XRev err) sg2 ->
+    exec_stmt F ys rho sg (SPush lv (Some e)) (ORev err) rho sg2
+(** S-Pop: [Panic(0x31)] num array vazio. *)
+| S_Pop : forall ys rho sg lv s ks sg1 sv sv' sg2,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    read_storage sg1 (fr_this F) s ks = Some sv ->
+    pop_sv sv = Some (Some sv') ->
+    update_storage sg1 (fr_this F) s ks (fun _ => Some sv') = Some sg2 ->
+    exec_stmt F ys rho sg (SPop lv) ONorm rho sg2
+| S_PopEmpty : forall ys rho sg lv s ks sg1 sv,
+    eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
+    read_storage sg1 (fr_this F) s ks = Some sv ->
+    pop_sv sv = Some None ->
+    exec_stmt F ys rho sg (SPop lv) (ORev (RPanic panic_pop)) rho sg1
+| S_PopRev : forall ys rho sg lv err sg1,
+    eval_expr F rho sg lv (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SPop lv) (ORev err) rho sg1
+
 with exec_stmts (F : frame)
   : list ident -> locals -> state -> list stmt -> outcome -> locals -> state -> Prop :=
 | SS_Nil : forall ys rho sg,
@@ -373,24 +469,25 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
     dispatch C f = Some (EntFun fd) ->
     args_ok (fd_params fd) args = false ->
     exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
-(** M4: getter. *)
-| Tx_Getter : forall sg from to f args b acc cn C vd ks v,
+(** M4: getter ([getter_read]); um revert não altera o estado. *)
+| Tx_Getter : forall sg from to f args b acc cn C vd sv vs,
     tx_valid_common sg from b && valid_addr to = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntGetter vd) ->
-    getter_path (vd_type vd) args = Some ks ->
-    read_storage sg to (vd_name vd) ks = Some (SVal v) ->
-    exec_tx P sg (TxCall from to f args b) (TxSuccess [v]) sg
-| Tx_GetterBadArgs : forall sg from to f args b acc cn C vd,
+    read_storage sg to (vd_name vd) [] = Some sv ->
+    getter_read (vd_type vd) sv args = Some (XOk vs) ->
+    exec_tx P sg (TxCall from to f args b) (TxSuccess vs) sg
+| Tx_GetterRev : forall sg from to f args b acc cn C vd sv err,
     tx_valid_common sg from b && valid_addr to = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntGetter vd) ->
-    getter_path (vd_type vd) args = None ->
-    exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
+    read_storage sg to (vd_name vd) [] = Some sv ->
+    getter_read (vd_type vd) sv args = Some (XRev err) ->
+    exec_tx P sg (TxCall from to f args b) (TxReverted err) sg
 (** Sem entrada com esse nome (no M1 não há [fallback]). *)
 | Tx_NoEntry : forall sg from to f args b acc cn C,
     tx_valid_common sg from b && valid_addr to = true ->

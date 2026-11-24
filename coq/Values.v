@@ -25,17 +25,26 @@ Definition valid_bytes (m : Z) : bool := (1 <=? m) && (m <=? 32).
 
 Definition is_value_type (t : ty) : bool :=
   match t with
-  | TMapping _ _ => false
+  | TMapping _ _ | TStruct _ _ | TArray _ _ | TDArray _ => false
   | _ => true
   end.
 
-(** Tipos bem formados: larguras válidas e chaves de mapeamento de tipo valor. *)
+(** Tipos bem formados: larguras válidas, chaves de mapeamento de tipo valor,
+    enums com 1 a 256 membros, structs com ao menos um campo e arrays fixos
+    com ao menos um elemento (seção "Boa formação"). *)
 Fixpoint wf_ty (t : ty) : bool :=
   match t with
   | TBool | TAddress => true
   | TUint n | TInt n => valid_width n
   | TBytes m => valid_bytes m
   | TMapping k v => is_value_type k && wf_ty k && wf_ty v
+  | TEnum _ n => (1 <=? n) && (n <=? 256)
+  | TStruct _ fs =>
+      negb (List.length fs =? 0)%nat &&
+      (fix go (l : list ty) : bool :=
+         match l with [] => true | t1 :: l' => wf_ty t1 && go l' end) fs
+  | TArray t1 n => (1 <=? n) && (n <? 2 ^ 256) && wf_ty t1
+  | TDArray t1 => wf_ty t1
   end.
 
 Definition wf_vty (t : ty) : bool := is_value_type t && wf_ty t.
@@ -45,16 +54,48 @@ Fixpoint ty_eqb (t1 t2 : ty) : bool :=
   | TBool, TBool | TAddress, TAddress => true
   | TUint n1, TUint n2 | TInt n1, TInt n2 | TBytes n1, TBytes n2 => Z.eqb n1 n2
   | TMapping k1 v1, TMapping k2 v2 => ty_eqb k1 k2 && ty_eqb v1 v2
+  | TEnum e1 n1, TEnum e2 n2 => String.eqb e1 e2 && Z.eqb n1 n2
+  | TStruct s1 fs1, TStruct s2 fs2 =>
+      String.eqb s1 s2 &&
+      (fix go (l1 l2 : list ty) : bool :=
+         match l1, l2 with
+         | [], [] => true
+         | a1 :: l1', a2 :: l2' => ty_eqb a1 a2 && go l1' l2'
+         | _, _ => false
+         end) fs1 fs2
+  | TArray a1 n1, TArray a2 n2 => ty_eqb a1 a2 && Z.eqb n1 n2
+  | TDArray a1, TDArray a2 => ty_eqb a1 a2
   | _, _ => false
   end.
 
-Lemma ty_eqb_spec : forall t1 t2, reflect (t1 = t2) (ty_eqb t1 t2).
+Lemma ty_eqb_iff : forall t1 t2, ty_eqb t1 t2 = true <-> t1 = t2.
 Proof.
-  induction t1; destruct t2; simpl; try (constructor; congruence);
-    try (match goal with |- reflect _ (Z.eqb ?a ?b) =>
-           destruct (Z.eqb_spec a b); constructor; congruence end).
-  destruct (IHt1_1 t2_1), (IHt1_2 t2_2); simpl; constructor; congruence.
+  induction t1 using ty_ind'; destruct t2; simpl;
+    try (split; [discriminate | congruence]); try (split; reflexivity);
+    try (rewrite Z.eqb_eq; split; congruence).
+  - rewrite andb_true_iff, IHt1_1, IHt1_2. split; [intros [-> ->] | intro H; inversion H];
+      auto.
+  - rewrite andb_true_iff, String.eqb_eq, Z.eqb_eq. split; [intros [-> ->] | intro H;
+      inversion H]; auto.
+  - rewrite andb_true_iff, String.eqb_eq.
+    assert (Hl : forall l2,
+      (fix go (l1 l2 : list ty) : bool :=
+          match l1, l2 with
+          | [], [] => true
+          | a1 :: l1', a2 :: l2' => ty_eqb a1 a2 && go l1' l2'
+          | _, _ => false
+          end) fs l2 = true <-> fs = l2).
+    { induction H as [|a fs' Ha Hfs IH]; intros [|b l2];
+        try (split; [discriminate | congruence]); [split; reflexivity|].
+      rewrite andb_true_iff, Ha, IH. split; [intros [-> ->] | intro E; inversion E]; auto. }
+    rewrite Hl. split; [intros [-> ->] | intro E; inversion E]; auto.
+  - rewrite andb_true_iff, IHt1, Z.eqb_eq. split; [intros [-> ->] | intro E; inversion E];
+      auto.
+  - rewrite IHt1. split; [intros -> | intro E; inversion E]; auto.
 Qed.
+
+Lemma ty_eqb_spec : forall t1 t2, reflect (t1 = t2) (ty_eqb t1 t2).
+Proof. intros. apply iff_reflect. symmetry. apply ty_eqb_iff. Qed.
 
 Lemma ty_eqb_refl : forall t, ty_eqb t t = true.
 Proof. intro t. destruct (ty_eqb_spec t t); congruence. Qed.
@@ -74,7 +115,7 @@ Definition is_bytes (t : ty) : bool :=
   match t with TBytes _ => true | _ => false end.
 
 Definition is_ordered (t : ty) : bool :=
-  match t with TUint _ | TInt _ | TBytes _ | TAddress => true | _ => false end.
+  match t with TUint _ | TInt _ | TBytes _ | TAddress | TEnum _ _ => true | _ => false end.
 
 (** ** Faixas dos tipos valor *)
 
@@ -98,6 +139,7 @@ Definition fits (t : ty) (z : Z) : bool :=
   match t with
   | TInt n => fits_int n z
   | TUint _ | TBytes _ | TAddress => fits_uint (bits t) z
+  | TEnum _ n => (0 <=? z) && (z <? n)
   | _ => false
   end.
 
@@ -105,7 +147,7 @@ Definition fits (t : ty) (z : Z) : bool :=
 Definition vtype_ok (t : ty) (v : value) : bool :=
   match t, v with
   | TBool, VBool _ => true
-  | (TUint _ | TInt _ | TBytes _ | TAddress), VInt z => fits t z
+  | (TUint _ | TInt _ | TBytes _ | TAddress | TEnum _ _), VInt z => fits t z
   | _, _ => false
   end.
 
@@ -127,6 +169,9 @@ Inductive revdata : Type :=
 Definition panic_assert : Z := 1.      (** 0x01 *)
 Definition panic_overflow : Z := 17.   (** 0x11 *)
 Definition panic_div : Z := 18.        (** 0x12 *)
+Definition panic_enum : Z := 33.       (** 0x21 *)
+Definition panic_pop : Z := 49.        (** 0x31 *)
+Definition panic_alloc : Z := 65.      (** 0x41 *)
 Definition panic_index : Z := 50.      (** 0x32 *)
 
 (** Resultado de uma avaliação que pode reverter. *)
@@ -249,7 +294,8 @@ Definition eval_unop (op : unop) (t : ty) (m : mode) (v : value) : option (xres 
 
 (** [τ1 ⇝ₑ τ2] (seção "Conversões explícitas") entre tipos valor não literais,
     no fragmento: as regras CE-Impl (sem literais), CE-Int, CE-Bytes, CE-UB e
-    CE-Addr. Na forma anotada, as conversões implícitas também são [conv]. *)
+    CE-Addr, e CE-Enum entre inteiros sem sinal e enums. Na forma anotada, as
+    conversões implícitas também são [conv]. *)
 Definition conv_ok (t1 t2 : ty) : bool :=
   match t1, t2 with
   | TBool, TBool | TAddress, TAddress => true
@@ -259,6 +305,8 @@ Definition conv_ok (t1 t2 : ty) : bool :=
   | TUint n, TBytes m | TBytes m, TUint n => n =? 8 * m
   | TUint n, TAddress | TAddress, TUint n => n =? addr_bits
   | TBytes m, TAddress | TAddress, TBytes m => 8 * m =? addr_bits
+  | TUint _, TEnum _ _ | TEnum _ _, TUint _ => true
+  | TEnum e1 n1, TEnum e2 n2 => String.eqb e1 e2 && (n1 =? n2)
   | _, _ => false
   end.
 
@@ -271,14 +319,18 @@ Definition conv_int (t1 t2 : ty) (z : Z) : Z :=
   | _, _ => if is_int t1 && is_int t2 then wrap t2 z else z
   end.
 
-(** O resultado é um [xres] porque conversões para enums (incremento
-    posterior) podem reverter com [Panic(0x21)]. *)
+(** Uma conversão para enum reverte com [Panic(0x21)] fora da faixa. *)
 Definition eval_conv (t1 t2 : ty) (v : value) : option (xres value) :=
   if conv_ok t1 t2 then
     match t1, v with
     | TBool, VBool b => Some (XOk (VBool b))
     | TBool, _ => None
-    | _, VInt z => Some (XOk (VInt (conv_int t1 t2 z)))
+    | _, VInt z =>
+        match t2 with
+        | TEnum _ n =>
+            Some (if (0 <=? z) && (z <? n) then XOk (VInt z) else XRev (RPanic panic_enum))
+        | _ => Some (XOk (VInt (conv_int t1 t2 z)))
+        end
     | _, _ => None
     end
   else None.
@@ -481,6 +533,7 @@ Proof.
   destruct t; simpl in *; try discriminate; try reflexivity;
     try (apply (zero_fits (TUint n)) || apply (zero_fits (TInt n))
          || apply (zero_fits (TBytes m)); auto).
+  apply andb_true_iff in Hw as [H1 _]. apply Z.leb_le in H1. apply Z.ltb_lt. lia.
 Qed.
 
 Lemma key_of_value_type : forall t v,
@@ -722,6 +775,18 @@ Qed.
 Lemma fits_vt : forall t z, fits t z = true -> vtype_ok t (VInt z) = true.
 Proof. intros [] z H; simpl in *; try discriminate; exact H. Qed.
 
+Lemma enum_uint_fits : forall e n' n z,
+  wf_ty (TEnum e n') = true -> valid_width n = true -> fits (TEnum e n') z = true ->
+  fits (TUint n) z = true.
+Proof.
+  intros e n' n z Hw Hn H. simpl in *.
+  apply andb_true_iff in Hw as [_ Hw]. apply Z.leb_le in Hw.
+  apply andb_true_iff in H as [Ha Hb]. apply Z.leb_le in Ha. apply Z.ltb_lt in Hb.
+  pose proof (valid_width_ge8 _ Hn).
+  assert (2 ^ 8 <= 2 ^ n) by (apply Z.pow_le_mono_r; lia).
+  unfold fits_uint. apply andb_true_iff. split; [apply Z.leb_le | apply Z.ltb_lt]; lia.
+Qed.
+
 Theorem conv_safe : forall t1 t2 v,
   conv_ok t1 t2 = true -> wf_vty t1 = true -> wf_vty t2 = true -> vtype_ok t1 v = true ->
   exists r, eval_conv t1 t2 v = Some r /\ res_vt t2 r.
@@ -731,10 +796,13 @@ Proof.
   unfold eval_conv. rewrite Hc.
   destruct t1, t2; simpl in Hc; try discriminate;
     destruct v; try discriminate H; eexists; (split; [reflexivity|]);
+    try (match goal with |- res_vt _ (if ?c then _ else _) => destruct c eqn:Ee end;
+         [intros v' Hv'; injection Hv' as <-; apply fits_vt; exact Ee | apply rev_vt]);
     intros v' Hv'; injection Hv' as <-; try reflexivity; apply fits_vt;
     unfold conv_int; cbn [is_int andb];
     first
       [ exact H
+      | solve [eapply enum_uint_fits; eauto]
       | apply (wrap_fits (TUint _) z); auto
       | apply (wrap_fits (TInt _) z); auto
       | apply bytes_conv_fits; auto

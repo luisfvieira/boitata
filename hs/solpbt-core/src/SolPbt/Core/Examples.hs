@@ -11,6 +11,7 @@ module SolPbt.Core.Examples
   , myTokenM1SelfTransfer
   , myTokenM1Unchecked
   , valueTypes
+  , registry
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -19,17 +20,21 @@ module SolPbt.Core.Examples
   , myTokenM1UncheckedSource
     -- ** Tipos valor e operadores (primeiro incremento da F3b)
   , valueTypesSource
+    -- ** Arrays, structs e enums em storage (incremento 3a da F3b)
+  , registrySource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
-myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes :: Contract
+myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry
+  :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
 myTokenM1Unchecked = elaborated myTokenM1UncheckedSource
 valueTypes = elaborated valueTypesSource
+registry = elaborated registrySource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -68,20 +73,20 @@ myTokenM1UncheckedSource = tokenM1 "MyTokenM1Unchecked"
 tokenM1 :: String -> [Sstmt] -> Scontract
 tokenM1 name transferBody = contract name
   [ stateVar Public uint256 "totalSupply" Nothing
-  , stateVar Public TAddress "minter" Nothing
-  , stateVar Public (TMapping TAddress uint256) "balanceOf" Nothing
-  , stateVar Public (TMapping TAddress (TMapping TAddress uint256)) "allowance" Nothing
+  , stateVar Public addressT "minter" Nothing
+  , stateVar Public (mapping addressT uint256) "balanceOf" Nothing
+  , stateVar Public (mapping addressT (mapping addressT uint256)) "allowance" Nothing
   ]
-  [ fun "transfer" [("to", TAddress), ("value", uint256)] okRet Public Nonpayable
+  [ fun "transfer" [("to", addressT), ("value", uint256)] okRet Public Nonpayable
       [ callS "_transfer" [sender, var "to", var "value"]
       , ret (litBool True)
       ]
-  , fun "approve" [("spender", TAddress), ("value", uint256)] okRet Public Nonpayable
+  , fun "approve" [("spender", addressT), ("value", uint256)] okRet Public Nonpayable
       [ requireMsg (ne (var "spender") addressZero) "zero address"
       , st "allowance" ! sender ! var "spender" =: var "value"
       , ret (litBool True)
       ]
-  , fun "transferFrom" [("from", TAddress), ("to", TAddress), ("value", uint256)]
+  , fun "transferFrom" [("from", addressT), ("to", addressT), ("value", uint256)]
       okRet Public Nonpayable
       [ decl uint256 "allowed" (st "allowance" ! var "from" ! sender)
       , requireMsg (ge (var "allowed") (var "value")) "insufficient allowance"
@@ -89,13 +94,13 @@ tokenM1 name transferBody = contract name
       , callS "_transfer" [var "from", var "to", var "value"]
       , ret (litBool True)
       ]
-  , fun "mint" [("to", TAddress), ("value", uint256)] [] Public Nonpayable
+  , fun "mint" [("to", addressT), ("value", uint256)] [] Public Nonpayable
       [ requireMsg (eq sender (st "minter")) "not minter"
       , callS "_mint" [var "to", var "value"]
       ]
-  , fun "_transfer" [("from", TAddress), ("to", TAddress), ("value", uint256)] []
+  , fun "_transfer" [("from", addressT), ("to", addressT), ("value", uint256)] []
       Internal Nonpayable transferBody
-  , fun "_mint" [("to", TAddress), ("value", uint256)] [] Internal Nonpayable
+  , fun "_mint" [("to", addressT), ("value", uint256)] [] Internal Nonpayable
       [ requireMsg (ne (var "to") addressZero) "zero address"
       , st "totalSupply" +=: var "value"
       , st "balanceOf" ! var "to" +=: var "value"
@@ -106,12 +111,12 @@ tokenM1 name transferBody = contract name
     , callS "_mint" [sender, var "initialSupply"]
     ]))
   where
-    okRet = [("ok", TBool)]
+    okRet = [("ok", boolT)]
 
 -- | @examples/AdoptionM1.sol@.
 adoptionM1Source :: Scontract
 adoptionM1Source = contract "AdoptionM1"
-  [ stateVar Public (TMapping uint256 TAddress) "adopters" Nothing ]
+  [ stateVar Public (mapping uint256 addressT) "adopters" Nothing ]
   [ fun "adopt" [("petId", uint256)] [("id", uint256)] Public Nonpayable
       [ requireMsg (le (var "petId") (lit 15)) "invalid pet"
       , st "adopters" ! var "petId" =: sender
@@ -147,7 +152,7 @@ valueTypesSource = contract "ValueTypes"
   , pureFun "toUint16" [("a", i16)] (uintN 16) (conv (uintN 16) (var "a"))
   , pureFun "toInt8" [("a", i16)] i8 (conv i8 (var "a"))
   , pureFun "toInt256" [("a", i16)] (intN 256) (var "a")
-  , pureFun "choose" [("c", TBool), ("a", uint8), ("b", uint8)] uint8
+  , pureFun "choose" [("c", boolT), ("a", uint8), ("b", uint8)] uint8
       (cond (var "c") (var "a") (var "b"))
   , fun "store" [("v", i16)] [] Public Nonpayable
       [ st "last" =: sub (var "v") (lit 1) ]
@@ -160,3 +165,55 @@ valueTypesSource = contract "ValueTypes"
     b2 = bytesN 2
     -- Função pública pura com um retorno sem nome: @return e@.
     pureFun f ps t e = fun f ps [("", t)] Public Pure [ret e]
+
+-- | @examples/Registry.sol@: um array dinâmico de structs (com um array fixo
+-- dentro), um enum, ponteiros de storage, push/pop/delete, cópia de storage
+-- para storage e getters.
+registrySource :: Scontract
+registrySource = contractT "Registry"
+  [ struct "Task"
+      [("id", uintN 32), ("owner", addressT), ("status", named "Status"), ("scores", arrayOf uint8 3)]
+  ]
+  [ enum "Status" ["Open", "Done", "Cancelled"] ]
+  [ stateVar Public (dynArray (named "Task")) "tasks" Nothing
+  , stateVar Internal (mapping addressT (dynArray uint256)) "owned" Nothing
+  , stateVar Public (arrayOf (uintN 16) 4) "slots" Nothing
+  , stateVar Public (uintN 32) "nextId" Nothing
+  ]
+  [ fun "add" [] [("", uint256)] Public Nonpayable
+      [ push0 (st "tasks")
+      , decl (named "Task") "t" (st "tasks" ! lastIndex)
+      , field (var "t") "id" =: st "nextId"
+      , field (var "t") "owner" =: sender
+      , st "nextId" +=: lit 1
+      , push (st "owned" ! sender) lastIndex
+      , ret lastIndex
+      ]
+  , fun "finish" [("i", uint256)] [] Public Nonpayable
+      [ decl (named "Task") "t" (st "tasks" ! var "i")
+      , requireMsg (eq (field (var "t") "owner") sender) "not owner"
+      , requireMsg (eq (field (var "t") "status") (enumVal "Status" "Open")) "not open"
+      , field (var "t") "status" =: enumVal "Status" "Done"
+      ]
+  , fun "score" [("i", uint256), ("k", uint256), ("v", uint8)] [] Public Nonpayable
+      [ field (task "i") "scores" ! var "k" =: var "v" ]
+  , fun "scoreOf" [("i", uint256), ("k", uint256)] [("", uint8)] Public View
+      [ ret (field (task "i") "scores" ! var "k") ]
+  , fun "setStatus" [("i", uint256), ("s", uint8)] [] Public Nonpayable
+      [ field (task "i") "status" =: conv (named "Status") (var "s") ]
+  , fun "statusOf" [("i", uint256)] [("", named "Status")] Public View
+      [ ret (field (task "i") "status") ]
+  , fun "removeLast" [] [] Public Nonpayable [pop (st "tasks")]
+  , fun "clear" [("i", uint256)] [] Public Nonpayable [delete (task "i")]
+  , fun "copy" [("from", uint256), ("to", uint256)] [] Public Nonpayable
+      [ task "to" =: task "from" ]
+  , fun "count" [] [("", uint256)] Public View [ret (lengthE (st "tasks"))]
+  , fun "ownedCount" [("who", addressT)] [("", uint256)] Public View
+      [ ret (lengthE (st "owned" ! var "who")) ]
+  , fun "setSlot" [("i", uint256), ("v", uintN 16)] [] Public Nonpayable
+      [ st "slots" ! var "i" =: var "v" ]
+  ]
+  Nothing
+  where
+    lastIndex = sub (lengthE (st "tasks")) (lit 1)
+    task i = st "tasks" ! var i

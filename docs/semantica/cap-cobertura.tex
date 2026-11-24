@@ -95,10 +95,14 @@ identificador & recurso \\
         inicialização. A conjectura de independência de ordem passa para a F3b (QuickChick) e
         para a F9.
   \item \textbf{F3b.} A F3 formalizou o fragmento do marco M1 (seção~\ref{sec:rocq}), e o
-        primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009). O
+        primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009), e o
+        incremento 3a, arrays, structs e enums em storage (ADR~0011). O
         restante entra em incrementos, na ordem do ADR~0006. A elaboração da forma concreta
         para a anotada está em Rocq (ADR~0010), e cada incremento seguinte a estende.
-        $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada.
+        $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada. No incremento 3a, o
+        getter de uma variável pública precisa devolver só tipos valor (uma struct com campo
+        struct precisa de memória, incremento 3b), e funções públicas só têm parâmetros e
+        retornos de tipo valor.
   \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
         (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os

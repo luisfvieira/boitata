@@ -9,6 +9,7 @@
 module SolPbt.Core.Interp
   ( -- * Sintaxe anotada (@coq/Syntax.v@)
     E.Ty (..)
+  , E.Selector (..)
   , E.Value (..)
   , E.Env_var (..)
   , E.Unop (..)
@@ -25,11 +26,14 @@ module SolPbt.Core.Interp
   , E.Contract (..)
   , E.Program
     -- * Sintaxe concreta e elaboração (@coq/Surface.v@, @coq/Elab.v@)
+  , E.Sty (..)
   , E.Sexpr (..)
   , E.Sstmt (..)
   , E.Svar_decl (..)
   , E.Sfun_decl (..)
   , E.Sctor_decl (..)
+  , E.Sstruct_decl (..)
+  , E.Senum_decl (..)
   , E.Scontract (..)
   , E.Sprogram
   , elaborate
@@ -38,6 +42,8 @@ module SolPbt.Core.Interp
   , elabFun
   , elabCtor
   , header
+  , tdeclsOk
+  , resolveTy
     -- * Estado e transações (@coq/State.v@)
   , E.Revdata (..)
   , E.Xres (..)
@@ -53,6 +59,7 @@ module SolPbt.Core.Interp
   , readStorage
   , keyOf
   , dispatch
+  , getterSig
   , codeOf
     -- * Execução (@coq/Interp.v@)
   , interpTx
@@ -95,6 +102,8 @@ deriving instance Eq E.Binop
 deriving instance Show E.Binop
 deriving instance Eq E.Unop
 deriving instance Show E.Unop
+deriving instance Eq E.Selector
+deriving instance Show E.Selector
 deriving instance Eq E.Env_var
 deriving instance Show E.Env_var
 deriving instance Eq E.Expr
@@ -111,6 +120,12 @@ deriving instance Eq E.Ctor_decl
 deriving instance Show E.Ctor_decl
 deriving instance Eq E.Contract
 deriving instance Show E.Contract
+deriving instance Eq E.Sty
+deriving instance Show E.Sty
+deriving instance Eq E.Sstruct_decl
+deriving instance Show E.Sstruct_decl
+deriving instance Eq E.Senum_decl
+deriving instance Show E.Senum_decl
 deriving instance Eq E.Sexpr
 deriving instance Show E.Sexpr
 deriving instance Eq E.Sstmt
@@ -162,18 +177,27 @@ elaborate = E.elaborate
 elabContract :: E.Scontract -> Maybe E.Contract
 elabContract = E.elab_contract
 
--- | Cabeçalho de um contrato: variáveis e assinaturas, que a elaboração das
--- expressões consulta.
-header :: E.Scontract -> E.Contract
+-- | Cabeçalho de um contrato: variáveis e assinaturas com os tipos resolvidos,
+-- que a elaboração das expressões consulta ('Nothing' se um tipo não se
+-- resolve).
+header :: E.Scontract -> Maybe E.Contract
 header = E.header
 
-elabVar :: E.Contract -> E.Svar_decl -> Maybe E.Var_decl
+-- | Declarações de tipos do contrato bem formadas (nomes distintos, R-SHADOW).
+tdeclsOk :: E.Scontract -> Bool
+tdeclsOk = E.tdecls_ok
+
+-- | Um tipo da forma concreta resolvido com as declarações do contrato.
+resolveTy :: E.Scontract -> E.Sty -> Maybe E.Ty
+resolveTy = E.resolve
+
+elabVar :: E.Scontract -> E.Contract -> E.Svar_decl -> Maybe E.Var_decl
 elabVar = E.elab_var
 
-elabFun :: E.Contract -> E.Sfun_decl -> Maybe E.Fun_decl
+elabFun :: E.Scontract -> E.Contract -> E.Sfun_decl -> Maybe E.Fun_decl
 elabFun = E.elab_fun
 
-elabCtor :: E.Contract -> E.Sctor_decl -> Maybe E.Ctor_decl
+elabCtor :: E.Scontract -> E.Contract -> E.Sctor_decl -> Maybe E.Ctor_decl
 elabCtor = E.elab_ctor
 
 -- | Checagens por declaração, usadas para localizar um erro de tipo.
@@ -190,8 +214,8 @@ checkCtor :: E.Program -> E.Contract -> E.Ctor_decl -> Bool
 checkCtor = E.check_ctor
 
 -- | Lê o valor de storage da variável @s@ do contrato em @addr@, seguindo
--- as chaves de mapeamento já codificadas como inteiros.
-readStorage :: E.State -> Integer -> String -> [Integer] -> Maybe E.Sval
+-- os seletores (chaves de mapeamento já codificadas, campos e índices).
+readStorage :: E.State -> Integer -> String -> [E.Selector] -> Maybe E.Sval
 readStorage = E.read_storage
 
 -- | Codificação de uma chave de mapeamento ([Values.key_of]).
@@ -201,6 +225,10 @@ keyOf = E.key_of
 -- | Entrada externa (função ou getter) de um contrato.
 dispatch :: E.Contract -> String -> Maybe E.Entry
 dispatch = E.dispatch
+
+-- | Parâmetros e retornos do getter de uma variável pública ([State.getter_sig]).
+getterSig :: E.Ty -> ([E.Ty], [E.Ty])
+getterSig = E.getter_sig
 
 -- | Nome do contrato implantado em @addr@, se houver.
 codeOf :: E.State -> Integer -> Maybe String

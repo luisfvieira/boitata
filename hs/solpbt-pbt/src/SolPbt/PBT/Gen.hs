@@ -33,6 +33,7 @@ remember c env = env {envUints = take dictionarySize (nub (new <> envUints env))
       TUint _ -> True
       TInt _ -> True
       TBytes _ -> True
+      TEnum _ _ -> True
       _ -> False
 
 dictionarySize :: Int
@@ -53,7 +54,13 @@ genValue env (TUint n) = VInt <$> genUint (envUints env) n
 genValue env (TInt n) = VInt <$> genInt (envUints env) n
 genValue env (TBytes m) = VInt <$> genUint (envUints env) (8 * m)
 genValue env TAddress = VInt <$> genAddress env
+genValue _ (TEnum _ n) = VInt <$> frequency [(1, elements [0, n - 1]), (2, choose (0, n - 1))]
+-- Parâmetros de funções externas não são de tipo referência (o type checker
+-- rejeita até o incremento 3b); para eles, devolve um valor qualquer.
 genValue _ (TMapping _ _) = pure (VInt 0)
+genValue _ (TStruct _ _) = pure (VInt 0)
+genValue _ (TArray _ _) = pure (VInt 0)
+genValue _ (TDArray _) = pure (VInt 0)
 
 -- | Inteiro de @n@ bits: bordas, pequenos, vizinhos do dicionário ou
 -- uniformes no intervalo todo.
