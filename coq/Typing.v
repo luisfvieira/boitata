@@ -13,7 +13,7 @@
     coincide com esta relação (T4). *)
 
 From Stdlib Require Import ZArith String List Bool.
-From SolPbt Require Import Maps Syntax Values.
+From SolPbt Require Import Maps Syntax Values State.
 Import ListNotations.
 
 (** ** Mutabilidade: [pure ⊏ view ⊏ mut] *)
@@ -62,6 +62,25 @@ Definition lit_index_ok (m : Z) (e : expr) : bool :=
   | _ => true
   end.
 
+(** O tipo dos elementos de um array. *)
+Definition elem_ty (t : ty) : option ty :=
+  match t with TArray et _ | TDArray et => Some et | _ => None end.
+
+(** [temMap(τ)]: [τ] é ou contém um mapeamento. *)
+Fixpoint has_map (t : ty) : bool :=
+  match t with
+  | TMapping _ _ => true
+  | TStruct _ fs =>
+      (fix go (l : list ty) : bool :=
+         match l with [] => false | t1 :: l' => has_map t1 || go l' end) fs
+  | TArray et _ | TDArray et => has_map et
+  | _ => false
+  end.
+
+(** Tipos que um alvo de storage aceita numa atribuição: tipos valor, ou tipos
+    referência sem mapeamentos (copiados com [atrib]). *)
+Definition copyable (t : ty) : bool := is_value_type t || negb (has_map t).
+
 Definition ext_only (v : visibility) : bool :=
   match v with External => true | _ => false end.
 
@@ -80,8 +99,9 @@ Definition fun_eff (C : contract) (f : ident) : bool :=
 Fixpoint eff (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => false
-  | EUn _ _ _ e1 | EConv _ _ e1 => eff C e1
-  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 =>
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 => eff C e1
+  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2
+  | EArrIdx e1 e2 =>
       eff C e1 || eff C e2
   | ECond e0 e1 e2 => eff C e0 || eff C e1 || eff C e2
   | ECall f args => fun_eff C f || existsb (eff C) args
@@ -93,7 +113,7 @@ Fixpoint est (e : expr) : bool :=
   | EUn _ _ _ e1 | EConv _ _ e1 => est e1
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EByteAt _ e1 e2 => est e1 && est e2
   | ECond e0 e1 e2 => est e0 && est e1 && est e2
-  | EState _ | EIndex _ _ | ECall _ _ => false
+  | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ | ELength _ | ECall _ _ => false
   end.
 
 (** R-EFFECTS num grupo: no máximo um membro com efeito, e, se houver um,
@@ -107,8 +127,8 @@ Definition group_ok (C : contract) (g : list expr) : bool :=
 Fixpoint effects_ok (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => true
-  | EUn _ _ _ e1 | EConv _ _ e1 => effects_ok C e1
-  | EBin _ _ _ e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 =>
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 => effects_ok C e1
+  | EBin _ _ _ e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 | EArrIdx e1 e2 =>
       group_ok C [e1; e2] && effects_ok C e1 && effects_ok C e2
   | EAnd e1 e2 | EOr e1 e2 => effects_ok C e1 && effects_ok C e2
   | ECond e0 e1 e2 => effects_ok C e0 && effects_ok C e1 && effects_ok C e2
@@ -185,6 +205,19 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     has_type C u G e1 (TMapping kt vt) mu1 ->
     has_type C u G e2 kt mu2 ->
     has_type C u G (EIndex e1 e2) vt (mut_join (mut_join mu1 mu2) MView)
+| T_ArrIdx : forall e1 e2 t et mu1 mu2,
+    elem_ty t = Some et ->
+    has_type C u G e1 t mu1 ->
+    has_type C u G e2 (TUint 256) mu2 ->
+    has_type C u G (EArrIdx e1 e2) et (mut_join (mut_join mu1 mu2) MView)
+| T_Field : forall e i s fs t mu,
+    nth_error fs i = Some t ->
+    has_type C u G e (TStruct s fs) mu ->
+    has_type C u G (EField e i) t (mut_join mu MView)
+| T_Length : forall e t et mu,
+    elem_ty t = Some et ->
+    has_type C u G e t mu ->
+    has_type C u G (ELength e) (TUint 256) (mut_join mu MView)
 | T_Call : forall f args fd y t mu,
     find_fun (c_funs C) f = Some fd ->
     ext_only (fd_vis fd) = false ->
@@ -206,8 +239,10 @@ Combined Scheme typing_mutind from has_type_mut, args_typed_mut.
 
 (** ** Alvos de atribuição: [lv_type C unck Γ lv τ k μ]
 
-    Caminhos a partir de uma variável (R-LVALUE); as chaves não têm efeito
-    (L-Idx). A escrita num alvo de storage é [mut]. *)
+    Caminhos a partir de uma variável (R-LVALUE); as chaves e os índices não
+    têm efeito (L-Idx). A escrita num alvo de storage é [mut]. Uma local de
+    tipo referência é um ponteiro de storage: atribuir a ela reaponta o
+    ponteiro ([KLocal]); atribuir a um campo ou elemento escreve no storage. *)
 
 Inductive lkind : Type := KLocal | KStore.
 
@@ -224,7 +259,17 @@ Inductive lv_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> lkind -> 
     lv_type C u G lv (TMapping kt vt) k mu1 ->
     has_type C u G e kt mu2 ->
     eff C e = false ->
-    lv_type C u G (EIndex lv e) vt KStore (mut_join (mut_join mu1 mu2) MView).
+    lv_type C u G (EIndex lv e) vt KStore (mut_join (mut_join mu1 mu2) MView)
+| LT_ArrIdx : forall lv e t et k mu1 mu2,
+    elem_ty t = Some et ->
+    lv_type C u G lv t k mu1 ->
+    has_type C u G e (TUint 256) mu2 ->
+    eff C e = false ->
+    lv_type C u G (EArrIdx lv e) et KStore (mut_join (mut_join mu1 mu2) MView)
+| LT_Field : forall lv i s fs t k mu,
+    nth_error fs i = Some t ->
+    lv_type C u G lv (TStruct s fs) k mu ->
+    lv_type C u G (EField lv i) t KStore (mut_join mu MView).
 
 Definition is_simple (lv : expr) : bool :=
   match lv with EVar _ | EState _ => true | _ => false end.
@@ -244,13 +289,13 @@ Inductive wt_stmt (P : program) (C : contract)
     wt_stmt P C k G (SDecl t x None) (SMap.set G x t) MPure
 | W_Decl : forall k G t x e mu,
     fresh P C G x ->
-    wf_vty t = true ->
+    wf_ty t = true ->
     has_type C (k_unck k) G e t mu ->
     effects_ok C e = true ->
     wt_stmt P C k G (SDecl t x (Some e)) (SMap.set G x t) mu
 | W_Assign : forall k G lv e t kd mu1 mu2,
     lv_type C (k_unck k) G lv t kd mu1 ->
-    is_value_type t = true ->
+    (kd = KLocal \/ copyable t = true) ->
     has_type C (k_unck k) G e t mu2 ->
     effects_ok C e = true ->
     (eff C e = true -> is_simple lv = true) ->
@@ -307,6 +352,24 @@ Inductive wt_stmt (P : program) (C : contract)
     has_type C (k_unck k) G e TBool mu ->
     effects_ok C e = true ->
     wt_stmt P C k G (SAssert e) G mu
+| W_Delete : forall k G lv t kd mu,
+    lv_type C (k_unck k) G lv t kd mu ->
+    (kd = KStore \/ is_value_type t = true) ->
+    (forall kt vt, t <> TMapping kt vt) ->
+    wt_stmt P C k G (SDelete lv) G (mut_join mu (wr kd))
+| W_Push0 : forall k G lv et kd mu,
+    lv_type C (k_unck k) G lv (TDArray et) kd mu ->
+    wt_stmt P C k G (SPush lv None) G (mut_join mu MMut)
+| W_Push : forall k G lv et kd mu e mu',
+    lv_type C (k_unck k) G lv (TDArray et) kd mu ->
+    copyable et = true ->
+    has_type C (k_unck k) G e et mu' ->
+    effects_ok C e = true ->
+    (eff C e = true -> is_simple lv = true) ->
+    wt_stmt P C k G (SPush lv (Some e)) G (mut_join (mut_join mu mu') MMut)
+| W_Pop : forall k G lv et kd mu,
+    lv_type C (k_unck k) G lv (TDArray et) kd mu ->
+    wt_stmt P C k G (SPop lv) G (mut_join mu MMut)
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -329,15 +392,24 @@ Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
   | (x, t) :: ps' => tenv_of (SMap.set G x t) ps'
   end.
 
-(** Parâmetros e retornos: nomes distintos e livres, tipos valor bem
-    formados (no M1 não há tipos referência). *)
+(** Parâmetros e retornos: nomes distintos e livres e tipos bem formados.
+    Retornos e parâmetros de funções públicas são tipos valor; funções
+    [internal]/[private] também aceitam ponteiros de storage como parâmetros
+    (R-STORAGE-RETURN proíbe retornos em storage). *)
+Definition names_ok (P : program) (C : contract) (ps : list (ident * ty)) : Prop :=
+  NoDup (map fst ps) /\ Forall (fun p => name_free P C (fst p) = true) ps.
+
 Definition params_ok (P : program) (C : contract) (ps : list (ident * ty)) : Prop :=
-  NoDup (map fst ps) /\
-  Forall (fun p => name_free P C (fst p) = true /\ wf_vty (snd p) = true) ps.
+  names_ok P C ps /\ Forall (fun p => wf_vty (snd p) = true) ps.
+
+Definition param_ty_ok (vis : visibility) (t : ty) : bool :=
+  if is_external vis then wf_vty t else wf_ty t.
 
 (** F-Fun. No M1, no máximo um retorno (sem tuplas). *)
 Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
-  params_ok P C (fd_params fd ++ fd_rets fd) /\
+  names_ok P C (fd_params fd ++ fd_rets fd) /\
+  Forall (fun p => param_ty_ok (fd_vis fd) (snd p) = true) (fd_params fd) /\
+  Forall (fun p => wf_vty (snd p) = true) (fd_rets fd) /\
   List.length (fd_rets fd) <= 1 /\
   exists G' mu,
     wt_stmts P C (mkK (fd_rets fd) false false)
@@ -350,10 +422,18 @@ Definition wt_ctor (P : program) (C : contract) (cd : ctor_decl) : Prop :=
   exists G' mu,
     wt_stmts P C (mkK [] false false) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
 
-(** F-Var. Inicializadores só para tipos valor, tipados com [Γ = ∅]. *)
+(** F-Var. No incremento 3a, o getter de uma variável pública só devolve
+    tipos valor (uma struct com campos struct precisa de memória, 3b). *)
+Definition getter_ok (vd : var_decl) : bool :=
+  match vd_vis vd with
+  | Public => forallb is_value_type (snd (getter_sig (vd_type vd)))
+  | _ => true
+  end.
+
 Definition wt_var (C : contract) (vd : var_decl) : Prop :=
   wf_ty (vd_type vd) = true /\
   ext_only (vd_vis vd) = false /\
+  getter_ok vd = true /\
   match vd_init vd with
   | None => True
   | Some e =>

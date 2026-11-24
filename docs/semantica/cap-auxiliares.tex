@@ -116,6 +116,9 @@ mapeamento não são atribuíveis (tipagem).
   \text{ senão } \sx{dyn}_\tau(n-1, E[n-1 \mapsto \mathsf{limpa}(\tau, E(n-1))])
 \end{array}
 \]
+O gerador via-IR reverte \texttt{push} com $\sx{Panic}(\texttt{0x41})$ quando $n \geq 2^{64}$;
+o legado não verifica e incrementa o comprimento. A divergência só aparece depois de $2^{64}$
+chamadas, e a formalização segue o via-IR, o que mantém os comprimentos limitados (ADR~0011).
 
 \subsection{A fronteira ABI}
 \label{sec:abi}

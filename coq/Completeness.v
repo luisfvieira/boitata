@@ -45,6 +45,8 @@ Ltac comp_tac :=
           | H : forall k, _ <= k -> _ = Ok _ |- _ => rewrite H by lia
           | H : ?x = Some _ |- context [?x] => rewrite H
           | H : ?x = None |- context [?x] => rewrite H
+          | H : ?x = true |- context [?x] => rewrite H
+          | H : ?x = false |- context [?x] => rewrite H
           end; simpl);
   try match goal with H : ?o <> ONorm |- _ => destruct o; try contradiction end;
   try reflexivity.

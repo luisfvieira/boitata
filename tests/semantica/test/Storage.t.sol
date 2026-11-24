@@ -14,6 +14,7 @@ contract StorageTarget {
     }
 
     uint256[] public arr;
+    uint16[3] public slots;
     P[] internal ps;
     WithMap[] internal ws;
     WithMap internal single;
@@ -179,6 +180,14 @@ contract StorageTest is Base {
 
     function test_deleteFixed() public {
         expectReturn(a(), abi.encodeCall(t.deleteFixed, ()), abi.encode(uint256(3), uint256(0)));
+    }
+
+    // O getter de um array público fora do comprimento reverte sem dados, e não com
+    // Panic(0x32) como o acesso a[i] (os dois geradores).
+    function test_getterOutOfRange() public {
+        expectRevert(a(), abi.encodeWithSignature("arr(uint256)", 0), "");
+        expectRevert(a(), abi.encodeWithSignature("slots(uint256)", 3), "");
+        expectReturn(a(), abi.encodeWithSignature("slots(uint256)", 2), abi.encode(uint16(0)));
     }
 
     function test_panics() public {

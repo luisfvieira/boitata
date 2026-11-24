@@ -57,6 +57,7 @@ shrinkValue :: [Address] -> Ty -> Value -> [Value]
 shrinkValue _ (TUint _) (VInt z) = map VInt (shrinkIntegral z)
 shrinkValue _ (TInt _) (VInt z) = map VInt (shrinkIntegral z)
 shrinkValue _ (TBytes _) (VInt z) = map VInt (shrinkIntegral z)
+shrinkValue _ (TEnum _ _) (VInt z) = map VInt (shrinkIntegral z)
 shrinkValue actors TAddress (VInt a) = map VInt (earlierActors actors a)
 shrinkValue _ TBool (VBool True) = [VBool False]
 shrinkValue _ _ _ = []

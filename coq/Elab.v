@@ -37,6 +37,75 @@ Local Notation "'let*' x := a 'in' b" :=
   (match a with Some x => b | None => None end)
   (at level 200, x name, a at level 100, b at level 200).
 
+Fixpoint map_opt {A B : Type} (f : A -> option B) (l : list A) : option (list B) :=
+  match l with
+  | [] => Some []
+  | x :: l' =>
+      match f x, map_opt f l' with
+      | Some y, Some l'' => Some (y :: l'')
+      | _, _ => None
+      end
+  end.
+
+(** ** Tipos nomeados
+
+    A forma concreta nomeia structs e enums declarados no contrato; a anotada
+    carrega a definição ([TStruct S τs], [TEnum E n]). [resolve] expande os
+    nomes. O grafo de structs é acíclico (R-RECURSIVE-STRUCT): a profundidade
+    de expansão é limitada pelo número de structs, e uma recursão faz a
+    resolução falhar. *)
+
+Definition find_struct (c : scontract) (x : ident) : option sstruct_decl :=
+  find (fun d => String.eqb (st_name d) x) (sc_structs c).
+
+Definition find_enum (c : scontract) (x : ident) : option senum_decl :=
+  find (fun d => String.eqb (en_name d) x) (sc_enums c).
+
+Fixpoint resolve_f (fuel : nat) (c : scontract) (t : sty) {struct fuel} : option ty :=
+  match fuel with
+  | O => None
+  | S fuel' =>
+      (fix go (t : sty) : option ty :=
+         match t with
+         | SyBool => Some TBool
+         | SyUint n => Some (TUint n)
+         | SyInt n => Some (TInt n)
+         | SyBytes m => Some (TBytes m)
+         | SyAddress => Some TAddress
+         | SyMapping k v =>
+             match go k, go v with Some k', Some v' => Some (TMapping k' v') | _, _ => None end
+         | SyArray t1 n => match go t1 with Some t' => Some (TArray t' n) | None => None end
+         | SyDArray t1 => match go t1 with Some t' => Some (TDArray t') | None => None end
+         | SyNamed x =>
+             match find_enum c x with
+             | Some ed => Some (TEnum x (Z.of_nat (List.length (en_members ed))))
+             | None =>
+                 match find_struct c x with
+                 | Some sd =>
+                     match map_opt (fun p => resolve_f fuel' c (snd p)) (st_fields sd) with
+                     | Some fs => Some (TStruct x fs)
+                     | None => None
+                     end
+                 | None => None
+                 end
+             end
+         end) t
+  end.
+
+Definition resolve (c : scontract) (t : sty) : option ty :=
+  resolve_f (S (List.length (sc_structs c))) c t.
+
+Definition resolve_params (c : scontract) (ps : list (ident * sty))
+    : option (list (ident * ty)) :=
+  map_opt (fun p => match resolve c (snd p) with Some t => Some (fst p, t) | None => None end) ps.
+
+(** Posição de um nome numa lista. *)
+Fixpoint index_of (x : ident) (l : list ident) : option nat :=
+  match l with
+  | [] => None
+  | y :: l' => if String.eqb x y then Some O else option_map S (index_of x l')
+  end.
+
 (** ** Tipos de expressão
 
     [θ ::= τ | lit(z) | hex(z, d)]. Strings literais e tuplas ainda não
@@ -104,16 +173,16 @@ Definition ct (c1 c2 : cty) : option ty :=
   end.
 
 (** [coerce r τ]: a expressão anotada de [r] no tipo [τ], quando [θ ⇝ τ]. Um
-    literal vira [ELit τ z]; uma expressão de outro tipo ganha [EConv]. *)
+    literal vira [ELit τ z]; uma expressão de outro tipo valor ganha [EConv];
+    uma expressão do próprio tipo [τ] (inclusive referência, um caminho de
+    storage) fica como está. *)
 Definition coerce (r : eres) (t : ty) : option expr :=
-  if wf_vty t then
-    match r with
-    | RLit z h => if convi_lit z h t then Some (ELit t (VInt z)) else None
-    | RExp t1 e =>
-        if ty_eqb t1 t then Some e
-        else if convi_ty t1 t && wf_vty t1 then Some (EConv t1 t e) else None
-    end
-  else None.
+  match r with
+  | RLit z h => if wf_vty t && convi_lit z h t then Some (ELit t (VInt z)) else None
+  | RExp t1 e =>
+      if ty_eqb t1 t then Some e
+      else if convi_ty t1 t && wf_vty t1 && wf_vty t then Some (EConv t1 t e) else None
+  end.
 
 (** ** Expressões literais
 
@@ -205,6 +274,7 @@ Definition elab_un (u : bool) (op : unop) (r : eres) : option eres :=
     dois operandos convertidos para ele. *)
 Definition elab_common (u : bool) (op : binop) (r1 r2 : eres) : option eres :=
   let* t := ct (cty_of r1) (cty_of r2) in
+  if negb (wf_vty t) then None else
   let* e1 := coerce r1 t in
   let* e2 := coerce r2 t in
   let* tr := binop_ty op t t in
@@ -212,6 +282,7 @@ Definition elab_common (u : bool) (op : binop) (r1 r2 : eres) : option eres :=
 
 Definition elab_based (u : bool) (op : binop) (r1 r2 : eres) : option eres :=
   let b := base (cty_of r1) in
+  if negb (wf_vty b) then None else
   let* e1 := coerce r1 b in
   let* p := exp_operand r2 in
   let (t2, e2) := p in
@@ -232,11 +303,14 @@ Definition elab_cond (r0 r1 r2 : eres) : option eres :=
   let* m1 := mob (cty_of r1) in
   let* m2 := mob (cty_of r2) in
   let* t := ct (CT m1) (CT m2) in
+  if negb (wf_vty t) then None else
   let* e1 := coerce r1 t in
   let* e2 := coerce r2 t in
   Some (RExp t (ECond e0 e1 e2)).
 
-(** T-IdxMap e T-IdxB. [mu] é a mutabilidade dos operandos. *)
+(** T-IdxMap, T-IdxArr e T-IdxB. [mu] é a mutabilidade dos operandos. Um
+    índice literal precisa estar dentro de um array fixo (erro de compilação
+    no solc). *)
 Definition elab_index (r1 r2 : eres) (mu : mut) : option (eres * mut) :=
   match r1 with
   | RExp (TMapping kt vt) e1 =>
@@ -245,6 +319,12 @@ Definition elab_index (r1 r2 : eres) (mu : mut) : option (eres * mut) :=
       let* e2 := coerce r2 (TUint 256) in
       if wf_vty (TBytes m) && lit_index_ok m e2
       then Some (RExp (TBytes 1) (EByteAt m e1 e2), mu) else None
+  | RExp (TArray et n) e1 =>
+      let* e2 := coerce r2 (TUint 256) in
+      if match r2 with RLit z _ => z <? n | RExp _ _ => true end
+      then Some (RExp et (EArrIdx e1 e2), mut_join mu MView) else None
+  | RExp (TDArray et) e1 =>
+      let* e2 := coerce r2 (TUint 256) in Some (RExp et (EArrIdx e1 e2), mut_join mu MView)
   | _ => None
   end.
 
@@ -255,168 +335,226 @@ Definition elab_conv (t : ty) (r : eres) : option eres :=
     match r with
     | RLit z h =>
         if convi_lit z h t || (ty_eqb t TAddress && fits TAddress z)
+           || match t with TEnum _ _ => fits t z | _ => false end
         then Some (RExp t (ELit t (VInt z))) else None
     | RExp t1 e => if conv_ok t1 t && wf_vty t1 then Some (RExp t (EConv t1 t e)) else None
     end
   else None.
 
-(** T-MinMax: [type(T).min] e [type(T).max] têm tipo [T]. *)
+(** T-MinMax: [type(T).min] e [type(T).max] têm tipo [T], inteiro ou enum. *)
 Definition elab_min (t : ty) : option eres :=
-  if is_int t && wf_ty t then Some (RExp t (ELit t (VInt (lo t)))) else None.
+  match t with
+  | TEnum _ _ => if wf_ty t then Some (RExp t (ELit t (VInt 0))) else None
+  | _ => if is_int t && wf_ty t then Some (RExp t (ELit t (VInt (lo t)))) else None
+  end.
 
 Definition elab_max (t : ty) : option eres :=
-  if is_int t && wf_ty t then Some (RExp t (ELit t (VInt (hi t - 1)))) else None.
+  match t with
+  | TEnum _ n => if wf_ty t then Some (RExp t (ELit t (VInt (n - 1)))) else None
+  | _ => if is_int t && wf_ty t then Some (RExp t (ELit t (VInt (hi t - 1)))) else None
+  end.
 
-(** ** Relação de elaboração de expressões: [elab_e C unck Γ e r μ]
+(** O índice do campo [fl] da struct [S]. *)
+Definition field_of (D : scontract) (s : ident) (fl : ident) : option nat :=
+  match find_struct D s with
+  | Some sd => index_of fl (map fst (st_fields sd))
+  | None => None
+  end.
+
+(** [E.V]: o literal do membro [V] do enum [E]. *)
+Definition elab_enum (D : scontract) (en v : ident) : option eres :=
+  match find_enum D en with
+  | Some ed =>
+      match index_of v (en_members ed) with
+      | Some j =>
+          let t := TEnum en (Z.of_nat (List.length (en_members ed))) in
+          if wf_ty t then Some (RExp t (ELit t (VInt (Z.of_nat j)))) else None
+      | None => None
+      end
+  | None => None
+  end.
+
+(** ** Relação de elaboração de expressões: [elab_e D C unck Γ e r μ]
 
     [C] dá os tipos das variáveis de estado e as assinaturas das funções; na
     elaboração de um contrato, é o seu cabeçalho ([header]). *)
 
-Inductive elab_e (C : contract) (u : bool) (G : tenv) : sexpr -> eres -> mut -> Prop :=
+Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr -> eres -> mut -> Prop :=
 | EL_Bool : forall b,
-    elab_e C u G (SxBool b) (RExp TBool (ELit TBool (VBool b))) MPure
+    elab_e D C u G (SxBool b) (RExp TBool (ELit TBool (VBool b))) MPure
 | EL_Num : forall z,
     lit_ok z = true ->
-    elab_e C u G (SxNum z) (RLit z None) MPure
+    elab_e D C u G (SxNum z) (RLit z None) MPure
 | EL_Hex : forall z d,
     lit_ok z = true ->
-    elab_e C u G (SxHex z d) (RLit z (Some d)) MPure
+    elab_e D C u G (SxHex z d) (RLit z (Some d)) MPure
 | EL_Local : forall x t,
     SMap.get G x = Some t ->
-    elab_e C u G (SxName x) (RExp t (EVar x)) MPure
+    elab_e D C u G (SxName x) (RExp t (EVar x)) MPure
 | EL_State : forall x vd,
     SMap.get G x = None ->
     find_var (c_vars C) x = Some vd ->
-    elab_e C u G (SxName x) (RExp (vd_type vd) (EState x)) MView
+    elab_e D C u G (SxName x) (RExp (vd_type vd) (EState x)) MView
 | EL_Env : forall a,
-    elab_e C u G (SxEnv a) (RExp (env_ty a) (EEnv a)) MView
+    elab_e D C u G (SxEnv a) (RExp (env_ty a) (EEnv a)) MView
 | EL_Un : forall op e r r' mu,
-    elab_e C u G e r mu ->
+    elab_e D C u G e r mu ->
     elab_un u op r = Some r' ->
-    elab_e C u G (SxUn op e) r' mu
+    elab_e D C u G (SxUn op e) r' mu
 | EL_Bin : forall op e1 e2 r1 r2 r mu1 mu2,
-    elab_e C u G e1 r1 mu1 ->
-    elab_e C u G e2 r2 mu2 ->
+    elab_e D C u G e1 r1 mu1 ->
+    elab_e D C u G e2 r2 mu2 ->
     elab_bin u op r1 r2 = Some r ->
-    elab_e C u G (SxBin op e1 e2) r (mut_join mu1 mu2)
+    elab_e D C u G (SxBin op e1 e2) r (mut_join mu1 mu2)
 | EL_And : forall e1 e2 r1 r2 e1' e2' mu1 mu2,
-    elab_e C u G e1 r1 mu1 ->
-    elab_e C u G e2 r2 mu2 ->
+    elab_e D C u G e1 r1 mu1 ->
+    elab_e D C u G e2 r2 mu2 ->
     coerce r1 TBool = Some e1' ->
     coerce r2 TBool = Some e2' ->
-    elab_e C u G (SxAnd e1 e2) (RExp TBool (EAnd e1' e2')) (mut_join mu1 mu2)
+    elab_e D C u G (SxAnd e1 e2) (RExp TBool (EAnd e1' e2')) (mut_join mu1 mu2)
 | EL_Or : forall e1 e2 r1 r2 e1' e2' mu1 mu2,
-    elab_e C u G e1 r1 mu1 ->
-    elab_e C u G e2 r2 mu2 ->
+    elab_e D C u G e1 r1 mu1 ->
+    elab_e D C u G e2 r2 mu2 ->
     coerce r1 TBool = Some e1' ->
     coerce r2 TBool = Some e2' ->
-    elab_e C u G (SxOr e1 e2) (RExp TBool (EOr e1' e2')) (mut_join mu1 mu2)
+    elab_e D C u G (SxOr e1 e2) (RExp TBool (EOr e1' e2')) (mut_join mu1 mu2)
 | EL_Cond : forall e0 e1 e2 r0 r1 r2 r mu0 mu1 mu2,
-    elab_e C u G e0 r0 mu0 ->
-    elab_e C u G e1 r1 mu1 ->
-    elab_e C u G e2 r2 mu2 ->
+    elab_e D C u G e0 r0 mu0 ->
+    elab_e D C u G e1 r1 mu1 ->
+    elab_e D C u G e2 r2 mu2 ->
     elab_cond r0 r1 r2 = Some r ->
-    elab_e C u G (SxCond e0 e1 e2) r (mut_join (mut_join mu0 mu1) mu2)
+    elab_e D C u G (SxCond e0 e1 e2) r (mut_join (mut_join mu0 mu1) mu2)
 | EL_Index : forall e1 e2 r1 r2 r mu1 mu2 mu,
-    elab_e C u G e1 r1 mu1 ->
-    elab_e C u G e2 r2 mu2 ->
+    elab_e D C u G e1 r1 mu1 ->
+    elab_e D C u G e2 r2 mu2 ->
     elab_index r1 r2 (mut_join mu1 mu2) = Some (r, mu) ->
-    elab_e C u G (SxIndex e1 e2) r mu
-| EL_Conv : forall t e r r' mu,
-    elab_e C u G e r mu ->
+    elab_e D C u G (SxIndex e1 e2) r mu
+| EL_Conv : forall st t e r r' mu,
+    resolve D st = Some t ->
+    elab_e D C u G e r mu ->
     elab_conv t r = Some r' ->
-    elab_e C u G (SxConv t e) r' mu
-| EL_Min : forall t r,
+    elab_e D C u G (SxConv st e) r' mu
+| EL_Min : forall st t r,
+    resolve D st = Some t ->
     elab_min t = Some r ->
-    elab_e C u G (SxMin t) r MPure
-| EL_Max : forall t r,
+    elab_e D C u G (SxMin st) r MPure
+| EL_Max : forall st t r,
+    resolve D st = Some t ->
     elab_max t = Some r ->
-    elab_e C u G (SxMax t) r MPure
+    elab_e D C u G (SxMax st) r MPure
+| EL_Field : forall e fl s fs e1 mu i t,
+    elab_e D C u G e (RExp (TStruct s fs) e1) mu ->
+    field_of D s fl = Some i ->
+    nth_error fs i = Some t ->
+    elab_e D C u G (SxField e fl) (RExp t (EField e1 i)) (mut_join mu MView)
+| EL_EnumVal : forall en v r,
+    elab_enum D en v = Some r ->
+    elab_e D C u G (SxEnumVal en v) r MPure
+| EL_Length : forall e t e1 mu et,
+    elab_e D C u G e (RExp t e1) mu ->
+    elem_ty t = Some et ->
+    elab_e D C u G (SxLength e) (RExp (TUint 256) (ELength e1)) (mut_join mu MView)
 | EL_Call : forall f args fd y t args' mu,
     find_fun (c_funs C) f = Some fd ->
     ext_only (fd_vis fd) = false ->
     fd_rets fd = [(y, t)] ->
-    elab_as C u G args (map snd (fd_params fd)) args' mu ->
-    elab_e C u G (SxCall f args) (RExp t (ECall f args')) (mut_join mu (mut_of (fd_mut fd)))
+    elab_as D C u G args (map snd (fd_params fd)) args' mu ->
+    elab_e D C u G (SxCall f args) (RExp t (ECall f args')) (mut_join mu (mut_of (fd_mut fd)))
 
 (** Argumentos convertidos para os tipos dos parâmetros ([θ ⊳ π]). *)
-with elab_as (C : contract) (u : bool) (G : tenv)
+with elab_as (D : scontract) (C : contract) (u : bool) (G : tenv)
   : list sexpr -> list ty -> list expr -> mut -> Prop :=
-| ELA_Nil : elab_as C u G [] [] [] MPure
+| ELA_Nil : elab_as D C u G [] [] [] MPure
 | ELA_Cons : forall e es t ts r e' es' mu1 mu2,
-    elab_e C u G e r mu1 ->
+    elab_e D C u G e r mu1 ->
     coerce r t = Some e' ->
-    elab_as C u G es ts es' mu2 ->
-    elab_as C u G (e :: es) (t :: ts) (e' :: es') (mut_join mu1 mu2).
+    elab_as D C u G es ts es' mu2 ->
+    elab_as D C u G (e :: es) (t :: ts) (e' :: es') (mut_join mu1 mu2).
 
 Scheme elab_e_mut := Induction for elab_e Sort Prop
 with elab_as_mut := Induction for elab_as Sort Prop.
 Combined Scheme elab_mutind from elab_e_mut, elab_as_mut.
 
 (** Elaboração de uma expressão num contexto que espera o tipo [τ]. *)
-Definition elab_to_rel (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty)
+Definition elab_to_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty)
     (e' : expr) : Prop :=
-  exists r mu, elab_e C u G e r mu /\ coerce r t = Some e'.
+  exists r mu, elab_e D C u G e r mu /\ coerce r t = Some e'.
 
-(** ** Elaboração de comandos: [elab_s C κ Γ s s' Γ']
+(** ** Elaboração de comandos: [elab_s D C κ Γ s s' Γ']
 
     [Γ'] acrescenta as declarações, como em [wt_stmt]. [lv op= e] vira
     [lv := lv op e] (seção "Elaboração", item 2). *)
 
-Inductive elab_s (C : contract) : kctx -> tenv -> sstmt -> stmt -> tenv -> Prop :=
-| ES_Decl0 : forall k G t x,
-    elab_s C k G (SsDecl t x None) (SDecl t x None) (SMap.set G x t)
-| ES_Decl : forall k G t x e e',
-    elab_to_rel C (k_unck k) G e t e' ->
-    elab_s C k G (SsDecl t x (Some e)) (SDecl t x (Some e')) (SMap.set G x t)
+Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt -> tenv -> Prop :=
+| ES_Decl0 : forall k G st t x,
+    resolve D st = Some t ->
+    elab_s D C k G (SsDecl st x None) (SDecl t x None) (SMap.set G x t)
+| ES_Decl : forall k G st t x e e',
+    resolve D st = Some t ->
+    elab_to_rel D C (k_unck k) G e t e' ->
+    elab_s D C k G (SsDecl st x (Some e)) (SDecl t x (Some e')) (SMap.set G x t)
 | ES_Assign : forall k G lv e lv' t mu e',
-    elab_e C (k_unck k) G lv (RExp t lv') mu ->
-    elab_to_rel C (k_unck k) G e t e' ->
-    elab_s C k G (SsAssign lv e) (SAssign lv' e') G
+    elab_e D C (k_unck k) G lv (RExp t lv') mu ->
+    elab_to_rel D C (k_unck k) G e t e' ->
+    elab_s D C k G (SsAssign lv e) (SAssign lv' e') G
 | ES_OpAssign : forall k G op lv e lv' t mu e',
-    elab_e C (k_unck k) G lv (RExp t lv') mu ->
-    elab_to_rel C (k_unck k) G (SxBin op lv e) t e' ->
-    elab_s C k G (SsOpAssign op lv e) (SAssign lv' e') G
+    elab_e D C (k_unck k) G lv (RExp t lv') mu ->
+    elab_to_rel D C (k_unck k) G (SxBin op lv e) t e' ->
+    elab_s D C k G (SsOpAssign op lv e) (SAssign lv' e') G
 | ES_Call : forall k G f args fd args' mu,
     find_fun (c_funs C) f = Some fd ->
-    elab_as C (k_unck k) G args (map snd (fd_params fd)) args' mu ->
-    elab_s C k G (SsCall f args) (SCall f args') G
+    elab_as D C (k_unck k) G args (map snd (fd_params fd)) args' mu ->
+    elab_s D C k G (SsCall f args) (SCall f args') G
 | ES_Block : forall k G ss ss' G',
-    elab_ss C k G ss ss' G' ->
-    elab_s C k G (SsBlock ss) (SBlock ss') G
+    elab_ss D C k G ss ss' G' ->
+    elab_s D C k G (SsBlock ss) (SBlock ss') G
 | ES_Unchecked : forall k G ss ss' G',
-    elab_ss C (set_unck k) G ss ss' G' ->
-    elab_s C k G (SsUnchecked ss) (SUnchecked ss') G
+    elab_ss D C (set_unck k) G ss ss' G' ->
+    elab_s D C k G (SsUnchecked ss) (SUnchecked ss') G
 | ES_If : forall k G e e' s1 s1' G1 s2 s2' G2,
-    elab_to_rel C (k_unck k) G e TBool e' ->
-    elab_s C k G s1 s1' G1 ->
-    elab_s C k G s2 s2' G2 ->
-    elab_s C k G (SsIf e s1 s2) (SIf e' s1' s2') G
+    elab_to_rel D C (k_unck k) G e TBool e' ->
+    elab_s D C k G s1 s1' G1 ->
+    elab_s D C k G s2 s2' G2 ->
+    elab_s D C k G (SsIf e s1 s2) (SIf e' s1' s2') G
 | ES_While : forall k G e e' s s' G1,
-    elab_to_rel C (k_unck k) G e TBool e' ->
-    elab_s C (set_loop k) G s s' G1 ->
-    elab_s C k G (SsWhile e s) (SWhile e' s') G
-| ES_Break : forall k G, elab_s C k G SsBreak SBreak G
-| ES_Continue : forall k G, elab_s C k G SsContinue SContinue G
-| ES_Return0 : forall k G, elab_s C k G (SsReturn None) (SReturn None) G
+    elab_to_rel D C (k_unck k) G e TBool e' ->
+    elab_s D C (set_loop k) G s s' G1 ->
+    elab_s D C k G (SsWhile e s) (SWhile e' s') G
+| ES_Break : forall k G, elab_s D C k G SsBreak SBreak G
+| ES_Continue : forall k G, elab_s D C k G SsContinue SContinue G
+| ES_Return0 : forall k G, elab_s D C k G (SsReturn None) (SReturn None) G
 | ES_Return : forall k G y t e e',
     k_rets k = [(y, t)] ->
-    elab_to_rel C (k_unck k) G e t e' ->
-    elab_s C k G (SsReturn (Some e)) (SReturn (Some e')) G
+    elab_to_rel D C (k_unck k) G e t e' ->
+    elab_s D C k G (SsReturn (Some e)) (SReturn (Some e')) G
 | ES_Require : forall k G e e' m,
-    elab_to_rel C (k_unck k) G e TBool e' ->
-    elab_s C k G (SsRequire e m) (SRequire e' m) G
-| ES_Revert : forall k G m, elab_s C k G (SsRevert m) (SRevert m) G
+    elab_to_rel D C (k_unck k) G e TBool e' ->
+    elab_s D C k G (SsRequire e m) (SRequire e' m) G
+| ES_Revert : forall k G m, elab_s D C k G (SsRevert m) (SRevert m) G
 | ES_Assert : forall k G e e',
-    elab_to_rel C (k_unck k) G e TBool e' ->
-    elab_s C k G (SsAssert e) (SAssert e') G
+    elab_to_rel D C (k_unck k) G e TBool e' ->
+    elab_s D C k G (SsAssert e) (SAssert e') G
+| ES_Delete : forall k G lv t lv' mu,
+    elab_e D C (k_unck k) G lv (RExp t lv') mu ->
+    elab_s D C k G (SsDelete lv) (SDelete lv') G
+| ES_Push0 : forall k G lv t lv' mu,
+    elab_e D C (k_unck k) G lv (RExp t lv') mu ->
+    elab_s D C k G (SsPush lv None) (SPush lv' None) G
+| ES_Push : forall k G lv t lv' mu et e e',
+    elab_e D C (k_unck k) G lv (RExp t lv') mu ->
+    elem_ty t = Some et ->
+    elab_to_rel D C (k_unck k) G e et e' ->
+    elab_s D C k G (SsPush lv (Some e)) (SPush lv' (Some e')) G
+| ES_Pop : forall k G lv t lv' mu,
+    elab_e D C (k_unck k) G lv (RExp t lv') mu ->
+    elab_s D C k G (SsPop lv) (SPop lv') G
 
-with elab_ss (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
-| ESS_Nil : forall k G, elab_ss C k G [] [] G
+with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
+| ESS_Nil : forall k G, elab_ss D C k G [] [] G
 | ESS_Cons : forall k G s s' G1 ss ss' G2,
-    elab_s C k G s s' G1 ->
-    elab_ss C k G1 ss ss' G2 ->
-    elab_ss C k G (s :: ss) (s' :: ss') G2.
+    elab_s D C k G s s' G1 ->
+    elab_ss D C k G1 ss ss' G2 ->
+    elab_ss D C k G (s :: ss) (s' :: ss') G2.
 
 Scheme elab_s_mut := Induction for elab_s Sort Prop
 with elab_ss_mut := Induction for elab_ss Sort Prop.
@@ -425,44 +563,92 @@ Combined Scheme elab_s_mutind from elab_s_mut, elab_ss_mut.
 (** ** Declarações
 
     O cabeçalho de um contrato tem as variáveis (sem inicializadores) e as
-    assinaturas das funções (com corpo vazio): é o que a tipagem das
-    expressões consulta. O contrato elaborado tem as mesmas assinaturas. *)
+    assinaturas das funções (com corpo vazio), com os tipos resolvidos: é o
+    que a tipagem das expressões consulta. O contrato elaborado tem as mesmas
+    assinaturas. *)
 
-Definition hdr_var (v : svar_decl) : var_decl := mkVar (sv_name v) (sv_type v) (sv_vis v) None.
-
-Definition hdr_fun (f : sfun_decl) : fun_decl :=
-  mkFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) [].
-
-Definition header (c : scontract) : contract :=
-  mkContract (sc_name c) (map hdr_var (sc_vars c)) (map hdr_fun (sc_funs c)) None.
-
-(** Inicializadores são tipados com [Γ = ∅] fora de [unchecked] (F-Var). *)
-Definition elab_var_rel (H : contract) (v : svar_decl) (v' : var_decl) : Prop :=
-  match sv_init v with
-  | None => v' = mkVar (sv_name v) (sv_type v) (sv_vis v) None
-  | Some e => exists e', elab_to_rel H false SMap.empty e (sv_type v) e' /\
-                         v' = mkVar (sv_name v) (sv_type v) (sv_vis v) (Some e')
+Definition hdr_var (c : scontract) (v : svar_decl) : option var_decl :=
+  match resolve c (sv_type v) with
+  | Some t => Some (mkVar (sv_name v) t (sv_vis v) None)
+  | None => None
   end.
 
-Definition elab_fun_rel (H : contract) (f : sfun_decl) (f' : fun_decl) : Prop :=
-  exists body G',
-    elab_ss H (mkK (sf_rets f) false false)
-      (tenv_of SMap.empty (sf_params f ++ sf_rets f)) (sf_body f) body G' /\
-    f' = mkFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) body.
+Definition hdr_fun (c : scontract) (f : sfun_decl) : option fun_decl :=
+  match resolve_params c (sf_params f), resolve_params c (sf_rets f) with
+  | Some ps, Some rs => Some (mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) [])
+  | _, _ => None
+  end.
 
-Definition elab_ctor_rel (H : contract) (k : sctor_decl) (k' : ctor_decl) : Prop :=
-  exists body G',
-    elab_ss H (mkK [] false false) (tenv_of SMap.empty (sk_params k)) (sk_body k) body G' /\
-    k' = mkCtor (sk_params k) body.
+Definition header (c : scontract) : option contract :=
+  match map_opt (hdr_var c) (sc_vars c), map_opt (hdr_fun c) (sc_funs c) with
+  | Some vs, Some fs => Some (mkContract (sc_name c) vs fs None)
+  | _, _ => None
+  end.
+
+(** Nomes de locais declarados num comando. *)
+Fixpoint decl_names (s : sstmt) : list ident :=
+  match s with
+  | SsDecl _ x _ => [x]
+  | SsBlock ss | SsUnchecked ss => flat_map decl_names ss
+  | SsIf _ s1 s2 => decl_names s1 ++ decl_names s2
+  | SsWhile _ s1 => decl_names s1
+  | _ => []
+  end.
+
+Definition local_names (c : scontract) : list ident :=
+  flat_map (fun f => map fst (sf_params f) ++ map fst (sf_rets f) ++ flat_map decl_names (sf_body f))
+    (sc_funs c)
+  ++ match sc_ctor c with
+     | Some k => map fst (sk_params k) ++ flat_map decl_names (sk_body k)
+     | None => []
+     end.
+
+Definition type_names (c : scontract) : list ident :=
+  map st_name (sc_structs c) ++ map en_name (sc_enums c).
+
+(** Declarações de tipos: nomes distintos entre si e dos membros (F-Contrato),
+    campos e membros de enum distintos, e nenhuma local com o nome de um tipo
+    (R-SHADOW). *)
+Definition tdecls_ok (c : scontract) : bool :=
+  nodupb (type_names c ++ map sv_name (sc_vars c) ++ map sf_name (sc_funs c))
+  && forallb (fun d => nodupb (map fst (st_fields d))) (sc_structs c)
+  && forallb (fun d => nodupb (en_members d)) (sc_enums c)
+  && forallb (fun x => negb (existsb (String.eqb x) (type_names c))) (local_names c).
+
+(** Inicializadores são tipados com [Γ = ∅] fora de [unchecked] (F-Var). *)
+Definition elab_var_rel (c : scontract) (H : contract) (v : svar_decl) (v' : var_decl)
+    : Prop :=
+  exists t, resolve c (sv_type v) = Some t /\
+  match sv_init v with
+  | None => v' = mkVar (sv_name v) t (sv_vis v) None
+  | Some e => exists e', elab_to_rel c H false SMap.empty e t e' /\
+                         v' = mkVar (sv_name v) t (sv_vis v) (Some e')
+  end.
+
+Definition elab_fun_rel (c : scontract) (H : contract) (f : sfun_decl) (f' : fun_decl)
+    : Prop :=
+  exists ps rs body G',
+    resolve_params c (sf_params f) = Some ps /\
+    resolve_params c (sf_rets f) = Some rs /\
+    elab_ss c H (mkK rs false false) (tenv_of SMap.empty (ps ++ rs)) (sf_body f) body G' /\
+    f' = mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body.
+
+Definition elab_ctor_rel (c : scontract) (H : contract) (k : sctor_decl) (k' : ctor_decl)
+    : Prop :=
+  exists ps body G',
+    resolve_params c (sk_params k) = Some ps /\
+    elab_ss c H (mkK [] false false) (tenv_of SMap.empty ps) (sk_body k) body G' /\
+    k' = mkCtor ps body.
 
 Definition elab_contract_rel (c : scontract) (c' : contract) : Prop :=
-  let H := header c in
+  tdecls_ok c = true /\
+  exists H, header c = Some H /\
   c_name c' = sc_name c /\
-  Forall2 (elab_var_rel H) (sc_vars c) (c_vars c') /\
-  Forall2 (elab_fun_rel H) (sc_funs c) (c_funs c') /\
+  Forall2 (elab_var_rel c H) (sc_vars c) (c_vars c') /\
+  Forall2 (elab_fun_rel c H) (sc_funs c) (c_funs c') /\
   match sc_ctor c, c_ctor c' with
   | None, None => True
-  | Some k, Some k' => elab_ctor_rel H k k'
+  | Some k, Some k' => elab_ctor_rel c H k k'
   | _, _ => False
   end.
 
@@ -490,7 +676,7 @@ Fixpoint elab_args (f : sexpr -> option (eres * mut)) (es : list sexpr) (ts : li
   | _, _ => None
   end.
 
-Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (eres * mut) :=
+Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (eres * mut) :=
   match e with
   | SxBool b => Some (RExp TBool (ELit TBool (VBool b)), MPure)
   | SxNum z => if lit_ok z then Some (RLit z None, MPure) else None
@@ -506,13 +692,13 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
       end
   | SxEnv a => Some (RExp (env_ty a) (EEnv a), MView)
   | SxUn op e1 =>
-      match elab_exp C u G e1 with
+      match elab_exp D C u G e1 with
       | Some (r, mu) =>
           match elab_un u op r with Some r' => Some (r', mu) | None => None end
       | None => None
       end
   | SxBin op e1 e2 =>
-      match elab_exp C u G e1, elab_exp C u G e2 with
+      match elab_exp D C u G e1, elab_exp D C u G e2 with
       | Some (r1, mu1), Some (r2, mu2) =>
           match elab_bin u op r1 r2 with
           | Some r => Some (r, mut_join mu1 mu2)
@@ -521,7 +707,7 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
       | _, _ => None
       end
   | SxAnd e1 e2 =>
-      match elab_exp C u G e1, elab_exp C u G e2 with
+      match elab_exp D C u G e1, elab_exp D C u G e2 with
       | Some (r1, mu1), Some (r2, mu2) =>
           match coerce r1 TBool, coerce r2 TBool with
           | Some e1', Some e2' => Some (RExp TBool (EAnd e1' e2'), mut_join mu1 mu2)
@@ -530,7 +716,7 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
       | _, _ => None
       end
   | SxOr e1 e2 =>
-      match elab_exp C u G e1, elab_exp C u G e2 with
+      match elab_exp D C u G e1, elab_exp D C u G e2 with
       | Some (r1, mu1), Some (r2, mu2) =>
           match coerce r1 TBool, coerce r2 TBool with
           | Some e1', Some e2' => Some (RExp TBool (EOr e1' e2'), mut_join mu1 mu2)
@@ -539,7 +725,7 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
       | _, _ => None
       end
   | SxCond e0 e1 e2 =>
-      match elab_exp C u G e0, elab_exp C u G e1, elab_exp C u G e2 with
+      match elab_exp D C u G e0, elab_exp D C u G e1, elab_exp D C u G e2 with
       | Some (r0, mu0), Some (r1, mu1), Some (r2, mu2) =>
           match elab_cond r0 r1 r2 with
           | Some r => Some (r, mut_join (mut_join mu0 mu1) mu2)
@@ -548,18 +734,49 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
       | _, _, _ => None
       end
   | SxIndex e1 e2 =>
-      match elab_exp C u G e1, elab_exp C u G e2 with
+      match elab_exp D C u G e1, elab_exp D C u G e2 with
       | Some (r1, mu1), Some (r2, mu2) => elab_index r1 r2 (mut_join mu1 mu2)
       | _, _ => None
       end
-  | SxConv t e1 =>
-      match elab_exp C u G e1 with
-      | Some (r, mu) =>
+  | SxConv st e1 =>
+      match resolve D st, elab_exp D C u G e1 with
+      | Some t, Some (r, mu) =>
           match elab_conv t r with Some r' => Some (r', mu) | None => None end
+      | _, _ => None
+      end
+  | SxMin st =>
+      match resolve D st with
+      | Some t => match elab_min t with Some r => Some (r, MPure) | None => None end
       | None => None
       end
-  | SxMin t => match elab_min t with Some r => Some (r, MPure) | None => None end
-  | SxMax t => match elab_max t with Some r => Some (r, MPure) | None => None end
+  | SxMax st =>
+      match resolve D st with
+      | Some t => match elab_max t with Some r => Some (r, MPure) | None => None end
+      | None => None
+      end
+  | SxField e1 fl =>
+      match elab_exp D C u G e1 with
+      | Some (RExp (TStruct s fs) e1', mu) =>
+          match field_of D s fl with
+          | Some i =>
+              match nth_error fs i with
+              | Some t => Some (RExp t (EField e1' i), mut_join mu MView)
+              | None => None
+              end
+          | None => None
+          end
+      | _ => None
+      end
+  | SxEnumVal en v => match elab_enum D en v with Some r => Some (r, MPure) | None => None end
+  | SxLength e1 =>
+      match elab_exp D C u G e1 with
+      | Some (RExp t e1', mu) =>
+          match elem_ty t with
+          | Some _ => Some (RExp (TUint 256) (ELength e1'), mut_join mu MView)
+          | None => None
+          end
+      | _ => None
+      end
   | SxCall f args =>
       match find_fun (c_funs C) f with
       | Some fd =>
@@ -567,7 +784,7 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
           else
             match fd_rets fd with
             | [(_, t)] =>
-                match elab_args (elab_exp C u G) args (map snd (fd_params fd)) with
+                match elab_args (elab_exp D C u G) args (map snd (fd_params fd)) with
                 | Some (args', mu) => Some (RExp t (ECall f args'), mut_join mu (mut_of (fd_mut fd)))
                 | None => None
                 end
@@ -577,13 +794,13 @@ Fixpoint elab_exp (C : contract) (u : bool) (G : tenv) (e : sexpr) : option (ere
       end
   end.
 
-Definition elab_to (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty) : option expr :=
-  match elab_exp C u G e with Some (r, _) => coerce r t | None => None end.
+Definition elab_to (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty) : option expr :=
+  match elab_exp D C u G e with Some (r, _) => coerce r t | None => None end.
 
-Definition elab_assign (C : contract) (u : bool) (G : tenv) (lv e : sexpr) : option stmt :=
-  match elab_exp C u G lv with
+Definition elab_assign (D : scontract) (C : contract) (u : bool) (G : tenv) (lv e : sexpr) : option stmt :=
+  match elab_exp D C u G lv with
   | Some (RExp t lv', _) =>
-      match elab_to C u G e t with Some e' => Some (SAssign lv' e') | None => None end
+      match elab_to D C u G e t with Some e' => Some (SAssign lv' e') | None => None end
   | _ => None
   end.
 
@@ -602,45 +819,50 @@ Fixpoint elab_seq (es : kctx -> tenv -> sstmt -> option (stmt * tenv)) (k : kctx
       end
   end.
 
-Fixpoint elab_stmt (C : contract) (k : kctx) (G : tenv) (s : sstmt) : option (stmt * tenv) :=
+Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sstmt) : option (stmt * tenv) :=
   let u := k_unck k in
   match s with
-  | SsDecl t x None => Some (SDecl t x None, SMap.set G x t)
-  | SsDecl t x (Some e) =>
-      match elab_to C u G e t with
-      | Some e' => Some (SDecl t x (Some e'), SMap.set G x t)
+  | SsDecl st x None =>
+      match resolve D st with Some t => Some (SDecl t x None, SMap.set G x t) | None => None end
+  | SsDecl st x (Some e) =>
+      match resolve D st with
+      | Some t =>
+          match elab_to D C u G e t with
+          | Some e' => Some (SDecl t x (Some e'), SMap.set G x t)
+          | None => None
+          end
       | None => None
       end
   | SsAssign lv e =>
-      match elab_assign C u G lv e with Some s' => Some (s', G) | None => None end
+      match elab_assign D C u G lv e with Some s' => Some (s', G) | None => None end
   | SsOpAssign op lv e =>
-      match elab_assign C u G lv (SxBin op lv e) with Some s' => Some (s', G) | None => None end
+      match elab_assign D C u G lv (SxBin op lv e) with Some s' => Some (s', G) | None => None end
   | SsCall f args =>
       match find_fun (c_funs C) f with
       | Some fd =>
-          match elab_args (elab_exp C u G) args (map snd (fd_params fd)) with
+          match elab_args (elab_exp D C u G) args (map snd (fd_params fd)) with
           | Some (args', _) => Some (SCall f args', G)
           | None => None
           end
       | None => None
       end
   | SsBlock ss =>
-      match elab_seq (elab_stmt C) k G ss with
+      match elab_seq (elab_stmt D C) k G ss with
       | Some (ss', _) => Some (SBlock ss', G)
       | None => None
       end
   | SsUnchecked ss =>
-      match elab_seq (elab_stmt C) (set_unck k) G ss with
+      match elab_seq (elab_stmt D C) (set_unck k) G ss with
       | Some (ss', _) => Some (SUnchecked ss', G)
       | None => None
       end
   | SsIf e s1 s2 =>
-      match elab_to C u G e TBool, elab_stmt C k G s1, elab_stmt C k G s2 with
+      match elab_to D C u G e TBool, elab_stmt D C k G s1, elab_stmt D C k G s2 with
       | Some e', Some (s1', _), Some (s2', _) => Some (SIf e' s1' s2', G)
       | _, _, _ => None
       end
   | SsWhile e s1 =>
-      match elab_to C u G e TBool, elab_stmt C (set_loop k) G s1 with
+      match elab_to D C u G e TBool, elab_stmt D C (set_loop k) G s1 with
       | Some e', Some (s1', _) => Some (SWhile e' s1', G)
       | _, _ => None
       end
@@ -650,63 +872,97 @@ Fixpoint elab_stmt (C : contract) (k : kctx) (G : tenv) (s : sstmt) : option (st
   | SsReturn (Some e) =>
       match k_rets k with
       | [(_, t)] =>
-          match elab_to C u G e t with
+          match elab_to D C u G e t with
           | Some e' => Some (SReturn (Some e'), G)
           | None => None
           end
       | _ => None
       end
   | SsRequire e m =>
-      match elab_to C u G e TBool with Some e' => Some (SRequire e' m, G) | None => None end
+      match elab_to D C u G e TBool with Some e' => Some (SRequire e' m, G) | None => None end
   | SsRevert m => Some (SRevert m, G)
   | SsAssert e =>
-      match elab_to C u G e TBool with Some e' => Some (SAssert e', G) | None => None end
+      match elab_to D C u G e TBool with Some e' => Some (SAssert e', G) | None => None end
+  | SsDelete lv =>
+      match elab_exp D C u G lv with
+      | Some (RExp _ lv', _) => Some (SDelete lv', G)
+      | _ => None
+      end
+  | SsPush lv None =>
+      match elab_exp D C u G lv with
+      | Some (RExp _ lv', _) => Some (SPush lv' None, G)
+      | _ => None
+      end
+  | SsPush lv (Some e) =>
+      match elab_exp D C u G lv with
+      | Some (RExp t lv', _) =>
+          match elem_ty t with
+          | Some et =>
+              match elab_to D C u G e et with
+              | Some e' => Some (SPush lv' (Some e'), G)
+              | None => None
+              end
+          | None => None
+          end
+      | _ => None
+      end
+  | SsPop lv =>
+      match elab_exp D C u G lv with
+      | Some (RExp _ lv', _) => Some (SPop lv', G)
+      | _ => None
+      end
   end.
 
-Definition elab_var (H : contract) (v : svar_decl) : option var_decl :=
-  match sv_init v with
-  | None => Some (mkVar (sv_name v) (sv_type v) (sv_vis v) None)
-  | Some e =>
-      match elab_to H false SMap.empty e (sv_type v) with
-      | Some e' => Some (mkVar (sv_name v) (sv_type v) (sv_vis v) (Some e'))
+Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_decl :=
+  match resolve c (sv_type v) with
+  | Some t =>
+      match sv_init v with
+      | None => Some (mkVar (sv_name v) t (sv_vis v) None)
+      | Some e =>
+          match elab_to c H false SMap.empty e t with
+          | Some e' => Some (mkVar (sv_name v) t (sv_vis v) (Some e'))
+          | None => None
+          end
+      end
+  | None => None
+  end.
+
+Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_decl :=
+  match resolve_params c (sf_params f), resolve_params c (sf_rets f) with
+  | Some ps, Some rs =>
+      match elab_seq (elab_stmt c H) (mkK rs false false) (tenv_of SMap.empty (ps ++ rs))
+              (sf_body f) with
+      | Some (body, _) => Some (mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body)
       | None => None
       end
+  | _, _ => None
   end.
 
-Definition elab_fun (H : contract) (f : sfun_decl) : option fun_decl :=
-  match elab_seq (elab_stmt H) (mkK (sf_rets f) false false)
-          (tenv_of SMap.empty (sf_params f ++ sf_rets f)) (sf_body f) with
-  | Some (body, _) => Some (mkFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) body)
-  | None => None
-  end.
-
-Definition elab_ctor (H : contract) (k : sctor_decl) : option ctor_decl :=
-  match elab_seq (elab_stmt H) (mkK [] false false) (tenv_of SMap.empty (sk_params k))
-          (sk_body k) with
-  | Some (body, _) => Some (mkCtor (sk_params k) body)
-  | None => None
-  end.
-
-Fixpoint map_opt {A B : Type} (f : A -> option B) (l : list A) : option (list B) :=
-  match l with
-  | [] => Some []
-  | x :: l' =>
-      match f x, map_opt f l' with
-      | Some y, Some l'' => Some (y :: l'')
-      | _, _ => None
+Definition elab_ctor (c : scontract) (H : contract) (k : sctor_decl) : option ctor_decl :=
+  match resolve_params c (sk_params k) with
+  | Some ps =>
+      match elab_seq (elab_stmt c H) (mkK [] false false) (tenv_of SMap.empty ps) (sk_body k) with
+      | Some (body, _) => Some (mkCtor ps body)
+      | None => None
       end
+  | None => None
   end.
 
 Definition elab_contract (c : scontract) : option contract :=
-  let H := header c in
-  match map_opt (elab_var H) (sc_vars c), map_opt (elab_fun H) (sc_funs c),
-        match sc_ctor c with
-        | None => Some None
-        | Some k => match elab_ctor H k with Some k' => Some (Some k') | None => None end
-        end with
-  | Some vs, Some fs, Some k => Some (mkContract (sc_name c) vs fs k)
-  | _, _, _ => None
-  end.
+  if tdecls_ok c then
+    match header c with
+    | Some H =>
+        match map_opt (elab_var c H) (sc_vars c), map_opt (elab_fun c H) (sc_funs c),
+              match sc_ctor c with
+              | None => Some None
+              | Some k => match elab_ctor c H k with Some k' => Some (Some k') | None => None end
+              end with
+        | Some vs, Some fs, Some k => Some (mkContract (sc_name c) vs fs k)
+        | _, _, _ => None
+        end
+    | None => None
+    end
+  else None.
 
 Definition elab_program (P : sprogram) : option program := map_opt elab_contract P.
 
@@ -726,24 +982,24 @@ Ltac some_inv :=
   | H : (_, _) = (_, _) |- _ => injection H as; subst
   end.
 
-Lemma elab_args_sound : forall C u G es ts es' mu,
-  Forall (fun e => forall r mu, elab_exp C u G e = Some (r, mu) -> elab_e C u G e r mu) es ->
-  elab_args (elab_exp C u G) es ts = Some (es', mu) -> elab_as C u G es ts es' mu.
+Lemma elab_args_sound : forall D C u G es ts es' mu,
+  Forall (fun e => forall r mu, elab_exp D C u G e = Some (r, mu) -> elab_e D C u G e r mu) es ->
+  elab_args (elab_exp D C u G) es ts = Some (es', mu) -> elab_as D C u G es ts es' mu.
 Proof.
-  intros C u G es. induction es as [|e es IH]; intros ts es' mu HF H; destruct ts;
+  intros D C u G es. induction es as [|e es IH]; intros ts es' mu HF H; destruct ts;
     simpl in H; try discriminate.
   - some_inv. constructor.
   - inversion HF; subst.
-    destruct (elab_exp C u G e) as [[r mu1]|] eqn:E1; [|discriminate].
-    destruct (elab_args (elab_exp C u G) es ts) as [[es'' mu2]|] eqn:E2; [|discriminate].
+    destruct (elab_exp D C u G e) as [[r mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_args (elab_exp D C u G) es ts) as [[es'' mu2]|] eqn:E2; [|discriminate].
     destruct (coerce r t) eqn:Ec; [|discriminate]. some_inv.
     econstructor; eauto.
 Qed.
 
-Theorem elab_exp_sound : forall C u G e r mu,
-  elab_exp C u G e = Some (r, mu) -> elab_e C u G e r mu.
+Theorem elab_exp_sound : forall D C u G e r mu,
+  elab_exp D C u G e = Some (r, mu) -> elab_e D C u G e r mu.
 Proof.
-  intros C u G e. induction e using sexpr_ind'; intros r' mu' Hx; simpl in Hx;
+  intros D C u G e. induction e using sexpr_ind'; intros r' mu' Hx; simpl in Hx;
     try rename H into IHargs; rename Hx into H.
   - some_inv. constructor.
   - destruct (lit_ok z) eqn:E; [|discriminate]. some_inv. now constructor.
@@ -753,44 +1009,54 @@ Proof.
     + destruct (find_var (c_vars C) x) eqn:E2; [|discriminate]. some_inv.
       now constructor.
   - some_inv. constructor.
-  - destruct (elab_exp C u G e) as [[r mu]|] eqn:E1; [|discriminate].
+  - destruct (elab_exp D C u G e) as [[r mu]|] eqn:E1; [|discriminate].
     destruct (elab_un u op r) eqn:E2; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_exp C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
-    destruct (elab_exp C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
+  - destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_exp D C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
     destruct (elab_bin u op r1 r2) eqn:E3; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_exp C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
-    destruct (elab_exp C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
+  - destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_exp D C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
     destruct (coerce r1 TBool) eqn:E3; [|discriminate].
     destruct (coerce r2 TBool) eqn:E4; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_exp C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
-    destruct (elab_exp C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
+  - destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_exp D C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
     destruct (coerce r1 TBool) eqn:E3; [|discriminate].
     destruct (coerce r2 TBool) eqn:E4; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_exp C u G e1) as [[r0 mu0]|] eqn:E0; [|discriminate].
-    destruct (elab_exp C u G e2) as [[r1 mu1]|] eqn:E1; [|discriminate].
-    destruct (elab_exp C u G e3) as [[r2 mu2]|] eqn:E2; [|discriminate].
+  - destruct (elab_exp D C u G e1) as [[r0 mu0]|] eqn:E0; [|discriminate].
+    destruct (elab_exp D C u G e2) as [[r1 mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_exp D C u G e3) as [[r2 mu2]|] eqn:E2; [|discriminate].
     destruct (elab_cond r0 r1 r2) eqn:E3; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_exp C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
-    destruct (elab_exp C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
+  - destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_exp D C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
     econstructor; eauto.
-  - destruct (elab_exp C u G e) as [[r mu]|] eqn:E1; [|discriminate].
-    destruct (elab_conv t r) eqn:E2; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_min t) eqn:E; [|discriminate]. some_inv. now constructor.
-  - destruct (elab_max t) eqn:E; [|discriminate]. some_inv. now constructor.
+  - destruct (resolve D t) as [t'|] eqn:Er; [|discriminate].
+    destruct (elab_exp D C u G e) as [[r mu]|] eqn:E1; [|discriminate].
+    destruct (elab_conv t' r) eqn:E2; [|discriminate]. some_inv. econstructor; eauto.
+  - destruct (resolve D t) as [t'|] eqn:Er; [|discriminate].
+    destruct (elab_min t') eqn:E; [|discriminate]. some_inv. econstructor; eauto.
+  - destruct (resolve D t) as [t'|] eqn:Er; [|discriminate].
+    destruct (elab_max t') eqn:E; [|discriminate]. some_inv. econstructor; eauto.
+  - destruct (elab_exp D C u G e) as [[[z h|[| | | | | | |s0 fs| |] e1'] mu]|] eqn:E1;
+      try discriminate.
+    destruct (field_of D s0 fl) as [i|] eqn:Ef; [|discriminate].
+    destruct (nth_error fs i) as [t|] eqn:En; [|discriminate]. some_inv. econstructor; eauto.
+  - destruct (elab_enum D en v) eqn:E; [|discriminate]. some_inv. now constructor.
+  - destruct (elab_exp D C u G e) as [[[z h|t e1'] mu]|] eqn:E1; try discriminate.
+    destruct (elem_ty t) as [et|] eqn:Ee; [|discriminate]. some_inv. econstructor; eauto.
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
     destruct (ext_only (fd_vis fd)) eqn:Ex; [discriminate|].
     destruct (fd_rets fd) as [|[y t] [|]] eqn:Er; try discriminate.
-    destruct (elab_args (elab_exp C u G) args (map snd (fd_params fd))) as [[args' mu]|]
+    destruct (elab_args (elab_exp D C u G) args (map snd (fd_params fd))) as [[args' mu]|]
       eqn:Ea; [|discriminate].
     some_inv. econstructor; eauto using elab_args_sound.
 Qed.
 
-Theorem elab_exp_complete : forall C u G,
-  (forall e r mu, elab_e C u G e r mu -> elab_exp C u G e = Some (r, mu)) /\
-  (forall es ts es' mu, elab_as C u G es ts es' mu ->
-     elab_args (elab_exp C u G) es ts = Some (es', mu)).
+Theorem elab_exp_complete : forall D C u G,
+  (forall e r mu, elab_e D C u G e r mu -> elab_exp D C u G e = Some (r, mu)) /\
+  (forall es ts es' mu, elab_as D C u G es ts es' mu ->
+     elab_args (elab_exp D C u G) es ts = Some (es', mu)).
 Proof.
-  intros C u G. apply elab_mutind; intros; simpl;
+  intros D C u G. apply elab_mutind; intros; simpl;
     repeat match goal with
     | H : _ = Some _ |- _ => rewrite H; clear H
     | H : _ = None |- _ => rewrite H; clear H
@@ -801,150 +1067,133 @@ Proof.
     try reflexivity.
 Qed.
 
-Corollary elab_exp_correct : forall C u G e r mu,
-  elab_exp C u G e = Some (r, mu) <-> elab_e C u G e r mu.
+Corollary elab_exp_correct : forall D C u G e r mu,
+  elab_exp D C u G e = Some (r, mu) <-> elab_e D C u G e r mu.
 Proof.
-  split; [apply elab_exp_sound|]. intro H. now apply (elab_exp_complete C u G).
+  split; [apply elab_exp_sound|]. intro H. now apply (elab_exp_complete D C u G).
 Qed.
 
-Lemma elab_args_correct : forall C u G es ts es' mu,
-  elab_args (elab_exp C u G) es ts = Some (es', mu) <-> elab_as C u G es ts es' mu.
+Lemma elab_args_correct : forall D C u G es ts es' mu,
+  elab_args (elab_exp D C u G) es ts = Some (es', mu) <-> elab_as D C u G es ts es' mu.
 Proof.
   split.
   - apply elab_args_sound. clear. induction es; constructor; auto.
     intros. now apply elab_exp_sound.
-  - intro H. now apply (elab_exp_complete C u G).
+  - intro H. now apply (elab_exp_complete D C u G).
 Qed.
 
-Lemma elab_to_correct : forall C u G e t e',
-  elab_to C u G e t = Some e' <-> elab_to_rel C u G e t e'.
+Lemma elab_to_correct : forall D C u G e t e',
+  elab_to D C u G e t = Some e' <-> elab_to_rel D C u G e t e'.
 Proof.
   unfold elab_to, elab_to_rel. split.
-  - destruct (elab_exp C u G e) as [[r mu]|] eqn:E; [|discriminate].
+  - destruct (elab_exp D C u G e) as [[r mu]|] eqn:E; [|discriminate].
     intro. exists r, mu. split; auto. now apply elab_exp_sound.
   - intros (r & mu & H1 & H2). apply elab_exp_correct in H1. now rewrite H1.
 Qed.
 
-Lemma elab_seq_sound : forall C ss k G ss' G',
-  Forall (fun s => forall k G s' G', elab_stmt C k G s = Some (s', G') ->
-                                     elab_s C k G s s' G') ss ->
-  elab_seq (elab_stmt C) k G ss = Some (ss', G') -> elab_ss C k G ss ss' G'.
+Lemma elab_seq_sound : forall D C ss k G ss' G',
+  Forall (fun s => forall k G s' G', elab_stmt D C k G s = Some (s', G') ->
+                                     elab_s D C k G s s' G') ss ->
+  elab_seq (elab_stmt D C) k G ss = Some (ss', G') -> elab_ss D C k G ss ss' G'.
 Proof.
   induction ss as [|s ss IH]; intros k G ss' G' HF H; simpl in H.
   - some_inv. constructor.
   - inversion HF; subst.
-    destruct (elab_stmt C k G s) as [[s1 G1]|] eqn:E1; [|discriminate].
-    destruct (elab_seq (elab_stmt C) k G1 ss) as [[ss2 G2]|] eqn:E2; [|discriminate].
+    destruct (elab_stmt D C k G s) as [[s1 G1]|] eqn:E1; [|discriminate].
+    destruct (elab_seq (elab_stmt D C) k G1 ss) as [[ss2 G2]|] eqn:E2; [|discriminate].
     some_inv. econstructor; eauto.
 Qed.
 
-Lemma elab_assign_sound : forall C u G lv e s,
-  elab_assign C u G lv e = Some s ->
-  exists t lv' mu e', s = SAssign lv' e' /\ elab_e C u G lv (RExp t lv') mu /\
-                      elab_to_rel C u G e t e'.
+Lemma elab_assign_sound : forall D C u G lv e s,
+  elab_assign D C u G lv e = Some s ->
+  exists t lv' mu e', s = SAssign lv' e' /\ elab_e D C u G lv (RExp t lv') mu /\
+                      elab_to_rel D C u G e t e'.
 Proof.
-  unfold elab_assign. intros C u G lv e s H.
-  destruct (elab_exp C u G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
-  destruct (elab_to C u G e t) as [e'|] eqn:E2; [|discriminate]. some_inv.
+  unfold elab_assign. intros D C u G lv e s H.
+  destruct (elab_exp D C u G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+  destruct (elab_to D C u G e t) as [e'|] eqn:E2; [|discriminate]. some_inv.
   exists t, lv', mu, e'. split; [reflexivity|]. split.
   - now apply elab_exp_sound.
   - now apply elab_to_correct.
 Qed.
 
-Theorem elab_stmt_sound : forall C s k G s' G',
-  elab_stmt C k G s = Some (s', G') -> elab_s C k G s s' G'.
+Theorem elab_stmt_sound : forall D C s k G s' G',
+  elab_stmt D C k G s = Some (s', G') -> elab_s D C k G s s' G'.
 Proof.
-  intros C s. induction s using sstmt_ind'; intros k G s' G' Hx; simpl in Hx;
+  intros D C s. induction s using sstmt_ind'; intros k G s' G' Hx; simpl in Hx;
     try rename H into IHss; rename Hx into H.
-  - destruct init as [e|].
-    + destruct (elab_to C (k_unck k) G e t) eqn:E; [|discriminate]. some_inv.
-      constructor. now apply elab_to_correct.
-    + some_inv. constructor.
-  - destruct (elab_assign C (k_unck k) G lv e) eqn:E; [|discriminate]. some_inv.
+  - destruct (resolve D t) as [t'|] eqn:Er; [|destruct init; discriminate].
+    destruct init as [e|].
+    + destruct (elab_to D C (k_unck k) G e t') eqn:E; [|discriminate]. some_inv.
+      econstructor; eauto. now apply elab_to_correct.
+    + some_inv. now constructor.
+  - destruct (elab_assign D C (k_unck k) G lv e) eqn:E; [|discriminate]. some_inv.
     apply elab_assign_sound in E as (t & lv' & mu & e' & -> & H1 & H2). econstructor; eauto.
-  - destruct (elab_assign C (k_unck k) G lv (SxBin op lv e)) eqn:E; [|discriminate].
+  - destruct (elab_assign D C (k_unck k) G lv (SxBin op lv e)) eqn:E; [|discriminate].
     some_inv.
     apply elab_assign_sound in E as (t & lv' & mu & e' & -> & H1 & H2). econstructor; eauto.
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
-    destruct (elab_args (elab_exp C (k_unck k) G) args (map snd (fd_params fd)))
+    destruct (elab_args (elab_exp D C (k_unck k) G) args (map snd (fd_params fd)))
       as [[args' mu]|] eqn:Ea; [|discriminate].
     some_inv. eapply ES_Call; [exact Ef | apply elab_args_correct; exact Ea].
-  - destruct (elab_seq (elab_stmt C) k G ss) as [[ss' G1]|] eqn:E; [|discriminate].
+  - destruct (elab_seq (elab_stmt D C) k G ss) as [[ss' G1]|] eqn:E; [|discriminate].
     some_inv. econstructor. eapply elab_seq_sound; eauto.
-  - destruct (elab_seq (elab_stmt C) (set_unck k) G ss) as [[ss' G1]|] eqn:E;
+  - destruct (elab_seq (elab_stmt D C) (set_unck k) G ss) as [[ss' G1]|] eqn:E;
       [|discriminate].
     some_inv. econstructor. eapply elab_seq_sound; eauto.
-  - destruct (elab_to C (k_unck k) G e TBool) eqn:E; [|discriminate].
-    destruct (elab_stmt C k G s1) as [[s1' G1]|] eqn:E1; [|discriminate].
-    destruct (elab_stmt C k G s2) as [[s2' G2]|] eqn:E2; [|discriminate].
+  - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate].
+    destruct (elab_stmt D C k G s1) as [[s1' G1]|] eqn:E1; [|discriminate].
+    destruct (elab_stmt D C k G s2) as [[s2' G2]|] eqn:E2; [|discriminate].
     some_inv. econstructor; eauto. now apply elab_to_correct.
-  - destruct (elab_to C (k_unck k) G e TBool) eqn:E; [|discriminate].
-    destruct (elab_stmt C (set_loop k) G s) as [[s1' G1]|] eqn:E1; [|discriminate].
+  - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate].
+    destruct (elab_stmt D C (set_loop k) G s) as [[s1' G1]|] eqn:E1; [|discriminate].
     some_inv. econstructor; eauto. now apply elab_to_correct.
   - some_inv. constructor.
   - some_inv. constructor.
   - destruct e as [e|].
     + destruct (k_rets k) as [|[y t] [|]] eqn:Er; try discriminate.
-      destruct (elab_to C (k_unck k) G e t) eqn:E; [|discriminate]. some_inv.
+      destruct (elab_to D C (k_unck k) G e t) eqn:E; [|discriminate]. some_inv.
       econstructor; eauto. now apply elab_to_correct.
     + some_inv. constructor.
-  - destruct (elab_to C (k_unck k) G e TBool) eqn:E; [|discriminate]. some_inv.
+  - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate]. some_inv.
     constructor. now apply elab_to_correct.
   - some_inv. constructor.
-  - destruct (elab_to C (k_unck k) G e TBool) eqn:E; [|discriminate]. some_inv.
+  - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate]. some_inv.
     constructor. now apply elab_to_correct.
+  - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+    some_inv. econstructor. apply elab_exp_sound. exact E.
+  - destruct e as [e|];
+      destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+    + destruct (elem_ty t) as [et|] eqn:Ee; [|discriminate].
+      destruct (elab_to D C (k_unck k) G e et) eqn:E2; [|discriminate]. some_inv.
+      eapply ES_Push; [apply elab_exp_sound; exact E | exact Ee | now apply elab_to_correct].
+    + some_inv. eapply ES_Push0. apply elab_exp_sound. exact E.
+  - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+    some_inv. econstructor. apply elab_exp_sound. exact E.
 Qed.
 
-Theorem elab_stmt_complete : forall C,
-  (forall k G s s' G', elab_s C k G s s' G' -> elab_stmt C k G s = Some (s', G')) /\
-  (forall k G ss ss' G', elab_ss C k G ss ss' G' ->
-     elab_seq (elab_stmt C) k G ss = Some (ss', G')).
+Theorem elab_stmt_complete : forall D C,
+  (forall k G s s' G', elab_s D C k G s s' G' -> elab_stmt D C k G s = Some (s', G')) /\
+  (forall k G ss ss' G', elab_ss D C k G ss ss' G' ->
+     elab_seq (elab_stmt D C) k G ss = Some (ss', G')).
 Proof.
-  intro C. apply elab_s_mutind; intros; simpl; try unfold elab_assign;
+  intros D C. apply elab_s_mutind; intros; simpl; try unfold elab_assign;
     repeat match goal with
-    | H : elab_to_rel _ _ _ _ _ _ |- _ => apply elab_to_correct in H; rewrite H; clear H
-    | H : elab_as _ _ _ _ _ _ _ |- _ => apply elab_args_correct in H; rewrite H; clear H
-    | H : elab_e _ _ _ _ _ _ |- _ => apply elab_exp_correct in H
+    | H : elab_to_rel _ _ _ _ _ _ _ |- _ => apply elab_to_correct in H; rewrite H; clear H
+    | H : elab_as _ _ _ _ _ _ _ _ |- _ => apply elab_args_correct in H; rewrite H; clear H
+    | H : elab_e _ _ _ _ _ _ _ |- _ => apply elab_exp_correct in H
     | H : _ = Some _ |- _ => rewrite H; clear H
     | H : k_rets _ = _ |- _ => rewrite H; clear H
     end; try reflexivity.
 Qed.
 
-Lemma elab_seq_correct : forall C k G ss ss' G',
-  elab_seq (elab_stmt C) k G ss = Some (ss', G') <-> elab_ss C k G ss ss' G'.
+Lemma elab_seq_correct : forall D C k G ss ss' G',
+  elab_seq (elab_stmt D C) k G ss = Some (ss', G') <-> elab_ss D C k G ss ss' G'.
 Proof.
   split.
   - apply elab_seq_sound. clear. induction ss; constructor; auto.
     intros. now apply elab_stmt_sound.
-  - intro H. now apply (elab_stmt_complete C).
-Qed.
-
-Lemma elab_var_correct : forall H v v', elab_var H v = Some v' <-> elab_var_rel H v v'.
-Proof.
-  unfold elab_var, elab_var_rel. intros H v v'. destruct (sv_init v) as [e|].
-  - split.
-    + destruct (elab_to H false SMap.empty e (sv_type v)) as [e'|] eqn:E; [|discriminate].
-      intro. some_inv. exists e'. split; auto. now apply elab_to_correct.
-    + intros (e' & H1 & ->). apply elab_to_correct in H1. now rewrite H1.
-  - split; [intro; now some_inv | intros ->; reflexivity].
-Qed.
-
-Lemma elab_fun_correct : forall H f f', elab_fun H f = Some f' <-> elab_fun_rel H f f'.
-Proof.
-  unfold elab_fun, elab_fun_rel. split.
-  - match goal with |- context [elab_seq ?a ?b ?c ?d] =>
-      destruct (elab_seq a b c d) as [[body G']|] eqn:E end; [|discriminate].
-    intro. some_inv. exists body, G'. split; auto. now apply elab_seq_correct.
-  - intros (body & G' & H1 & ->). apply elab_seq_correct in H1. now rewrite H1.
-Qed.
-
-Lemma elab_ctor_correct : forall H k k', elab_ctor H k = Some k' <-> elab_ctor_rel H k k'.
-Proof.
-  unfold elab_ctor, elab_ctor_rel. split.
-  - match goal with |- context [elab_seq ?a ?b ?c ?d] =>
-      destruct (elab_seq a b c d) as [[body G']|] eqn:E end; [|discriminate].
-    intro. some_inv. exists body, G'. split; auto. now apply elab_seq_correct.
-  - intros (body & G' & H1 & ->). apply elab_seq_correct in H1. now rewrite H1.
+  - intro H. now apply (elab_stmt_complete D C).
 Qed.
 
 Lemma map_opt_correct : forall {A B} (f : A -> option B) (R : A -> B -> Prop),
@@ -960,23 +1209,70 @@ Proof.
     + intro H. inversion H; subst. apply HR in H2. apply IH in H4. now rewrite H2, H4.
 Qed.
 
+Lemma elab_var_correct : forall c H v v',
+  elab_var c H v = Some v' <-> elab_var_rel c H v v'.
+Proof.
+  unfold elab_var, elab_var_rel. intros c H v v'. split.
+  - destruct (resolve c (sv_type v)) as [t|] eqn:Er; [|discriminate].
+    destruct (sv_init v) as [e|].
+    + destruct (elab_to c H false SMap.empty e t) as [e'|] eqn:E; [|discriminate].
+      intro. some_inv. exists t. split; auto. exists e'. split; auto.
+      now apply elab_to_correct.
+    + intro. some_inv. eauto.
+  - intros (t & Er & Hv). rewrite Er. destruct (sv_init v) as [e|].
+    + destruct Hv as (e' & H1 & ->). apply elab_to_correct in H1. now rewrite H1.
+    + now subst.
+Qed.
+
+Lemma elab_fun_correct : forall c H f f',
+  elab_fun c H f = Some f' <-> elab_fun_rel c H f f'.
+Proof.
+  unfold elab_fun, elab_fun_rel. intros c H f f'. split.
+  - destruct (resolve_params c (sf_params f)) as [ps|] eqn:E1; [|discriminate].
+    destruct (resolve_params c (sf_rets f)) as [rs|] eqn:E2; [|discriminate].
+    match goal with |- context [elab_seq ?a ?b ?cc ?d] =>
+      destruct (elab_seq a b cc d) as [[body G']|] eqn:E end; [|discriminate].
+    intro. some_inv. exists ps, rs, body, G'. repeat split; auto.
+    now apply elab_seq_correct.
+  - intros (ps & rs & body & G' & E1 & E2 & Hb & ->). rewrite E1, E2.
+    apply elab_seq_correct in Hb. now rewrite Hb.
+Qed.
+
+Lemma elab_ctor_correct : forall c H k k',
+  elab_ctor c H k = Some k' <-> elab_ctor_rel c H k k'.
+Proof.
+  unfold elab_ctor, elab_ctor_rel. intros c H k k'. split.
+  - destruct (resolve_params c (sk_params k)) as [ps|] eqn:E1; [|discriminate].
+    match goal with |- context [elab_seq ?a ?b ?cc ?d] =>
+      destruct (elab_seq a b cc d) as [[body G']|] eqn:E end; [|discriminate].
+    intro. some_inv. exists ps, body, G'. repeat split; auto.
+    now apply elab_seq_correct.
+  - intros (ps & body & G' & E1 & Hb & ->). rewrite E1.
+    apply elab_seq_correct in Hb. now rewrite Hb.
+Qed.
+
 Lemma elab_contract_correct : forall c c',
   elab_contract c = Some c' <-> elab_contract_rel c c'.
 Proof.
   intros c c'. unfold elab_contract, elab_contract_rel.
-  pose proof (map_opt_correct _ _ (elab_var_correct (header c))) as Hv.
-  pose proof (map_opt_correct _ _ (elab_fun_correct (header c))) as Hf.
+  destruct (tdecls_ok c) eqn:Ht; [|split; [discriminate | intros [Hf _]; discriminate]].
+  destruct (header c) as [H|] eqn:Eh;
+    [|split; [discriminate | intros [_ [H' [Hh _]]]; discriminate]].
+  pose proof (map_opt_correct _ _ (elab_var_correct c H)) as Hv.
+  pose proof (map_opt_correct _ _ (elab_fun_correct c H)) as Hf.
   split.
-  - destruct (map_opt (elab_var (header c)) (sc_vars c)) as [vs|] eqn:E1; [|discriminate].
-    destruct (map_opt (elab_fun (header c)) (sc_funs c)) as [fs|] eqn:E2; [|discriminate].
+  - destruct (map_opt (elab_var c H) (sc_vars c)) as [vs|] eqn:E1; [|discriminate].
+    destruct (map_opt (elab_fun c H) (sc_funs c)) as [fs|] eqn:E2; [|discriminate].
     destruct (sc_ctor c) as [k|] eqn:Ek.
-    + destruct (elab_ctor (header c) k) as [k'|] eqn:E3; [|discriminate].
-      intro. some_inv. simpl. repeat split; auto.
+    + destruct (elab_ctor c H k) as [k'|] eqn:E3; [|discriminate].
+      intro. some_inv. split; [reflexivity|]. exists H. simpl. repeat split; auto.
       * now apply Hv.
       * now apply Hf.
       * now apply elab_ctor_correct.
-    + intro. some_inv. simpl. repeat split; auto; [now apply Hv | now apply Hf].
-  - destruct c' as [n vs fs k']. simpl. intros (-> & H1 & H2 & H3).
+    + intro. some_inv. split; [reflexivity|]. exists H. simpl.
+      repeat split; auto; [now apply Hv | now apply Hf].
+  - destruct c' as [n vs fs k']. simpl. intros (_ & H0 & Eh0 & -> & H1 & H2 & H3).
+    injection Eh0 as <-.
     apply Hv in H1. apply Hf in H2. rewrite H1, H2.
     destruct (sc_ctor c) as [k|], k' as [k'|]; try contradiction; [|reflexivity].
     apply elab_ctor_correct in H3. now rewrite H3.
@@ -1044,12 +1340,10 @@ Proof.
     refine (conj _ (conj _ _)); [exact Hin | exact Hf | reflexivity].
 Qed.
 
-Lemma coerce_wf : forall r t e, coerce r t = Some e -> wf_vty t = true.
-Proof. unfold coerce. intros r t e H. now destruct (wf_vty t). Qed.
 
 Lemma convi_conv_ok : forall t1 t2,
   wf_vty t1 = true -> convi_ty t1 t2 = true -> conv_ok t1 t2 = true.
-Proof. intros [] []; simpl; intros; try reflexivity; discriminate. Qed.
+Proof. intros [] [] Hw H; simpl in *; try reflexivity; try discriminate; exact H. Qed.
 
 Lemma convi_lit_vt : forall z h t,
   wf_vty t = true -> convi_lit z h t = true -> vtype_ok t (VInt z) = true.
@@ -1063,13 +1357,13 @@ Qed.
 Lemma coerce_typed : forall C u G r mu t e,
   typed_res C u G r mu -> coerce r t = Some e -> has_type C u G e t mu.
 Proof.
-  unfold coerce. intros C u G r mu t e Hr H.
-  destruct (wf_vty t) eqn:Hw; [|discriminate]. destruct r as [z h|t1 e1]; simpl in Hr.
-  - destruct (convi_lit z h t) eqn:Hc; [|discriminate]. some_inv.
+  unfold coerce. intros C u G r mu t e Hr H. destruct r as [z h|t1 e1]; simpl in Hr.
+  - destruct (wf_vty t && convi_lit z h t) eqn:Hc; [|discriminate].
+    apply andb_true_iff in Hc as [Hw Hc]. some_inv.
     constructor; auto. eapply convi_lit_vt; eauto.
   - destruct (ty_eqb_spec t1 t) as [->|Hne]; [some_inv; exact Hr|].
-    destruct (convi_ty t1 t && wf_vty t1) eqn:Hc; [|discriminate].
-    apply andb_true_iff in Hc as [Hc Hw1]. some_inv.
+    destruct (convi_ty t1 t && wf_vty t1 && wf_vty t) eqn:Hc; [|discriminate].
+    apply andb_true_iff in Hc as [Hc Hw]. apply andb_true_iff in Hc as [Hc Hw1]. some_inv.
     constructor; auto. now apply convi_conv_ok.
 Qed.
 
@@ -1100,10 +1394,11 @@ Lemma elab_common_typed : forall C u G op r1 r2 mu1 mu2 r,
 Proof.
   unfold elab_common. intros C u G op r1 r2 mu1 mu2 r H1 H2 H.
   destruct (ct (cty_of r1) (cty_of r2)) as [t|]; [|discriminate].
+  destruct (wf_vty t) eqn:Hw; [|discriminate]. simpl in H.
   destruct (coerce r1 t) as [e1|] eqn:E1; [|discriminate].
   destruct (coerce r2 t) as [e2|] eqn:E2; [|discriminate].
   destruct (binop_ty op t t) as [tr|] eqn:Eb; [|discriminate]. some_inv. simpl.
-  econstructor; eauto using coerce_wf, coerce_typed.
+  econstructor; eauto using coerce_typed.
 Qed.
 
 Lemma elab_based_typed : forall C u G op r1 r2 mu1 mu2 r,
@@ -1111,11 +1406,12 @@ Lemma elab_based_typed : forall C u G op r1 r2 mu1 mu2 r,
   elab_based u op r1 r2 = Some r -> typed_res C u G r (mut_join mu1 mu2).
 Proof.
   unfold elab_based. intros C u G op r1 r2 mu1 mu2 r H1 H2 H.
+  destruct (wf_vty (base (cty_of r1))) eqn:Hw; [|discriminate]. simpl in H.
   destruct (coerce r1 (base (cty_of r1))) as [e1|] eqn:E1; [|discriminate].
   destruct (exp_operand r2) as [[t2 e2]|] eqn:E2; [|discriminate].
   destruct (binop_ty op (base (cty_of r1)) t2) as [tr|] eqn:Eb; [|discriminate].
   some_inv. simpl. eapply exp_operand_typed in E2 as [Ht2 Hw2]; eauto.
-  econstructor; eauto using coerce_wf, coerce_typed.
+  econstructor; eauto using coerce_typed.
 Qed.
 
 Lemma elab_bin_typed : forall C u G op r1 r2 mu1 mu2 r,
@@ -1138,23 +1434,30 @@ Proof.
   destruct (mob (cty_of r1)) as [m1|]; [|discriminate].
   destruct (mob (cty_of r2)) as [m2|]; [|discriminate].
   destruct (ct (CT m1) (CT m2)) as [t|]; [|discriminate].
+  destruct (wf_vty t) eqn:Hw; [|discriminate]. simpl in H.
   destruct (coerce r1 t) as [e1|] eqn:E1; [|discriminate].
   destruct (coerce r2 t) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
-  constructor; eauto using coerce_wf, coerce_typed.
+  constructor; eauto using coerce_typed.
 Qed.
 
 Lemma elab_index_typed : forall C u G r1 r2 mu1 mu2 r mu,
   typed_res C u G r1 mu1 -> typed_res C u G r2 mu2 ->
   elab_index r1 r2 (mut_join mu1 mu2) = Some (r, mu) -> typed_res C u G r mu.
 Proof.
-  intros C u G [z h|[|n|n|m| |kt vt] e1] r2 mu1 mu2 r mu H1 H2 H; simpl in *;
-    try discriminate.
+  intros C u G [z h|[|n|n|m| |kt vt|en nn|sn fs|ta an|dt] e1] r2 mu1 mu2 r mu H1 H2 H;
+    simpl in *; try discriminate.
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
     destruct (wf_vty (TBytes m) && lit_index_ok m e2) eqn:Ec; [|discriminate].
     apply andb_true_iff in Ec as [Hw Hl]. some_inv. simpl.
     constructor; eauto using coerce_typed.
   - destruct (coerce r2 kt) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
     econstructor; eauto using coerce_typed.
+  - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
+    destruct (match r2 with RLit z _ => z <? an | RExp _ _ => true end); [|discriminate].
+    some_inv. simpl. eapply (T_ArrIdx _ _ _ _ _ (TArray ta an));
+      [reflexivity | exact H1 | eauto using coerce_typed].
+  - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
+    eapply (T_ArrIdx _ _ _ _ _ (TDArray dt)); [reflexivity | exact H1 | eauto using coerce_typed].
 Qed.
 
 Lemma elab_conv_typed : forall C u G t r mu r',
@@ -1162,12 +1465,14 @@ Lemma elab_conv_typed : forall C u G t r mu r',
 Proof.
   unfold elab_conv. intros C u G t r mu r' Hr H.
   destruct (wf_vty t) eqn:Hw; [|discriminate]. destruct r as [z h|t1 e]; simpl in Hr.
-  - destruct (convi_lit z h t || (ty_eqb t TAddress && fits TAddress z)) eqn:Hc;
+  - match type of H with (if ?c then _ else _) = _ => destruct c eqn:Hc end;
       [|discriminate].
     some_inv. simpl. constructor; auto.
-    apply orb_true_iff in Hc as [Hc|Hc]; [eapply convi_lit_vt; eauto|].
-    apply andb_true_iff in Hc as [Ht Hf]. destruct (ty_eqb_spec t TAddress); [|discriminate].
-    subst. exact Hf.
+    apply orb_true_iff in Hc as [Hc|Hc]; [apply orb_true_iff in Hc as [Hc|Hc]|].
+    + eapply convi_lit_vt; eauto.
+    + apply andb_true_iff in Hc as [Ht Hf]. destruct (ty_eqb_spec t TAddress); [|discriminate].
+      subst. exact Hf.
+    + destruct t; try discriminate. exact Hc.
   - destruct (conv_ok t1 t && wf_vty t1) eqn:Hc; [|discriminate].
     apply andb_true_iff in Hc as [Hc Hw1]. some_inv. simpl. now constructor.
 Qed.
@@ -1180,22 +1485,61 @@ Proof.
   split; apply fits_range; auto; lia.
 Qed.
 
+Lemma int_minmax_typed : forall C u G t,
+  is_int t = true -> wf_ty t = true ->
+  typed_res C u G (RExp t (ELit t (VInt (lo t)))) MPure /\
+  typed_res C u G (RExp t (ELit t (VInt (hi t - 1)))) MPure.
+Proof.
+  intros C u G t Hi Hw. destruct (minmax_fits t Hi Hw) as [Hlo Hhi].
+  assert (Hv : wf_vty t = true).
+  { unfold wf_vty. rewrite Hw. destruct t; try discriminate; reflexivity. }
+  split; simpl; constructor; auto; now apply fits_vt.
+Qed.
+
 Lemma elab_minmax_typed : forall C u G t r,
   (elab_min t = Some r \/ elab_max t = Some r) -> typed_res C u G r MPure.
 Proof.
-  unfold elab_min, elab_max. intros C u G t r H.
-  destruct (is_int t && wf_ty t) eqn:Hc; [|destruct H; discriminate].
-  apply andb_true_iff in Hc as [Hi Hw]. destruct (minmax_fits t Hi Hw) as [Hlo Hhi].
-  assert (Hv : wf_vty t = true).
-  { unfold wf_vty. rewrite Hw. destruct t; try discriminate; reflexivity. }
-  destruct H as [H|H]; some_inv; simpl; constructor; auto; now apply fits_vt.
+  intros C u G t r H. destruct t eqn:Et;
+    try (unfold elab_min, elab_max in H; simpl in H; destruct H as [H|H]; discriminate);
+    try (assert (Hi : is_int t = true) by (subst; reflexivity);
+         unfold elab_min, elab_max in H; rewrite <- Et in H; rewrite Hi in H; simpl in H;
+         destruct (wf_ty t) eqn:Hw; [|destruct H as [H|H]; discriminate];
+         destruct (int_minmax_typed C u G t Hi Hw) as [H1 H2];
+         destruct H as [H|H]; injection H as <-; assumption).
+  unfold elab_min, elab_max in H. rewrite <- Et in H.
+  destruct (wf_ty t) eqn:Hw; [|destruct H as [H|H]; subst; discriminate].
+  subst. assert (Hv : wf_vty (TEnum e n) = true) by exact Hw.
+  simpl in Hw. apply andb_true_iff in Hw as [H1 H2]. apply Z.leb_le in H1. apply Z.leb_le in H2.
+  destruct H as [H|H]; injection H as <-; simpl;
+    (apply T_Lit; [exact Hv | cbn [vtype_ok fits]; rewrite andb_true_iff, Z.leb_le, Z.ltb_lt;
+                              lia]).
 Qed.
 
-Theorem elab_typed_mut : forall C u G,
-  (forall e r mu, elab_e C u G e r mu -> typed_res C u G r mu) /\
-  (forall es ts es' mu, elab_as C u G es ts es' mu -> args_typed C u G es' ts mu).
+Lemma index_of_lt : forall x l j, index_of x l = Some j -> (j < List.length l)%nat.
 Proof.
-  intros C u G. apply elab_mutind; intros; simpl.
+  intros x l. induction l as [|y l IH]; intros j H; simpl in H; [discriminate|].
+  destruct (String.eqb x y); [injection H as <-; simpl; lia|].
+  destruct (index_of x l) as [j'|] eqn:E; [|discriminate]. injection H as <-.
+  specialize (IH j' eq_refl). simpl. lia.
+Qed.
+
+Lemma elab_enum_typed : forall C u G D en v r,
+  elab_enum D en v = Some r -> typed_res C u G r MPure.
+Proof.
+  unfold elab_enum. intros C u G D en v r H.
+  destruct (find_enum D en) as [ed|]; [|discriminate].
+  destruct (index_of v (en_members ed)) as [j|] eqn:Ej; [|discriminate].
+  match type of H with (if ?c then _ else _) = _ => destruct c eqn:Hw end; [|discriminate].
+  injection H as <-. simpl. apply T_Lit; [exact Hw|].
+  apply index_of_lt in Ej. cbn [vtype_ok fits]. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt.
+  lia.
+Qed.
+
+Theorem elab_typed_mut : forall D C u G,
+  (forall e r mu, elab_e D C u G e r mu -> typed_res C u G r mu) /\
+  (forall es ts es' mu, elab_as D C u G es ts es' mu -> args_typed C u G es' ts mu).
+Proof.
+  intros D C u G. apply elab_mutind; intros; simpl.
   - now constructor.
   - reflexivity.
   - reflexivity.
@@ -1211,14 +1555,17 @@ Proof.
   - eauto using elab_conv_typed.
   - eauto using elab_minmax_typed.
   - eauto using elab_minmax_typed.
+  - simpl in H. eapply T_Field; eauto.
+  - eapply elab_enum_typed; eauto.
+  - simpl in H. eapply T_Length; eauto.
   - econstructor; eauto.
   - constructor.
   - constructor; eauto using coerce_typed.
 Qed.
 
-Theorem elab_exp_typed : forall C u G e t e' mu,
-  elab_e C u G e (RExp t e') mu -> has_type C u G e' t mu.
-Proof. intros C u G e t e' mu H. exact (proj1 (elab_typed_mut C u G) _ _ _ H). Qed.
+Theorem elab_exp_typed : forall D C u G e t e' mu,
+  elab_e D C u G e (RExp t e') mu -> has_type C u G e' t mu.
+Proof. intros D C u G e t e' mu H. exact (proj1 (elab_typed_mut D C u G) _ _ _ H). Qed.
 
 (** ** Fidelidade do cálculo das expressões literais
 

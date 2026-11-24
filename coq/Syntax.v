@@ -14,7 +14,12 @@
     Primeiro incremento da F3b (ADR 0009): [intN] e [bytesM]; os operadores
     [-], [~], [**], [<<], [>>], [&], [|] e [^]; conversões ([conv], que na
     forma anotada também representa as conversões implícitas); acesso a um
-    byte de [bytesM]; e o condicional [?:]. *)
+    byte de [bytesM]; e o condicional [?:].
+
+    Incremento 3a da F3b (ADR 0011): enums, structs e arrays em storage. Os
+    tipos nomeados carregam a sua definição ([TEnum E n], [TStruct S τs]), e
+    toda expressão de tipo referência denota storage (o seu valor é um
+    caminho); a memória entra no incremento 3b. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -29,17 +34,60 @@ Inductive ty : Type :=
 | TInt (n : Z)             (** [intN]; mesmas larguras *)
 | TBytes (m : Z)           (** [bytesM]; bem formado se [M ∈ {1, ..., 32}] *)
 | TAddress
-| TMapping (k v : ty).     (** só em storage; [k] é tipo valor *)
+| TMapping (k v : ty)      (** só em storage; [k] é tipo valor *)
+| TEnum (e : ident) (n : Z)            (** enum [E] com [n] membros (tipo valor) *)
+| TStruct (s : ident) (fs : list ty)   (** struct [S] com os tipos dos campos *)
+| TArray (t : ty) (n : Z)              (** [T[n]] *)
+| TDArray (t : ty).                    (** [T[]] *)
+
+(** Princípio de indução para [ty], com hipótese de indução para os campos
+    de [TStruct]. *)
+Section TyInd.
+  Variable P : ty -> Prop.
+  Hypothesis HBool : P TBool.
+  Hypothesis HUint : forall n, P (TUint n).
+  Hypothesis HInt : forall n, P (TInt n).
+  Hypothesis HBytes : forall m, P (TBytes m).
+  Hypothesis HAddress : P TAddress.
+  Hypothesis HMapping : forall k v, P k -> P v -> P (TMapping k v).
+  Hypothesis HEnum : forall e n, P (TEnum e n).
+  Hypothesis HStruct : forall s fs, Forall P fs -> P (TStruct s fs).
+  Hypothesis HArray : forall t n, P t -> P (TArray t n).
+  Hypothesis HDArray : forall t, P t -> P (TDArray t).
+
+  Fixpoint ty_ind' (t : ty) : P t :=
+    match t with
+    | TBool => HBool
+    | TUint n => HUint n
+    | TInt n => HInt n
+    | TBytes m => HBytes m
+    | TAddress => HAddress
+    | TMapping k v => HMapping k v (ty_ind' k) (ty_ind' v)
+    | TEnum e n => HEnum e n
+    | TStruct s fs =>
+        HStruct s fs
+          ((fix go (l : list ty) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (ty_ind' a) (go l')
+              end) fs)
+    | TArray t1 n => HArray t1 n (ty_ind' t1)
+    | TDArray t1 => HDArray t1 (ty_ind' t1)
+    end.
+End TyInd.
 
 (** ** Valores
 
     Todos os tipos valor exceto [bool] são inteiros. [VPtr s ks] é um caminho
     de storage relativo ao contrato em execução: a variável de estado [s]
-    seguida dos seletores [ks] (seção "Storage" da especificação). No M1 o
-    único seletor é a chave de mapeamento, já codificada como inteiro. *)
+    seguida dos seletores [ks] (seção "Storage" da especificação): chave de
+    mapeamento (já codificada como inteiro), campo de struct e índice de
+    array. *)
 
 Inductive selector : Type :=
-| SelKey (k : Z).
+| SelKey (k : Z)
+| SelField (i : nat)
+| SelIdx (n : Z).
 
 Inductive value : Type :=
 | VBool (b : bool)
@@ -74,13 +122,16 @@ Inductive expr : Type :=
 | EAnd (e1 e2 : expr)
 | EOr (e1 e2 : expr)
 | EIndex (e1 e2 : expr)                                 (** [e1[e2]], [e1] mapeamento *)
+| EArrIdx (e1 e2 : expr)                                (** [e1[e2]], [e1] array *)
+| EField (e : expr) (i : nat)                           (** campo [i] da struct [e] *)
+| ELength (e : expr)                                    (** [e.length], [e] array *)
 | ECall (f : ident) (args : list expr).                 (** chamada interna *)
 
 (** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
     são lugares com raiz numa variável (R-LVALUE). *)
 Definition is_place (e : expr) : bool :=
   match e with
-  | EVar _ | EState _ | EIndex _ _ => true
+  | EVar _ | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ => true
   | _ => false
   end.
 
@@ -104,7 +155,10 @@ Inductive stmt : Type :=
 | SReturn (e : option expr)
 | SRequire (e : expr) (m : rmsg)
 | SRevert (m : rmsg)
-| SAssert (e : expr).
+| SAssert (e : expr)
+| SDelete (lv : expr)
+| SPush (lv : expr) (e : option expr)      (** [lv.push(e)] ou [lv.push()] *)
+| SPop (lv : expr).
 
 (** ** Declarações *)
 
@@ -183,6 +237,9 @@ Section ExprInd.
   Hypothesis HAnd : forall e1 e2, P e1 -> P e2 -> P (EAnd e1 e2).
   Hypothesis HOr : forall e1 e2, P e1 -> P e2 -> P (EOr e1 e2).
   Hypothesis HIndex : forall e1 e2, P e1 -> P e2 -> P (EIndex e1 e2).
+  Hypothesis HArrIdx : forall e1 e2, P e1 -> P e2 -> P (EArrIdx e1 e2).
+  Hypothesis HField : forall e i, P e -> P (EField e i).
+  Hypothesis HLength : forall e, P e -> P (ELength e).
   Hypothesis HCall : forall f args, Forall P args -> P (ECall f args).
 
   Fixpoint expr_ind' (e : expr) : P e :=
@@ -199,6 +256,9 @@ Section ExprInd.
     | EAnd e1 e2 => HAnd e1 e2 (expr_ind' e1) (expr_ind' e2)
     | EOr e1 e2 => HOr e1 e2 (expr_ind' e1) (expr_ind' e2)
     | EIndex e1 e2 => HIndex e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | EArrIdx e1 e2 => HArrIdx e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | EField e1 i => HField e1 i (expr_ind' e1)
+    | ELength e1 => HLength e1 (expr_ind' e1)
     | ECall f args =>
         HCall f args
           ((fix go (l : list expr) : Forall P l :=
@@ -224,6 +284,9 @@ Section StmtInd.
   Hypothesis HRequire : forall e m, P (SRequire e m).
   Hypothesis HRevert : forall m, P (SRevert m).
   Hypothesis HAssert : forall e, P (SAssert e).
+  Hypothesis HDelete : forall lv, P (SDelete lv).
+  Hypothesis HPush : forall lv e, P (SPush lv e).
+  Hypothesis HPop : forall lv, P (SPop lv).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -245,5 +308,8 @@ Section StmtInd.
     | SRequire e m => HRequire e m
     | SRevert m => HRevert m
     | SAssert e => HAssert e
+    | SDelete lv => HDelete lv
+    | SPush lv e => HPush lv e
+    | SPop lv => HPop lv
     end.
 End StmtInd.

@@ -40,7 +40,7 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
     match e with
     | ELit _ v => Ok (XOk v, sg)
     | EEnv a => Ok (XOk (env_value F a), sg)
-    | EVar _ | EState _ | EIndex _ _ =>
+    | EVar _ | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ =>
         let! r := eval_p n F rho sg e in
         match r with
         | (XOk l, sg') => opt! v := load F rho sg' l in Ok (XOk v, sg')
@@ -118,6 +118,16 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
             end
         | (XOk _, _) => Stuck
         end
+    | ELength e1 =>
+        let! r := eval_e n F rho sg e1 in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VPtr s ks), sg1) =>
+            opt! sv := read_storage sg1 (fr_this F) s ks in
+            opt! len := sv_length sv in
+            Ok (XOk (VInt len), sg1)
+        | (XOk _, _) => Stuck
+        end
     | ECall f args =>
         let! r := eval_l n F rho sg args in
         match r with
@@ -151,6 +161,30 @@ with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
             | (XRev err, sg2) => Ok (XRev err, sg2)
             | (XOk v, sg2) =>
                 opt! k := key_of v in Ok (XOk (PSt s (ks ++ [SelKey k])), sg2)
+            end
+        | (XOk _, _) => Stuck
+        end
+    | EField e1 i =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VPtr s ks), sg1) => Ok (XOk (PSt s (ks ++ [SelField i])), sg1)
+        | (XOk _, _) => Stuck
+        end
+    | EArrIdx e1 e2 =>
+        let! r1 := eval_e n F rho sg e1 in
+        match r1 with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VPtr s ks), sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk (VInt i), sg2) =>
+                opt! sv := read_storage sg2 (fr_this F) s ks in
+                opt! len := sv_length sv in
+                if (0 <=? i) && (i <? len) then Ok (XOk (PSt s (ks ++ [SelIdx i])), sg2)
+                else Ok (XRev (RPanic panic_index), sg2)
+            | (XOk _, _) => Stuck
             end
         | (XOk _, _) => Stuck
         end
@@ -292,6 +326,64 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : stat
             Ok (if b then ONorm else ORev (RPanic panic_assert), rho, sg1)
         | (XOk _, _) => Stuck
         end
+    | SDelete lv =>
+        let! r := eval_p n F rho sg lv in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk l, sg1) =>
+            match delete F rho sg1 l with
+            | Some (rho', sg2) => Ok (ONorm, rho', sg2)
+            | None => Stuck
+            end
+        end
+    | SPush lv oe =>
+        let! r := eval_e n F rho sg lv in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VPtr s ks), sg1) =>
+            match oe with
+            | None =>
+                opt! sv := read_storage sg1 (fr_this F) s ks in
+                match push_sv None sv with
+                | Some None => Ok (ORev (RPanic panic_alloc), rho, sg1)
+                | Some (Some sv') =>
+                    opt! sg2 := update_storage sg1 (fr_this F) s ks (fun _ => Some sv') in
+                    Ok (ONorm, rho, sg2)
+                | None => Stuck
+                end
+            | Some e =>
+                let! r2 := eval_e n F rho sg1 e in
+                match r2 with
+                | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+                | (XOk v, sg2) =>
+                    opt! y := src_sval F sg2 v in
+                    opt! sv := read_storage sg2 (fr_this F) s ks in
+                    match push_sv (Some y) sv with
+                    | Some None => Ok (ORev (RPanic panic_alloc), rho, sg2)
+                    | Some (Some sv') =>
+                        opt! sg3 := update_storage sg2 (fr_this F) s ks (fun _ => Some sv') in
+                        Ok (ONorm, rho, sg3)
+                    | None => Stuck
+                    end
+                end
+            end
+        | (XOk _, _) => Stuck
+        end
+    | SPop lv =>
+        let! r := eval_e n F rho sg lv in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VPtr s ks), sg1) =>
+            opt! sv := read_storage sg1 (fr_this F) s ks in
+            match pop_sv sv with
+            | Some None => Ok (ORev (RPanic panic_pop), rho, sg1)
+            | Some (Some sv') =>
+                opt! sg2 := update_storage sg1 (fr_this F) s ks (fun _ => Some sv') in
+                Ok (ONorm, rho, sg2)
+            | None => Stuck
+            end
+        | (XOk _, _) => Stuck
+        end
     end
   end
 
@@ -367,13 +459,11 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
               end
             else Ok (TxReverted RNone, sg)
         | Some (EntGetter vd) =>
-            match getter_path (vd_type vd) args with
-            | None => Ok (TxReverted RNone, sg)
-            | Some ks =>
-                match read_storage sg to (vd_name vd) ks with
-                | Some (SVal v) => Ok (TxSuccess [v], sg)
-                | _ => Stuck
-                end
+            opt! sv := read_storage sg to (vd_name vd) [] in
+            opt! r := getter_read (vd_type vd) sv args in
+            match r with
+            | XOk vs => Ok (TxSuccess vs, sg)
+            | XRev err => Ok (TxReverted err, sg)
             end
         end
   | TxDeploy from a c args b =>
