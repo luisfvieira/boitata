@@ -1,15 +1,20 @@
-(** * Syntax — sintaxe abstrata anotada do MiniSol (fragmento M1)
+(** * Syntax — sintaxe abstrata anotada do MiniSol
 
     Transcrição da seção "Sintaxe abstrata do núcleo" de
     [docs/semantica/minisol.tex], na forma *anotada* sobre a qual a semântica
     da Parte II é definida: literais já calculados e com tipo, operações
     aritméticas com tipo e modo ([Chk]/[Wrap]) e nomes resolvidos.
 
-    Esta é a F3 restrita ao marco M1 (ADR 0006): tipos [bool], [uintN],
-    [address] e [mapping]; variáveis locais e de estado; funções com chamadas
-    internas; [if], [while], [break], [continue], [return], [unchecked],
-    [require], [revert] e [assert] com mensagem literal; construtor e
-    inicializadores; transações de chamada e de implantação. *)
+    Fragmento do marco M1 (ADR 0006): tipos [bool], [uintN], [address] e
+    [mapping]; variáveis locais e de estado; funções com chamadas internas;
+    [if], [while], [break], [continue], [return], [unchecked], [require],
+    [revert] e [assert] com mensagem literal; construtor e inicializadores;
+    transações de chamada e de implantação.
+
+    Primeiro incremento da F3b (ADR 0009): [intN] e [bytesM]; os operadores
+    [-], [~], [**], [<<], [>>], [&], [|] e [^]; conversões ([conv], que na
+    forma anotada também representa as conversões implícitas); acesso a um
+    byte de [bytesM]; e o condicional [?:]. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -21,6 +26,8 @@ Definition ident := string.
 Inductive ty : Type :=
 | TBool
 | TUint (n : Z)            (** [uintN]; bem formado se [N ∈ {8, 16, ..., 256}] *)
+| TInt (n : Z)             (** [intN]; mesmas larguras *)
+| TBytes (m : Z)           (** [bytesM]; bem formado se [M ∈ {1, ..., 32}] *)
 | TAddress
 | TMapping (k v : ty).     (** só em storage; [k] é tipo valor *)
 
@@ -44,10 +51,11 @@ Inductive value : Type :=
 Inductive env_var : Type :=
 | EvSender | EvTimestamp | EvNumber | EvPrevrandao.
 
-Inductive unop : Type := UNot.
+Inductive unop : Type := UNot | UNeg | UBitNot.
 
 Inductive binop : Type :=
 | BAdd | BSub | BMul | BDiv | BMod
+| BExp | BShl | BShr | BBitAnd | BBitOr | BBitXor
 | BEq | BNe | BLt | BLe | BGt | BGe.
 
 Inductive mode : Type := Chk | Wrap.
@@ -57,8 +65,12 @@ Inductive expr : Type :=
 | EVar (x : ident)
 | EState (s : ident)
 | EEnv (a : env_var)
-| EUn (op : unop) (e : expr)
-| EBin (op : binop) (t : ty) (m : mode) (e1 e2 : expr)  (** [t]: tipo dos operandos *)
+| EUn (op : unop) (t : ty) (m : mode) (e : expr)        (** [t]: tipo do operando *)
+| EBin (op : binop) (t : ty) (m : mode) (e1 e2 : expr)
+    (** [t]: o tipo comum dos operandos, ou o tipo da base em [**], [<<] e [>>] *)
+| EConv (t1 t2 : ty) (e : expr)                         (** [conv(t2, e)] com [e : t1] *)
+| EByteAt (m : Z) (e1 e2 : expr)                        (** [e1[e2]] com [e1 : bytesM] *)
+| ECond (e0 e1 e2 : expr)                               (** [e0 ? e1 : e2] *)
 | EAnd (e1 e2 : expr)
 | EOr (e1 e2 : expr)
 | EIndex (e1 e2 : expr)                                 (** [e1[e2]], [e1] mapeamento *)
@@ -163,8 +175,11 @@ Section ExprInd.
   Hypothesis HVar : forall x, P (EVar x).
   Hypothesis HState : forall s, P (EState s).
   Hypothesis HEnv : forall a, P (EEnv a).
-  Hypothesis HUn : forall op e, P e -> P (EUn op e).
+  Hypothesis HUn : forall op t m e, P e -> P (EUn op t m e).
   Hypothesis HBin : forall op t m e1 e2, P e1 -> P e2 -> P (EBin op t m e1 e2).
+  Hypothesis HConv : forall t1 t2 e, P e -> P (EConv t1 t2 e).
+  Hypothesis HByteAt : forall m e1 e2, P e1 -> P e2 -> P (EByteAt m e1 e2).
+  Hypothesis HCond : forall e0 e1 e2, P e0 -> P e1 -> P e2 -> P (ECond e0 e1 e2).
   Hypothesis HAnd : forall e1 e2, P e1 -> P e2 -> P (EAnd e1 e2).
   Hypothesis HOr : forall e1 e2, P e1 -> P e2 -> P (EOr e1 e2).
   Hypothesis HIndex : forall e1 e2, P e1 -> P e2 -> P (EIndex e1 e2).
@@ -176,8 +191,11 @@ Section ExprInd.
     | EVar x => HVar x
     | EState s => HState s
     | EEnv a => HEnv a
-    | EUn op e1 => HUn op e1 (expr_ind' e1)
+    | EUn op t m e1 => HUn op t m e1 (expr_ind' e1)
     | EBin op t m e1 e2 => HBin op t m e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | EConv t1 t2 e1 => HConv t1 t2 e1 (expr_ind' e1)
+    | EByteAt m e1 e2 => HByteAt m e1 e2 (expr_ind' e1) (expr_ind' e2)
+    | ECond e0 e1 e2 => HCond e0 e1 e2 (expr_ind' e0) (expr_ind' e1) (expr_ind' e2)
     | EAnd e1 e2 => HAnd e1 e2 (expr_ind' e1) (expr_ind' e2)
     | EOr e1 e2 => HOr e1 e2 (expr_ind' e1) (expr_ind' e2)
     | EIndex e1 e2 => HIndex e1 e2 (expr_ind' e1) (expr_ind' e2)

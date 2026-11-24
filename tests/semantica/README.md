@@ -23,4 +23,5 @@ registrado na seção de fidelidade da especificação.
 | `Control.t.sol` | modificadores e `return`, `require`, dados de revert, laços, ordem de inicialização |
 | `Calls.t.sol` | chamadas externas, bubbling, `try`/`catch`, valor, `STATICCALL`, decodificação, despacho, contas sem código, construção, eventos |
 | `Examples.t.sol` | resultados das derivações à mão dos exemplos (Adoption, MyToken, Bank) |
+| `ExamplesF3b.t.sol` | resultados que os testes Haskell esperam do interpretador extraído para `ValueTypes` (tipos valor e operadores do primeiro incremento da F3b) |
 | `ExamplesM1.t.sol` | resultados que os testes Haskell da F4 esperam do interpretador extraído para MyTokenM1 e AdoptionM1; contraexemplos que o motor PBT da F8 encontra nas variantes com bugs plantados (`test_m1Bug*`) |

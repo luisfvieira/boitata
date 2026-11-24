@@ -1,9 +1,11 @@
-(** Testes QuickChick das conjecturas sobre a semântica do M1. Rodados por
+(** Testes QuickChick das conjecturas sobre a semântica. Rodados por
     [make -C coq qc] e no CI.
 
-    O gerador produz contratos aleatórios do fragmento M1, dirigidos pelos
-    tipos, para que boa parte passe no type checker; os que não passam são
-    descartados ([==>]). Usa [uint8] para que estouros sejam frequentes.
+    O gerador produz contratos aleatórios do fragmento formalizado (M1 e o
+    primeiro incremento da F3b), dirigidos pelos tipos, para que boa parte
+    passe no type checker; os que não passam são descartados ([==>]). Usa
+    [uint8], [int8], [bytes1] e [bytes2] para que estouros e truncamentos
+    sejam frequentes.
 
     - [prop_safe]: segurança de tipos (T3, já provada em [TypeSafety.v]):
       um programa aceito pelo type checker nunca fica preso.
@@ -20,15 +22,34 @@ Import MonadNotation.
 Open Scope string_scope.
 
 Definition u8 : ty := TUint 8.
+Definition i8 : ty := TInt 8.
+Definition b1 : ty := TBytes 1.
+Definition b2 : ty := TBytes 2.
+Definition u256 : ty := TUint 256.
 Definition blk : block := mkBlock 1 1 0.
 
 (** ** Gerador de expressões, dirigido pelo tipo *)
 
-Definition lit8 : G expr :=
-  z <- choose (0%Z, 255%Z) ;; ret (ELit u8 (VInt z)).
+Definition lit_of (t : ty) : G expr :=
+  match t with
+  | TInt _ => z <- choose ((-128)%Z, 127%Z) ;; ret (ELit t (VInt z))
+  | TBytes 2 => z <- choose (0%Z, 65535%Z) ;; ret (ELit t (VInt z))
+  | _ => z <- choose (0%Z, 255%Z) ;; ret (ELit t (VInt z))
+  end.
+
+Definition lit8 : G expr := lit_of u8.
 
 Definition vars_of (G0 : list (ident * ty)) (t : ty) : list expr :=
   map (fun p => EVar (fst p)) (filter (fun p => ty_eqb (snd p) t) G0).
+
+(** Variável de estado de cada tipo numérico. *)
+Definition state_of (t : ty) : list expr :=
+  match t with
+  | TUint 8 => [EState "x"]
+  | TInt 8 => [EState "y"]
+  | TBytes 2 => [EState "bb"]
+  | _ => []
+  end.
 
 Fixpoint gen_expr (G0 : list (ident * ty)) (u : bool) (calls : bool) (t : ty) (d : nat)
     : G expr :=
@@ -38,31 +59,60 @@ Fixpoint gen_expr (G0 : list (ident * ty)) (u : bool) (calls : bool) (t : ty) (d
     | TBool =>
         app [ b <- arbitrary ;; ret (ELit TBool (VBool b)) ; ret (EState "flag") ]
             (map ret (vars_of G0 TBool))
-    | TUint _ => app [ lit8 ; ret (EState "x") ] (map ret (vars_of G0 u8))
-    | _ => [ ret (EEnv EvSender) ; z <- choose (0%Z, 3%Z) ;; ret (ELit TAddress (VInt z)) ]
+    | TAddress => [ ret (EEnv EvSender) ; z <- choose (0%Z, 3%Z) ;; ret (ELit TAddress (VInt z)) ]
+    | _ => app (lit_of t :: map ret (state_of t)) (map ret (vars_of G0 t))
     end in
   match d with
-  | O => oneOf_ (ret (ELit TBool (VBool true))) leaves
+  | O => oneOf_ (lit_of t) leaves
   | S d' =>
     let sub := gen_expr G0 u calls in
+    let cond := (1, c <- sub TBool d' ;; e1 <- sub t d' ;; e2 <- sub t d' ;;
+                    ret (ECond c e1 e2)) in
+    let shift := (1, op <- elems_ BShl [BShl; BShr] ;; e1 <- sub t d' ;; e2 <- sub u8 d' ;;
+                     ret (EBin op t m e1 e2)) in
+    let bitw := (1, op <- elems_ BBitAnd [BBitAnd; BBitOr; BBitXor] ;;
+                    e1 <- sub t d' ;; e2 <- sub t d' ;; ret (EBin op t m e1 e2)) in
+    let bnot := (1, e <- sub t d' ;; ret (EUn UBitNot t m e)) in
     match t with
     | TBool =>
         freq_ (ret (ELit TBool (VBool true)))
           [ (3, oneOf_ (ret (ELit TBool (VBool true))) leaves)
-          ; (2, op <- elems_ BLt [BLt; BLe; BGt; BGe; BEq; BNe] ;;
-                e1 <- sub u8 d' ;; e2 <- sub u8 d' ;; ret (EBin op u8 m e1 e2))
-          ; (1, e <- sub TBool d' ;; ret (EUn UNot e))
+          ; (2, ct <- elems_ u8 [u8; i8; b2] ;;
+                op <- elems_ BLt [BLt; BLe; BGt; BGe; BEq; BNe] ;;
+                e1 <- sub ct d' ;; e2 <- sub ct d' ;; ret (EBin op ct m e1 e2))
+          ; (1, e <- sub TBool d' ;; ret (EUn UNot TBool m e))
           ; (1, e1 <- sub TBool d' ;; e2 <- sub TBool d' ;; ret (EAnd e1 e2))
           ; (1, e1 <- sub TBool d' ;; e2 <- sub TBool d' ;; ret (EOr e1 e2))
           ; (1, k <- sub u8 d' ;;
-                ret (EIndex (EIndex (EState "mm") (EEnv EvSender)) k)) ]
-    | TUint _ =>
-        freq_ lit8
-          [ (3, oneOf_ lit8 leaves)
+                ret (EIndex (EIndex (EState "mm") (EEnv EvSender)) k))
+          ; cond ]
+    | TUint _ | TInt _ =>
+        let other := if is_signed t then u8 else i8 in
+        freq_ (lit_of t)
+          [ (3, oneOf_ (lit_of t) leaves)
           ; (3, op <- elems_ BAdd [BAdd; BSub; BMul; BDiv; BMod] ;;
-                e1 <- sub u8 d' ;; e2 <- sub u8 d' ;; ret (EBin op u8 m e1 e2))
-          ; (1, k <- sub u8 d' ;; ret (EIndex (EState "m") k))
-          ; (if calls then 1 else 0, a <- sub u8 d' ;; ret (ECall "g" [a])) ]
+                e1 <- sub t d' ;; e2 <- sub t d' ;; ret (EBin op t m e1 e2))
+          ; (1, e1 <- sub t d' ;; e2 <- sub u8 d' ;; ret (EBin BExp t m e1 e2))
+          ; shift ; bitw ; bnot
+          ; (if is_signed t then 1 else 0, e <- sub t d' ;; ret (EUn UNeg t m e))
+          ; (1, e <- sub other d' ;; ret (EConv other t e))
+          ; (if is_signed t then 0 else 1, e <- sub b1 d' ;; ret (EConv b1 t e))
+          ; (if is_signed t then 0 else 1, k <- sub u8 d' ;; ret (EIndex (EState "m") k))
+          ; (if calls && negb (is_signed t) then 1 else 0,
+             a <- sub u8 d' ;; ret (ECall "g" [a]))
+          ; cond ]
+    | TBytes 1 =>
+        freq_ (lit_of t)
+          [ (2, oneOf_ (lit_of t) leaves)
+          ; (2, e <- sub b2 d' ;; i <- sub u8 d' ;; ret (EByteAt 2 e (EConv u8 u256 i)))
+          ; (1, e <- sub u8 d' ;; ret (EConv u8 b1 e))
+          ; (1, e <- sub b2 d' ;; ret (EConv b2 b1 e))
+          ; shift ; bitw ; bnot ; cond ]
+    | TBytes _ =>
+        freq_ (lit_of t)
+          [ (3, oneOf_ (lit_of t) leaves)
+          ; (1, e <- sub b1 d' ;; ret (EConv b1 t e))
+          ; shift ; bitw ; bnot ; cond ]
     | _ => oneOf_ (ret (EEnv EvSender)) leaves
     end
   end.
@@ -74,6 +124,7 @@ Definition fresh_name (n : nat) : ident := "l" ++ show n.
 Definition gen_target (G0 : list (ident * ty)) (u calls : bool) : G (expr * ty) :=
   oneOf_ (ret (EState "x", u8))
     (app [ ret (EState "x", u8) ; ret (EState "flag", TBool)
+         ; ret (EState "y", i8) ; ret (EState "bb", b2)
          ; k <- gen_expr G0 u false u8 1 ;; ret (EIndex (EState "m") k, u8) ]
          (map (fun p => ret (EVar (fst p), snd p)) G0)).
 
@@ -93,7 +144,7 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
     | S len' =>
       let e t := gen_expr G0 u calls t 2 in
       s <- freq_ (ret SBreak)
-             [ (3, t <- elems_ u8 [u8; TBool] ;; i <- e t ;;
+             [ (3, t <- elems_ u8 [u8; TBool; i8; b2; b1] ;; i <- e t ;;
                    ret (SDecl t (fresh_name n) (Some i)))
              ; (4, tt <- gen_target G0 u calls ;; v <- e (snd tt) ;;
                    ret (SAssign (fst tt) v))
@@ -123,6 +174,8 @@ Definition gen_contract : G contract :=
   bf <- gen_stmts 2 true [("a", u8); ("c", TBool); ("r", u8)] false 1 5 ;;
   ret (mkContract "QC"
     [ mkVar "x" u8 Public None
+    ; mkVar "y" i8 Public None
+    ; mkVar "bb" b2 Public None
     ; mkVar "flag" TBool Internal None
     ; mkVar "m" (TMapping u8 u8) Public None
     ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None ]
@@ -193,7 +246,8 @@ Definition txres_eqb (r1 r2 : tx_result) : bool :=
 
 (** Estados comparados pelo que se observa do storage do contrato. *)
 Definition observe (sg : state) : list (option sval) :=
-  app [ read_storage sg 100 "x" []; read_storage sg 100 "flag" [] ]
+  app [ read_storage sg 100 "x" []; read_storage sg 100 "flag" [];
+        read_storage sg 100 "y" []; read_storage sg 100 "bb" [] ]
       (map (fun k => read_storage sg 100 "m" [SelKey k]) [0; 1; 2; 255]%Z).
 
 Definition sval_eqb (o1 o2 : option sval) : bool :=
@@ -222,20 +276,28 @@ Definition prop_fuel_mono (C : contract) (a : Z) (c : bool) (k : nat) : Checker 
 QuickChick (forAll gen_contract (fun C => forAll arbitrary (fun a => forAll arbitrary
   (fun c => forAll (choose (0%nat, 500%nat)) (fun k => prop_fuel_mono C a c k))))).
 
-(** ** Aritmética checked nunca dá wrap *)
+(** ** Aritmética checked nunca dá wrap
 
-Definition prop_checked (op : binop) (z1 z2 : Z) : bool :=
-  let a := Z.modulo z1 256 in
-  let b := Z.modulo z2 256 in
-  match eval_binop op u8 Chk (VInt a) (VInt b) with
+    Em [uint8] e [int8]: um resultado normal é o valor exato e cabe no tipo;
+    senão é [Panic(0x11)] ou [Panic(0x12)]. *)
+
+Definition range_of (t : ty) : Z * Z :=
+  if is_signed t then ((-128)%Z, 127%Z) else (0%Z, 255%Z).
+
+Definition prop_checked (t : ty) (op : binop) (z1 z2 : Z) : bool :=
+  let '(lo, hi) := range_of t in
+  let a := (lo + Z.modulo z1 256)%Z in
+  let b := (match op with BExp => Z.modulo z2 20 | _ => lo + Z.modulo z2 256 end)%Z in
+  match eval_binop op t Chk (VInt a) (VInt b) with
   | Some (XOk (VInt r)) =>
-      Z.leb 0 r && Z.ltb r 256 &&
+      Z.leb lo r && Z.leb r hi &&
       match op with
       | BAdd => Z.eqb r (a + b)
       | BSub => Z.eqb r (a - b)
       | BMul => Z.eqb r (a * b)
       | BDiv => Z.eqb r (Z.quot a b)
       | BMod => Z.eqb r (Z.rem a b)
+      | BExp => Z.eqb r (a ^ b)
       | _ => true
       end
   | Some (XRev (RPanic code)) => Z.eqb code panic_overflow || Z.eqb code panic_div
@@ -247,8 +309,12 @@ Definition gen_z : G Z := choose ((-1000)%Z, 100000%Z).
 #[local] Instance show_binop : Show binop :=
   {| show := fun op => match op with
                        | BAdd => "+" | BSub => "-" | BMul => "*" | BDiv => "/" | BMod => "%"
-                       | _ => "cmp"
+                       | BExp => "**" | _ => "outro"
                        end |}.
 
-QuickChick (forAll (elems_ BAdd [BAdd; BSub; BMul; BDiv; BMod]) (fun op =>
-  forAll gen_z (fun z1 => forAll gen_z (fun z2 => prop_checked op z1 z2)))).
+#[local] Instance show_ty : Show ty :=
+  {| show := fun t => match t with TInt _ => "int8" | _ => "uint8" end |}.
+
+QuickChick (forAll (elems_ u8 [u8; i8]) (fun t =>
+  forAll (elems_ BAdd [BAdd; BSub; BMul; BDiv; BMod; BExp]) (fun op =>
+  forAll gen_z (fun z1 => forAll gen_z (fun z2 => prop_checked t op z1 z2))))).

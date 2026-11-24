@@ -13,10 +13,13 @@ Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 n
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
   interpretador com fuel e os cinco teoremas obrigatórios, provados sem axiomas. Eles cobrem o
-  fragmento M1: `bool`, `uintN`, `address`, `mapping`, funções, `require` e transações.
+  fragmento M1 (`bool`, `uintN`, `address`, `mapping`, funções, `require` e transações) e o
+  primeiro incremento da F3b: `intN`, `bytesM`, todos os operadores sobre tipos valor,
+  conversões e o condicional ([ADR 0009](docs/decisoes/0009-f3b-tipos-valor.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
-  o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol) e
-  [`AdoptionM1`](examples/AdoptionM1.sol), com os resultados confirmados no EVM.
+  o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
+  [`AdoptionM1`](examples/AdoptionM1.sol) e [`ValueTypes`](examples/ValueTypes.sol), com os
+  resultados confirmados no EVM.
 - O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e

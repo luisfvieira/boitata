@@ -94,9 +94,10 @@ identificador & recurso \\
         de \texttt{Panic}, modo estático, chamadas a endereços sem código e ordem de
         inicialização. A conjectura de independência de ordem passa para a F3b (QuickChick) e
         para a F9.
-  \item \textbf{F3b.} A F3 formalizou o fragmento do marco M1 (seção~\ref{sec:rocq}). O
-        restante entra depois do checkpoint de desempenho, na ordem do ADR~0006. A F3b decide
-        também se a elaboração da forma concreta para a anotada (tipos de literais, tipo comum,
+  \item \textbf{F3b.} A F3 formalizou o fragmento do marco M1 (seção~\ref{sec:rocq}), e o
+        primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009). O
+        restante entra em incrementos, na ordem do ADR~0006. Falta decidir, antes da F5 e da
+        F7, se a elaboração da forma concreta para a anotada (tipos de literais, tipo comum,
         conversões implícitas) será escrita e provada em Rocq.
   \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida

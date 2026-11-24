@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity ^0.8.27;
+
+import {Base} from "./Base.sol";
+import {ValueTypes} from "examples/ValueTypes.sol";
+
+/// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
+/// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
+/// examples/ValueTypes.sol. Cada teste aqui tem um correspondente lá, com os mesmos valores.
+contract ExamplesF3bTest is Base {
+    ValueTypes internal v;
+
+    function setUp() public {
+        v = new ValueTypes();
+    }
+
+    function ret(bytes memory callData, bytes memory expected) internal {
+        expectReturn(address(v), callData, expected);
+    }
+
+    function panic(bytes memory callData, uint256 code) internal {
+        expectPanic(address(v), callData, code);
+    }
+
+    function test_f3bSignedDiv() public {
+        ret(abi.encodeCall(v.quotient, (-7, 2)), abi.encode(int8(-3)));
+        ret(abi.encodeCall(v.remainder, (-7, 2)), abi.encode(int8(-1)));
+        ret(abi.encodeCall(v.quotient, (7, -2)), abi.encode(int8(-3)));
+        ret(abi.encodeCall(v.remainder, (7, -2)), abi.encode(int8(1)));
+        panic(abi.encodeCall(v.quotient, (-128, -1)), 0x11);
+        ret(abi.encodeCall(v.remainder, (-128, -1)), abi.encode(int8(0)));
+        panic(abi.encodeCall(v.quotient, (5, 0)), 0x12);
+        panic(abi.encodeCall(v.remainder, (5, 0)), 0x12);
+    }
+
+    function test_f3bNegate() public {
+        ret(abi.encodeCall(v.negate, (5)), abi.encode(int8(-5)));
+        panic(abi.encodeCall(v.negate, (-128)), 0x11);
+        ret(abi.encodeCall(v.negateUnchecked, (-128)), abi.encode(int8(-128)));
+    }
+
+    function test_f3bPower() public {
+        ret(abi.encodeCall(v.power, (2, 7)), abi.encode(uint8(128)));
+        ret(abi.encodeCall(v.power, (0, 0)), abi.encode(uint8(1)));
+        ret(abi.encodeCall(v.power, (3, 5)), abi.encode(uint8(243)));
+        panic(abi.encodeCall(v.power, (2, 8)), 0x11);
+        // Expoentes maiores que a largura: o interpretador não calcula a potência (pow_int).
+        uint256 big = 2 ** 200;
+        ret(abi.encodeCall(v.powerUnchecked, (3, big + 5)), abi.encode(int8(-13)));
+        ret(abi.encodeCall(v.powerUnchecked, (-1, big)), abi.encode(int8(1)));
+        ret(abi.encodeCall(v.powerUnchecked, (-1, big + 1)), abi.encode(int8(-1)));
+        ret(abi.encodeCall(v.powerUnchecked, (2, 300)), abi.encode(int8(0)));
+        ret(abi.encodeCall(v.powerUnchecked, (-2, 7)), abi.encode(int8(-128)));
+    }
+
+    function test_f3bShifts() public {
+        ret(abi.encodeCall(v.shiftLeft, (-5, 1)), abi.encode(int16(-10)));
+        ret(abi.encodeCall(v.shiftRight, (-5, 1)), abi.encode(int16(-3)));
+        ret(abi.encodeCall(v.shiftLeft, (16384, 1)), abi.encode(int16(-32768)));
+        ret(abi.encodeCall(v.shiftRight, (16384, 1)), abi.encode(int16(8192)));
+        ret(abi.encodeCall(v.shiftLeft, (-1, 200)), abi.encode(int16(0)));
+        ret(abi.encodeCall(v.shiftRight, (-1, 200)), abi.encode(int16(-1)));
+        ret(abi.encodeCall(v.shiftRight, (1000, 16)), abi.encode(int16(0)));
+    }
+
+    function test_f3bBitwise() public {
+        ret(abi.encodeCall(v.bitAnd, (-6, 13)), abi.encode(int8(8)));
+        ret(abi.encodeCall(v.bitOr, (-6, 13)), abi.encode(int8(-1)));
+        ret(abi.encodeCall(v.bitXor, (-6, 13)), abi.encode(int8(-9)));
+        ret(abi.encodeCall(v.bitNot, (-6)), abi.encode(int8(5)));
+    }
+
+    function test_f3bBytes() public {
+        ret(abi.encodeCall(v.byteAt, (bytes2(0x1234), 1)), abi.encode(bytes1(0x34)));
+        panic(abi.encodeCall(v.byteAt, (bytes2(0x1234), 2)), 0x32);
+        ret(abi.encodeCall(v.widen, (bytes2(0x1234))), abi.encode(bytes4(0x12340000)));
+        ret(abi.encodeCall(v.narrow, (bytes2(0x1234))), abi.encode(bytes1(0x12)));
+        ret(abi.encodeCall(v.bytesToUint, (bytes2(0x1234))), abi.encode(uint16(0x1234)));
+    }
+
+    function test_f3bConversions() public {
+        ret(abi.encodeCall(v.toUint16, (-1)), abi.encode(uint16(65535)));
+        ret(abi.encodeCall(v.toInt8, (-1)), abi.encode(int8(-1)));
+        ret(abi.encodeCall(v.toInt256, (-1)), abi.encode(int256(-1)));
+        ret(abi.encodeCall(v.toInt8, (300)), abi.encode(int8(44)));
+        ret(abi.encodeCall(v.toUint16, (-200)), abi.encode(uint16(65336)));
+        ret(abi.encodeCall(v.toInt8, (-200)), abi.encode(int8(56)));
+    }
+
+    function test_f3bChoose() public {
+        ret(abi.encodeCall(v.choose, (true, 1, 2)), abi.encode(uint8(1)));
+        ret(abi.encodeCall(v.choose, (false, 1, 2)), abi.encode(uint8(2)));
+    }
+
+    function test_f3bStore() public {
+        v.store(10);
+        require(v.last() == 9, "last = 9");
+        panic(abi.encodeCall(v.store, (-32768)), 0x11);
+        require(v.last() == 9, "state unchanged");
+    }
+
+    /// Argumento int8 fora da faixa (palavra ABI que não é um int8): revert sem dados.
+    function test_f3bBadIntArgument() public {
+        bytes memory data = abi.encodeWithSelector(v.negate.selector, uint256(128));
+        expectRevert(address(v), data, "");
+    }
+}

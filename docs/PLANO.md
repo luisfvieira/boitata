@@ -36,7 +36,7 @@ interpretador, um gerador de código Solidity e a integração com o QuickCheck.
 ```
  .sol (MiniSol + invariant_*) ──parser──► AST não tipada ─┐
                                                           ▼
- EDSL Haskell tipada (GADTs) ──elaboração──────────► Core AST ──► type checker (Coq → Haskell)
+ EDSL Haskell tipada (GADTs) ──elaboração (Rocq)───► Core AST ──► type checker (Coq → Haskell)
                                                           │
                               ┌───────────────────────────┴──────────────┐
                               ▼                                          ▼
@@ -95,6 +95,8 @@ solpbt/
 3. Segurança de tipos: programa bem tipado termina em sucesso, `Revert` ou `OutOfFuel`, nunca em erro de tipo.
 4. Correção do type checker em relação à relação de tipagem.
 5. Atomicidade do revert: transação revertida deixa o estado global intacto.
+6. Correção da elaboração (ADR 0010): o que a elaboração produz passa no type checker, ela
+   aceita todo programa bem tipado na forma concreta, e apagar as anotações devolve o programa.
 
 **Teoremas desejáveis:** completude (`s ⇓ r -> exists fuel, interp fuel s = Ok r`), conservação
 de ether, aritmética checked nunca dá wrap.
@@ -113,8 +115,18 @@ cinco teoremas obrigatórios estão provados sem axiomas para o fragmento do mar
 `bool`, `uintN`, `address`, `mapping`, funções e chamadas internas, `require`/`revert`/`assert`,
 laços, construtor e transações. A completude do interpretador também está provada, e o
 determinismo sai dela. A sintaxe Rocq é a forma anotada da especificação. Os mapas finitos
-são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, agora que
-o checkpoint de desempenho do M1 foi feito.
+são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, em
+incrementos, na ordem do ADR 0006.
+
+**F3b, incremento 1** ([ADR 0009](decisoes/0009-f3b-tipos-valor.md)): `intN`, `bytesM`, os
+operadores `-`, `~`, `**`, `<<`, `>>`, `&`, `|` e `^`, as conversões entre inteiros, `bytesM` e
+`address`, o acesso a byte e o condicional. Os teoremas continuam provados sem axiomas, e as
+definições eficientes de potência e deslocamentos têm lemas de fidelidade à especificação.
+
+**Elaboração em Rocq** ([ADR 0010](decisoes/0010-elaboracao-rocq.md)): a passagem da forma
+concreta para a anotada (tipo dos literais, tipo comum, conversões implícitas, modo, nomes) é
+escrita e provada em Rocq e extraída. A F5 e a F7 produzem a forma concreta e chamam a
+elaboração extraída. É o próximo incremento da F3b, e os seguintes a estendem.
 
 | Teorema | Arquivo | Enunciado principal |
 |---------|---------|---------------------|
@@ -125,6 +137,7 @@ o checkpoint de desempenho do M1 foi feito.
 | 5. Atomicidade do revert | `Properties.v` | `tx_revert_atomic` |
 | Completude (desejável) | `Completeness.v` | `interp_tx_complete` |
 | Checked sem wrap (desejável) | `Values.v` | `checked_no_wrap` |
+| 6. Correção da elaboração (ADR 0010) | `Elab.v` | `elab_sound`, `elab_complete`, `elab_erase` |
 
 **Motor PBT mínimo (F8 no M1)** ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)): o pacote
 `hs/solpbt-pbt` gera sequências aleatórias de chamadas às funções externas dos contratos, com
@@ -181,11 +194,11 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
-| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
-| F5 EDSL tipada | GADTs + DataKinds, combinadores, elaboração para Core | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
+| F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
-| F7 Parser | `.sol` (MiniSol) → AST → type checker → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |
+| F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |

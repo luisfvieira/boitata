@@ -36,7 +36,8 @@ programas ou cenários que dependam delas.
 \subsection{Teoremas}
 
 Os teoremas obrigatórios da seção~3 do plano, enunciados sobre os juízos desta parte. A F3
-os provou em Rocq para o fragmento do marco M1 (ADR~0006); a correspondência está na
+os provou em Rocq para o fragmento do marco M1 (ADR~0006), e a F3b os estende em incrementos
+(ADR~0009); a correspondência está na
 seção~\ref{sec:rocq}.
 
 \begin{enumerate}[label=\textbf{T\arabic*.}, nosep, leftmargin=*]
@@ -79,9 +80,11 @@ Cada um será testado com QuickChick antes da prova (CLAUDE.md).
 A F3 transcreve esta parte para \texttt{coq/}, por enquanto no fragmento do marco M1:
 \texttt{bool}, $\tuint{N}$, \texttt{address}, mapeamentos, funções e chamadas internas,
 \texttt{require}/\texttt{revert}/\texttt{assert} com mensagem literal, laços, construtor e
-transações (ADR~0006). A sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as
-regras com $\convi$ ou $\passa$ exigem ali tipos idênticos, porque as conversões já estão
-explícitas. O restante do MiniSol entra na F3b, depois do checkpoint de desempenho do M1.
+transações (ADR~0006). O primeiro incremento da F3b acrescenta $\tint{N}$, $\tbytes{M}$, os
+operadores sobre tipos valor, $\sx{conv}$, o acesso a byte e o condicional (ADR~0009). A
+sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
+$\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. O restante do
+MiniSol entra nos próximos incrementos da F3b.
 
 \begin{center}
 \small
@@ -90,6 +93,8 @@ explícitas. O restante do MiniSol entra na F3b, depois do checkpoint de desempe
 especificação & Rocq \\
 \midrule
 valores, storage, $\Phi$, $\varepsilon$, $o$ & \texttt{Values.v}, \texttt{State.v} \\
+$\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
+  \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
   \texttt{Semantics.v}: \texttt{eval\_expr}, \texttt{eval\_place}, \texttt{call\_fun}, \texttt{exec\_stmt}, \texttt{exec\_tx} \\
 interpretador com fuel & \texttt{Interp.v}: \texttt{eval\_e}, \texttt{exec\_s}, \texttt{interp\_tx} \\

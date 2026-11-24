@@ -1,7 +1,8 @@
 (** * ExtrSolPbt — realizadores de extração do projeto
 
     [ExtrHaskellZInteger] mapeia [Z] para [Integer] e realiza [+], [-], [*],
-    [div] e [mod], mas não as comparações, a potência, [quot] e [rem]: sem os
+    [div] e [mod], mas não as comparações, a potência, [quot], [rem] e as
+    operações bit a bit: sem os
     realizadores abaixo, o código extraído calcula com [Integer]s
     recursivamente, bit a bit.
 
@@ -22,6 +23,13 @@ Extract Inlined Constant Z.ltb => "(Prelude.<)".
 
 (** No Stdlib, [Z.pow x y = 0] quando [y < 0]; em Haskell, [x ^ y] dá erro. *)
 Extract Constant Z.pow => "(\x y -> if y Prelude.< 0 then 0 else x Prelude.^ y)".
+
+(** [Z.land], [Z.lor] e [Z.lxor] operam em complemento de dois de precisão
+    infinita, como [.&.], [.|.] e [xor] do [Data.Bits] sobre [Integer]
+    (inclusive nos negativos). Sem eles, a extração percorre os bits um a um. *)
+Extract Inlined Constant Z.land => "(Data.Bits..&.)".
+Extract Inlined Constant Z.lor => "(Data.Bits..|.)".
+Extract Inlined Constant Z.lxor => "Data.Bits.xor".
 
 (** [Z.quot] trunca em direção a zero, como [quot] do Haskell; o Stdlib define
     [Z.quot x 0 = 0] e [Z.rem x 0 = x], e o Haskell dá erro na divisão por

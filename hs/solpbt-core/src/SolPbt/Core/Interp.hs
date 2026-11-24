@@ -1,7 +1,7 @@
 {-# LANGUAGE StandaloneDeriving #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
--- | Fachada sobre o código extraído do Rocq (F3, fragmento M1).
+-- | Fachada sobre o código extraído do Rocq (F3 e F3b).
 --
 -- Reexporta a sintaxe anotada, o interpretador e o type checker provados em
 -- @coq/@. A API de execução completa (estado global, atores, sequências de
@@ -50,8 +50,14 @@ module SolPbt.Core.Interp
   , checkCtor
     -- * Aritmética (@coq/Values.v@)
   , evalBinop
+  , evalUnop
+  , evalConv
+  , convOk
   , zQuot
   , zRem
+  , zLand
+  , zLor
+  , zLxor
   ) where
 
 import qualified Data.Map.Strict as Map
@@ -73,6 +79,8 @@ deriving instance Eq E.Mode
 deriving instance Show E.Mode
 deriving instance Eq E.Binop
 deriving instance Show E.Binop
+deriving instance Eq E.Unop
+deriving instance Show E.Unop
 deriving instance Eq a => Eq (E.Xres a)
 deriving instance Show a => Show (E.Xres a)
 
@@ -134,6 +142,23 @@ codeOf sg a = Map.lookup a sg >>= E.acc_code
 evalBinop :: E.Binop -> E.Ty -> E.Mode -> E.Value -> E.Value -> Maybe (E.Xres E.Value)
 evalBinop = E.eval_binop
 
+evalUnop :: E.Unop -> E.Ty -> E.Mode -> E.Value -> Maybe (E.Xres E.Value)
+evalUnop = E.eval_unop
+
+-- | Conversão de um valor de tipo [t1] para [t2] ('Nothing' se a tipagem a rejeita).
+evalConv :: E.Ty -> E.Ty -> E.Value -> Maybe (E.Xres E.Value)
+evalConv = E.eval_conv
+
+-- | Conversões explícitas admitidas entre tipos valor (seção "Conversões explícitas").
+convOk :: E.Ty -> E.Ty -> Bool
+convOk = E.conv_ok
+
 zQuot, zRem :: Integer -> Integer -> Integer
 zQuot = E.z_quot
 zRem = E.z_rem
+
+-- | Realizadores de [Z.land], [Z.lor] e [Z.lxor] (só para os testes).
+zLand, zLor, zLxor :: Integer -> Integer -> Integer
+zLand = E.z_land
+zLor = E.z_lor
+zLxor = E.z_lxor

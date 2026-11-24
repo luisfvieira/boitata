@@ -8,9 +8,12 @@
 From Stdlib Require Import ZArith String List.
 From SolPbt Require Import ExtrSolPbt Maps Syntax Values State Interp Typing Typecheck.
 
-(** Expostos só para os testes dos realizadores de [Z.quot] e [Z.rem]. *)
+(** Expostos só para os testes dos realizadores de [ExtrSolPbt.v]. *)
 Definition z_quot (a b : Z) : Z := Z.quot a b.
 Definition z_rem (a b : Z) : Z := Z.rem a b.
+Definition z_land (a b : Z) : Z := Z.land a b.
+Definition z_lor (a b : Z) : Z := Z.lor a b.
+Definition z_lxor (a b : Z) : Z := Z.lxor a b.
 
 Extraction Language Haskell.
 (* O caminho abaixo é relativo a coq/, de onde o make roda o rocq. *)
@@ -22,7 +25,8 @@ Extraction "../hs/solpbt-core/extracted/Extracted.hs"
   (* type checker *)
   typecheck check_contract check_fun check_var check_ctor type_of check_stmt
   (* valores e estado *)
-  fits_uint wrap_uint adjust eval_binop vtype_ok wf_ty zero_value
+  fits_uint wrap_uint fits wrap adjust eval_binop eval_unop eval_conv conv_ok byte_at
+  vtype_ok wf_ty zero_value
   default_storage read_storage getter_path dispatch has_code
   (* testes dos realizadores *)
-  z_quot z_rem.
+  z_quot z_rem z_land z_lor z_lxor.
