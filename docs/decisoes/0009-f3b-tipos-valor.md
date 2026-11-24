@@ -65,12 +65,10 @@ Esse item não se separa bem do resto dos tipos valor escalares:
    `-(-128)`, potências com expoente `2^200 + k`, deslocamentos além da largura, conversões
    com truncamento e extensão de sinal e índice de byte fora da faixa.
 
-## Pendente
+## Pendente (resolvido)
 
-- **Elaboração em Rocq.** Decidir se a elaboração da forma concreta para a anotada (tipo
-  comum, tipos dos literais, inserção de `conv`) é escrita e provada em Rocq. A pergunta
-  vem do ADR 0006. A decisão é necessária antes da F5 (EDSL) e da F7 (parser), que produzem a
-  forma anotada, e não bloqueia os próximos incrementos da F3b.
+- **Elaboração em Rocq.** Resolvido no [ADR 0010](0010-elaboracao-rocq.md): a elaboração da
+  forma concreta para a anotada é escrita e provada em Rocq, como o próximo incremento.
 
 ## Consequências
 
