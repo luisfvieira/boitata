@@ -113,8 +113,8 @@ cinco teoremas obrigatórios estão provados sem axiomas para o fragmento do mar
 `bool`, `uintN`, `address`, `mapping`, funções e chamadas internas, `require`/`revert`/`assert`,
 laços, construtor e transações. A completude do interpretador também está provada, e o
 determinismo sai dela. A sintaxe Rocq é a forma anotada da especificação. Os mapas finitos
-são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, depois do
-checkpoint de desempenho do M1.
+são realizados com `Data.Map` na extração. O restante do MiniSol entra na F3b, agora que
+o checkpoint de desempenho do M1 foi feito.
 
 | Teorema | Arquivo | Enunciado principal |
 |---------|---------|---------------------|
@@ -131,7 +131,7 @@ checkpoint de desempenho do M1.
 atores e argumentos com viés de borda, e confere invariantes Haskell e `assert` (`Panic(0x01)`)
 depois de cada chamada. A primeira falha é reduzida a um contraexemplo mínimo. Ele encontra os
 bugs plantados em `MyTokenM1SelfTransfer` e `MyTokenM1Unchecked`, e os contraexemplos são
-confirmados no EVM. Com isso, falta ao M1 só o checkpoint de desempenho.
+confirmados no EVM. Com o checkpoint feito, o M1 está concluído.
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
@@ -172,6 +172,9 @@ PBT simples sobre o MyToken.
 **Checkpoint de desempenho no M1:** medir transações/s do interpretador extraído no MyToken
 contra um limite definido na F0. Se ficar abaixo, migrar para a arquitetura B (interpretador
 Haskell escrito à mão, com o extraído como oráculo diferencial). Nada se perde na troca.
+**Resultado do checkpoint (2026-11-24, [ADR 0003](decisoes/0003-limite-desempenho-m1.md)):** cerca
+de 194 000 tx/s, contra o limite de 1 000. O projeto segue com a arquitetura A, e o CI falha se o
+benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é a F3b.
 
 | Fase | Entregável | Pronto quando |
 |------|------------|---------------|
@@ -192,6 +195,8 @@ Haskell escrito à mão, com o extraído como oráculo diferencial). Nada se per
 ## 6. Riscos
 
 - **Interpretador extraído lento para PBT.** Mitigação: checkpoint no M1 e saída para a arquitetura B.
+  No checkpoint, o interpretador rodou cerca de 194 000 tx/s (arquitetura A mantida). O risco que
+  resta é a F3b encarecer cada transação, e o piso de 5 000 tx/s no CI vigia isso.
 - **Esforço das provas com chamadas entre contratos** (recursão mútua, fuel, rollback).
   Mitigação: M1 sem chamadas externas; provas podem atrasar em branches de trabalho.
 - **Semântica divergente do Solidity real.** Mitigação: teste diferencial contínuo no CI (F9).
@@ -217,6 +222,7 @@ Backend EVM (via hevm) para contratos fora do MiniSol; herança; bibliotecas; as
 - **Coq 8.x ou Rocq 9.x:** Rocq 9.1 + QuickChick 2.2.0 (9.2+ bloqueado pelo `coq-simple-io` publicado). Versões de toda a toolchain em
   [ADR 0001](decisoes/0001-toolchain.md).
 - **Limite de desempenho do checkpoint do M1:** 1 000 tx/s no MyToken, com a metodologia
-  definida em [ADR 0003](decisoes/0003-limite-desempenho-m1.md).
+  definida em [ADR 0003](decisoes/0003-limite-desempenho-m1.md). O limite foi confirmado no fim do
+  M1 e a medição deu cerca de 194 000 tx/s, então a arquitetura A foi mantida.
 - **Extração:** o código extraído não é versionado; os realizadores do projeto ficam em
   `coq/ExtrSolPbt.v` ([ADR 0002](decisoes/0002-extracao.md)).

@@ -4,8 +4,8 @@ Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com
 formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
-**Status:** marco M1 concluído (falta o checkpoint de desempenho): Fases 1 a 4 e a versão mínima
-da Fase 8, com as Fases 3 e 4 no fragmento do M1
+**Status:** marco M1 concluído, inclusive o checkpoint de desempenho, que manteve a arquitetura A.
+Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 no fragmento do M1
 ([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md),
 [ADR 0007](docs/decisoes/0007-api-execucao.md),
 [ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md)).
@@ -21,7 +21,8 @@ da Fase 8, com as Fases 3 e 4 no fragmento do M1
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e
   [`MyTokenM1Unchecked`](examples/MyTokenM1Unchecked.sol).
-- O benchmark do checkpoint do M1 mede cerca de 200 mil tx/s
+- O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
+  abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).
 - O corpus de casos aceitos e rejeitados está em [`tests/minisol/`](tests/minisol/).
 - Os testes que confirmam no EVM os fatos de execução da semântica estão em

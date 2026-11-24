@@ -1,6 +1,7 @@
 # ADR 0003 — Limite de desempenho do checkpoint do M1
 
-- **Status:** proposta (F0, 2026-11-21). Pode ser ajustada pelo autor até o fim do M1.
+- **Status:** aceita (checkpoint do M1, 2026-11-24). Proposta na F0 (2026-11-21) e confirmada
+  pelo autor no fim do M1. Resultado: arquitetura A.
 - **Resolve:** questão em aberto "Limite de desempenho do checkpoint do M1" (PLANO §9)
 
 ## Contexto
@@ -50,4 +51,33 @@ mede 46,9 ms ± 4,4 ms. Isso fica bem acima do limite de 1 000 tx/s e da faixa d
 (até 5 000 tx/s).
 
 A medição oficial do checkpoint é repetida no fim do M1, depois da versão mínima do motor PBT
-(F8). O limite continua "proposta" até o autor confirmá-lo.
+(F8).
+
+## Medição oficial do checkpoint (fim do M1, 2026-11-24)
+
+Feita depois da F8 mínima, com o mesmo benchmark e a mesma metodologia:
+- carga: 10 000 transações, com 1 004 reverts (10%), e o invariante válido em todas;
+- máquina: AMD Ryzen 5 5600X, GHC 9.10.3, `-O2`.
+
+Foram três rodadas do benchmark, cada uma com a mediana de 5 execuções:
+
+| Rodada | Mediana | Vazão | tasty-bench (média) |
+|--------|---------|-------|---------------------|
+| 1 | 51,7 ms | 193 461 tx/s | 50,5 ms ± 3,5 ms |
+| 2 | 51,0 ms | 195 971 tx/s | 51,8 ms ± 5,2 ms |
+| 3 | 51,7 ms | 193 494 tx/s | 49,5 ms ± 2,7 ms |
+
+Resultado: **cerca de 194 000 tx/s**, quase 200 vezes o limite e quase 40 vezes o topo da
+faixa de otimização. A diferença para a medição preliminar (213 000 tx/s) está dentro da
+variação entre sessões. O código do interpretador não mudou.
+
+## Decisão do checkpoint
+
+1. **O limite de 1 000 tx/s está confirmado e o projeto segue com a arquitetura A:** o motor PBT
+   executa diretamente o interpretador extraído do Rocq. A arquitetura B (interpretador escrito
+   à mão, com o extraído como oráculo) não é necessária.
+2. **Vigilância de regressão.** O fragmento M1 é pequeno, e a F3b (heap, chamadas externas,
+   eventos, ether, modificadores) vai encarecer cada transação. O benchmark passa a falhar,
+   e com ele o CI, se a mediana ficar abaixo de **5 000 tx/s**, o início da faixa de
+   otimização, ou se o invariante for violado. A medição é repetida no fim da F3b, quando a
+   carga deve passar a usar o MyToken completo.
