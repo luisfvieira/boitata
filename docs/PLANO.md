@@ -70,9 +70,10 @@ solpbt/
     solpbt-edsl/   AST tipada com GADTs/DataKinds + elaboração para Core
     solpbt-syntax/ AST não tipada, parser (megaparsec), pretty-printer (prettyprinter)
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
+                   (versão mínima do M1: ADR 0008)
     solpbt-cli/    executável `solpbt`
     solpbt-difftest/ teste diferencial (só CI)
-  examples/        Adoption · MyToken (+ MyTokenM1) · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
+  examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
@@ -125,6 +126,13 @@ checkpoint de desempenho do M1.
 | Completude (desejável) | `Completeness.v` | `interp_tx_complete` |
 | Checked sem wrap (desejável) | `Values.v` | `checked_no_wrap` |
 
+**Motor PBT mínimo (F8 no M1)** ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)): o pacote
+`hs/solpbt-pbt` gera sequências aleatórias de chamadas às funções externas dos contratos, com
+atores e argumentos com viés de borda, e confere invariantes Haskell e `assert` (`Panic(0x01)`)
+depois de cada chamada. A primeira falha é reduzida a um contraexemplo mínimo. Ele encontra os
+bugs plantados em `MyTokenM1SelfTransfer` e `MyTokenM1Unchecked`, e os contraexemplos são
+confirmados no EVM. Com isso, falta ao M1 só o checkpoint de desempenho.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -175,7 +183,7 @@ Haskell escrito à mão, com o extraído como oráculo diferencial). Nada se per
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, elaboração para Core | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
 | F7 Parser | `.sol` (MiniSol) → AST → type checker → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |
-| F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
+| F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |

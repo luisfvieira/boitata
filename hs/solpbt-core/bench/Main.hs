@@ -15,7 +15,6 @@ import Control.DeepSeq (NFData (..), force)
 import Control.Exception (evaluate)
 import Data.List (sort)
 import SolPbt.Core.Examples (myTokenM1)
-import SolPbt.Core.Interp (Value (..))
 import SolPbt.Core.World
 import System.CPUTime (getCPUTime)
 import Test.QuickCheck (Gen, choose, elements, frequency, vectorOf)

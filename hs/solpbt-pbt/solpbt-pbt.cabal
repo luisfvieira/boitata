@@ -1,0 +1,40 @@
+cabal-version:      3.0
+name:               solpbt-pbt
+version:            0.1.0.0
+synopsis:           Motor de testes baseados em propriedades do solpbt (F8)
+license:            NONE
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+
+-- Executa contratos só pela API SolPbt.Core.World (ADR 0007). A geração
+-- aleatória usa o Gen do QuickCheck; o laço de execução, o shrinking de
+-- sequências e o relatório são próprios (ADR 0008).
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    SolPbt.PBT
+    SolPbt.PBT.Call
+    SolPbt.PBT.Gen
+    SolPbt.PBT.Shrink
+  build-depends:
+    , base        >=4.18 && <5
+    , containers  >=0.6
+    , QuickCheck  >=2.14
+    , solpbt-core
+
+test-suite solpbt-pbt-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , QuickCheck
+    , solpbt-core
+    , solpbt-pbt
+    , tasty        >=1.4
+    , tasty-hunit  >=0.10

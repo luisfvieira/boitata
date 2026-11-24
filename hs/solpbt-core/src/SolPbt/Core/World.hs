@@ -19,6 +19,13 @@ module SolPbt.Core.World
   , renderTypeError
   , newWorld
   , withFuel
+    -- * Programas, tipos e valores (reexportados da sintaxe extraída)
+  , Program
+  , Contract
+  , Ty (..)
+  , Value (..)
+  , Mutability (..)
+  , stateVariables
     -- * Endereços e valores
   , Address
   , uint
@@ -46,6 +53,7 @@ module SolPbt.Core.World
     -- * Leitura do estado
   , getter
   , readVar
+  , mappingEntries
   , codeAt
     -- * Interface externa
   , EntryKind (..)
@@ -58,6 +66,7 @@ module SolPbt.Core.World
 
 import Control.Exception (Exception, throw)
 import Data.List (find, nub)
+import qualified Data.Map.Strict as Map
 import Numeric (showHex)
 import SolPbt.Core.Interp hiding (Result (..))
 import qualified SolPbt.Core.Interp as Interp
@@ -125,6 +134,10 @@ cName (MkContract n _ _ _) = n
 
 vdName :: Var_decl -> String
 vdName (MkVar n _ _ _) = n
+
+-- | Variáveis de estado de um contrato, com os tipos, na ordem de declaração.
+stateVariables :: Contract -> [(String, Ty)]
+stateVariables (MkContract _ vs _ _) = [(n, t) | MkVar n t _ _ <- vs]
 
 fdName :: Fun_decl -> String
 fdName (MkFun n _ _ _ _ _) = n
@@ -280,6 +293,23 @@ readVar addr s keys w = do
   case sv of
     SVal v -> Just v
     SMap _ _ -> Nothing
+
+-- | Entradas com valor escalar do mapeamento @s@ do contrato em @addr@
+-- (depois das chaves @keys@): a chave codificada como inteiro e o valor.
+-- Só aparecem as chaves já escritas; as demais valem o padrão do tipo.
+-- Serve a invariantes que quantificam sobre todas as chaves, como "a soma de
+-- @balanceOf@ é @totalSupply@". 'Nothing' se o caminho não leva a um
+-- mapeamento de valores escalares.
+mappingEntries :: Address -> String -> [Value] -> World -> Maybe [(Integer, Value)]
+mappingEntries addr s keys w = do
+  ks <- traverse keyOf keys
+  sv <- readStorage (worldState w) addr s ks
+  case sv of
+    SMap _ m -> traverse scalar (Map.toList m)
+    SVal _ -> Nothing
+  where
+    scalar (k, SVal v) = Just (k, v)
+    scalar (_, SMap _ _) = Nothing
 
 -- | Nome do contrato implantado em @addr@.
 codeAt :: Address -> World -> Maybe String

@@ -4,10 +4,14 @@ pragma solidity ^0.8.27;
 import {Base} from "./Base.sol";
 import {MyTokenM1} from "examples/MyTokenM1.sol";
 import {AdoptionM1} from "examples/AdoptionM1.sol";
+import {MyTokenM1SelfTransfer} from "examples/MyTokenM1SelfTransfer.sol";
+import {MyTokenM1Unchecked} from "examples/MyTokenM1Unchecked.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell da F4 esperam do interpretador extraído
 /// (hs/solpbt-core/test/Main.hs) para os exemplos do fragmento M1. Cada teste aqui tem um
-/// correspondente lá, com os mesmos atores e valores.
+/// correspondente lá, com os mesmos atores e valores. Os testes `test_m1Bug*` reexecutam os
+/// contraexemplos que o motor PBT da F8 (hs/solpbt-pbt/test/Main.hs) encontra nas variantes
+/// com bugs plantados e confirmam que eles quebram o invariante também no EVM.
 contract ExamplesM1Test is Base {
     address internal constant ALICE = address(uint160(0xA11CE));
     address internal constant BOB = address(uint160(0xB0B));
@@ -85,5 +89,26 @@ contract ExamplesM1Test is Base {
         vm.prank(BOB);
         expectRevert(address(d), abi.encodeCall(d.adopt, (16)), errorData("invalid pet"));
         require(d.adopters(3) == ALICE, "state unchanged");
+    }
+
+    /// Contraexemplo do motor PBT para MyTokenM1SelfTransfer: alice transfere 1 token para si
+    /// mesma e cria um token; a soma dos saldos passa de totalSupply.
+    function test_m1BugSelfTransfer() public {
+        vm.prank(ALICE);
+        MyTokenM1SelfTransfer t = new MyTokenM1SelfTransfer(100);
+        vm.prank(ALICE);
+        require(t.transfer(ALICE, 1), "returns true");
+        require(t.balanceOf(ALICE) == 101 && t.totalSupply() == 100, "supply invariant broken");
+    }
+
+    /// Contraexemplo do motor PBT para MyTokenM1Unchecked: alice transfere 101 tokens tendo 100;
+    /// o saldo dela dá a volta para type(uint256).max.
+    function test_m1BugUnchecked() public {
+        vm.prank(ALICE);
+        MyTokenM1Unchecked t = new MyTokenM1Unchecked(100);
+        vm.prank(ALICE);
+        require(t.transfer(BOB, 101), "returns true");
+        require(t.balanceOf(ALICE) == type(uint256).max && t.balanceOf(BOB) == 101, "wrapped");
+        require(t.totalSupply() == 100, "supply unchanged");
     }
 }

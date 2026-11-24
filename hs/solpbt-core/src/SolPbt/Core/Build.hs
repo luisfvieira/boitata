@@ -3,7 +3,8 @@
 -- verificação: o type checker extraído ('SolPbt.Core.World.newWorld') decide.
 module SolPbt.Core.Build
   ( -- * Tipos
-    uint256
+    Visibility (..)
+  , uint256
   , uint8
     -- * Expressões
   , lit
