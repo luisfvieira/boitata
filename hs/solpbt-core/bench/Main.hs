@@ -83,7 +83,7 @@ run tok w0 = go w0 (Summary 0 0 True)
     invariant w =
       sum (map (\a -> asInt (readVar tok "balanceOf" [address a] w)) actors)
         == asInt (readVar tok "totalSupply" [] w)
-    asInt (Just (VInt n)) = n
+    asInt (Just (DVal (VInt n))) = n
     asInt _ = error "valor ilegível no storage"
 
 main :: IO ()

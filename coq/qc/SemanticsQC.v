@@ -191,7 +191,7 @@ Definition deploy (P : program) (fuel : nat) : result (tx_result * state) :=
 
 Definition call_f (P : program) (fuel : nat) (sg : state) (a : Z) (c : bool)
     : result (tx_result * state) :=
-  interp_tx fuel P sg (TxCall 1 100 "f" [VInt a; VBool c] blk).
+  interp_tx fuel P sg (TxCall 1 100 "f" [DVal (VInt a); DVal (VBool c)] blk).
 
 Definition not_stuck {A : Type} (r : result A) : bool :=
   match r with Stuck => false | _ => true end.
@@ -226,6 +226,19 @@ Definition value_eqb (v1 v2 : value) : bool :=
   | _, _ => false
   end.
 
+Fixpoint dval_eqb (d1 d2 : dval) : bool :=
+  match d1, d2 with
+  | DVal v1, DVal v2 => value_eqb v1 v2
+  | DArr ds1, DArr ds2 | DTup ds1, DTup ds2 =>
+      (fix go (l1 l2 : list dval) : bool :=
+         match l1, l2 with
+         | [], [] => true
+         | x1 :: l1', x2 :: l2' => dval_eqb x1 x2 && go l1' l2'
+         | _, _ => false
+         end) ds1 ds2
+  | _, _ => false
+  end.
+
 Definition revdata_eqb (e1 e2 : revdata) : bool :=
   match e1, e2 with
   | RNone, RNone => true
@@ -237,7 +250,7 @@ Definition revdata_eqb (e1 e2 : revdata) : bool :=
 Definition txres_eqb (r1 r2 : tx_result) : bool :=
   match r1, r2 with
   | TxSuccess vs1, TxSuccess vs2 =>
-      (List.length vs1 =? List.length vs2)%nat && forallb (fun p => value_eqb (fst p) (snd p))
+      (List.length vs1 =? List.length vs2)%nat && forallb (fun p => dval_eqb (fst p) (snd p))
                                                    (combine vs1 vs2)
   | TxReverted e1, TxReverted e2 => revdata_eqb e1 e2
   | TxInvalid, TxInvalid => true

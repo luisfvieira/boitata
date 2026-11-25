@@ -723,7 +723,7 @@ Proof.
 Qed.
 
 Definition params_ok_b (P : program) (C : contract) (ps : list (ident * ty)) : bool :=
-  names_ok_b P C ps && forallb (fun p => wf_vty (snd p)) ps.
+  names_ok_b P C ps && forallb (fun p => decl0_ok (snd p)) ps.
 
 Lemma forallb_Forall : forall {A} (f : A -> bool) l,
   forallb f l = true <-> Forall (fun x => f x = true) l.

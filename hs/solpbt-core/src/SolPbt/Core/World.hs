@@ -25,6 +25,7 @@ module SolPbt.Core.World
   , Contract
   , Ty (..)
   , Value (..)
+  , Dval (..)
   , Mutability (..)
   , stateVariables
     -- * Endereços e valores
@@ -34,6 +35,8 @@ module SolPbt.Core.World
   , bytes
   , address
   , bool
+  , arrayV
+  , structV
   , renderValue
   , renderAddress
     -- * Bloco
@@ -173,30 +176,47 @@ fdName :: Fun_decl -> String
 fdName (MkFun n _ _ _ _ _) = n
 
 -- * Valores
+--
+-- Argumentos e resultados de transações são valores profundos (ADR 0013): um
+-- escalar ('DVal'), um array ('DArr') ou uma struct ('DTup', os campos na
+-- ordem da declaração).
 
-uint :: Integer -> Value
-uint = VInt
+uint :: Integer -> Dval
+uint = DVal . VInt
 
 -- | Valor de um @intN@ (o inteiro matemático, negativo ou não).
-int :: Integer -> Value
-int = VInt
+int :: Integer -> Dval
+int = DVal . VInt
 
 -- | Valor de um @bytesM@: o inteiro sem sinal cujo byte mais significativo é o
 -- primeiro (@bytes 0x1234@ é @hex"1234"@ em @bytes2@).
-bytes :: Integer -> Value
-bytes = VInt
+bytes :: Integer -> Dval
+bytes = DVal . VInt
 
-address :: Address -> Value
-address = VInt
+address :: Address -> Dval
+address = DVal . VInt
 
-bool :: Bool -> Value
-bool = VBool
+bool :: Bool -> Dval
+bool = DVal . VBool
 
-renderValue :: Value -> String
-renderValue (VBool b) = if b then "true" else "false"
-renderValue (VInt z) = show z
-renderValue (VPtr s ks) = "<storage " <> s <> concatMap (\k -> "[" <> show k <> "]") ks <> ">"
-renderValue (VRef r) = "<memory " <> show r <> ">"
+-- | Um array (fixo ou dinâmico) com os elementos dados.
+arrayV :: [Dval] -> Dval
+arrayV = DArr
+
+-- | Uma struct, com os valores dos campos na ordem da declaração.
+structV :: [Dval] -> Dval
+structV = DTup
+
+renderValue :: Dval -> String
+renderValue (DVal v) = renderScalar v
+renderValue (DArr ds) = "[" <> commaSep (map renderValue ds) <> "]"
+renderValue (DTup ds) = "(" <> commaSep (map renderValue ds) <> ")"
+
+renderScalar :: Value -> String
+renderScalar (VBool b) = if b then "true" else "false"
+renderScalar (VInt z) = show z
+renderScalar (VPtr s ks) = "<storage " <> s <> concatMap (\k -> "[" <> show k <> "]") ks <> ">"
+renderScalar (VRef r) = "<memory " <> show r <> ">"
 
 -- * Bloco
 
@@ -226,7 +246,7 @@ data Revert
   deriving (Eq, Show)
 
 data Outcome
-  = Success [Value]
+  = Success [Dval]
   | Reverted Revert
   | Invalid                -- ^ transação inválida; o estado não muda
   | OutOfFuel              -- ^ fuel esgotado; o estado não muda
@@ -277,11 +297,11 @@ toOutcome (TxReverted e) = Reverted (case e of
 toOutcome TxInvalid = Invalid
 
 -- | Implanta o contrato @c@ em @addr@, com remetente @from@.
-deployAt :: Address -> Address -> String -> [Value] -> World -> (Outcome, World)
+deployAt :: Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
 deployAt from addr c args w = execute (TxDeploy from addr c args (worldBlock w)) w
 
 -- | Implanta no próximo endereço livre e devolve esse endereço.
-deploy :: Address -> String -> [Value] -> World -> (Outcome, Address, World)
+deploy :: Address -> String -> [Dval] -> World -> (Outcome, Address, World)
 deploy from c args w =
   let free a = not (hasCode (worldState w) a) && a /= from
       addr = until free (+ 1) (worldNextAddress w)
@@ -290,16 +310,16 @@ deploy from c args w =
   in (o, addr, w'')
 
 -- | Chama a função (ou getter) @f@ do contrato em @to@, com remetente @from@.
-call :: Address -> Address -> String -> [Value] -> World -> (Outcome, World)
+call :: Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
 call from to f args w = execute (TxCall from to f args (worldBlock w)) w
 
 -- | Como 'call', mas descarta o novo estado (consulta sem efeito).
-query :: Address -> Address -> String -> [Value] -> World -> Outcome
+query :: Address -> Address -> String -> [Dval] -> World -> Outcome
 query from to f args = fst . call from to f args
 
 data TxSpec
-  = CallTx Address Address String [Value]       -- ^ remetente, destino, função, argumentos
-  | DeployTx Address Address String [Value]     -- ^ remetente, endereço, contrato, argumentos
+  = CallTx Address Address String [Dval]        -- ^ remetente, destino, função, argumentos
+  | DeployTx Address Address String [Dval]      -- ^ remetente, endereço, contrato, argumentos
   deriving (Eq, Show)
 
 runTx :: TxSpec -> World -> (Outcome, World)
@@ -318,7 +338,7 @@ runSequence (t : ts) w =
 -- * Leitura do estado
 
 -- | Valor devolvido pelo getter público @f@ (sem alterar o estado).
-getter :: Address -> String -> [Value] -> World -> Maybe Value
+getter :: Address -> String -> [Dval] -> World -> Maybe Dval
 getter addr f args w = case query 0 addr f args w of
   Success [v] -> Just v
   _ -> Nothing
@@ -326,21 +346,26 @@ getter addr f args w = case query 0 addr f args w of
 -- | Lê diretamente o storage: a variável @s@ (de qualquer visibilidade) do
 -- contrato em @addr@, seguindo as chaves de mapeamento. Chaves ausentes valem
 -- o padrão do tipo. 'Nothing' se o caminho não leva a um valor escalar.
-readVar :: Address -> String -> [Value] -> World -> Maybe Value
+readVar :: Address -> String -> [Dval] -> World -> Maybe Dval
 readVar addr s keys w = do
-  ks <- traverse keyOf keys
+  ks <- traverse dkey keys
   readPath addr s (map SelKey ks) w
 
 -- | Lê diretamente o storage seguindo seletores: chaves de mapeamento
 -- ('SelKey', já codificadas), campos de struct ('SelField', pelo índice) e
 -- índices de array ('SelIdx', sem verificar o comprimento). 'Nothing' se o
 -- caminho não leva a um valor escalar.
-readPath :: Address -> String -> [Selector] -> World -> Maybe Value
+readPath :: Address -> String -> [Selector] -> World -> Maybe Dval
 readPath addr s ks w = do
   sv <- readStorage (worldState w) addr s ks
   case sv of
-    SVal v -> Just v
+    SVal v -> Just (DVal v)
     _ -> Nothing
+
+-- | Codificação de uma chave de mapeamento dada como valor profundo escalar.
+dkey :: Dval -> Maybe Integer
+dkey (DVal v) = keyOf v
+dkey _ = Nothing
 
 -- | Comprimento do array no caminho dado.
 arrayLength :: Address -> String -> [Selector] -> World -> Maybe Integer
@@ -357,15 +382,15 @@ arrayLength addr s ks w = do
 -- Serve a invariantes que quantificam sobre todas as chaves, como "a soma de
 -- @balanceOf@ é @totalSupply@". 'Nothing' se o caminho não leva a um
 -- mapeamento de valores escalares.
-mappingEntries :: Address -> String -> [Value] -> World -> Maybe [(Integer, Value)]
+mappingEntries :: Address -> String -> [Dval] -> World -> Maybe [(Integer, Dval)]
 mappingEntries addr s keys w = do
-  ks <- traverse keyOf keys
+  ks <- traverse dkey keys
   sv <- readStorage (worldState w) addr s (map SelKey ks)
   case sv of
     SMap _ m -> traverse scalar (Map.toList m)
     _ -> Nothing
   where
-    scalar (k, SVal v) = Just (k, v)
+    scalar (k, SVal v) = Just (k, DVal v)
     scalar _ = Nothing
 
 -- | Nome do contrato implantado em @addr@.

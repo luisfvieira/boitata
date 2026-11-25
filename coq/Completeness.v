@@ -23,9 +23,18 @@ Definition eventually {A : Type} (f : nat -> result A) (a : A) : Prop :=
 Lemma afford_ge : forall k c, (Z.to_nat c <= k)%nat -> afford k c = true.
 Proof. intros. unfold afford. apply Z.leb_le. lia. Qed.
 
+Lemma dfits_nat : forall ds k, (Z.to_nat (dsizes ds) <= k)%nat -> dfits ds (Z.of_nat k) = true.
+Proof. intros. apply dfits_ge. pose proof (dsizes_nonneg ds). lia. Qed.
+
 (** O fuel extra que uma alocação ou cópia cobra ([afford]). *)
 Ltac extra_fuel :=
   match goal with
+  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) (TxSuccess ?ds, _) =>
+      constr:((Z.to_nat (dsizes args) + Z.to_nat (dsizes ds))%nat)
+  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) _ =>
+      constr:(Z.to_nat (dsizes args))
+  | |- eventually (fun m => interp_tx m _ _ (TxDeploy _ _ _ ?args _)) _ =>
+      constr:(Z.to_nat (dsizes args))
   | H : read_storage _ _ _ _ = Some ?sv
     |- eventually (fun m => eval_e m _ _ _ (EToMem ?t _)) _ =>
       constr:(Z.to_nat (sv_cost t sv))
@@ -158,26 +167,23 @@ End Corollaries.
 Theorem interp_tx_complete : forall P sg t res sg',
   exec_tx P sg t res sg' -> eventually (fun m => interp_tx m P sg t) (res, sg').
 Proof.
-  destruct 1; unfold interp_tx;
+  destruct 1;
     repeat match goal with
     | H : call_fun _ _ _ _ _ _ |- _ => apply call_complete in H
     | H : exec_inits _ _ _ _ _ |- _ => apply exec_inits_complete in H
     | H : exec_ctor _ _ _ _ _ _ |- _ => apply exec_ctor_complete in H
     end;
-    sum_fuels; let k := fresh "k" in let Hk := fresh "Hk" in intros k Hk;
-    repeat match goal with
+    sum_fuels; let k := fresh "k" in let Hk := fresh "Hk" in intros k Hk; unfold interp_tx;
+    do 2 (repeat match goal with
     | H : ?x = true |- context [?x] => rewrite H
     | H : ?x = false |- context [?x] => rewrite H
     | H : ?x = Some _ |- context [?x] => rewrite H
     | H : ?x = None |- context [?x] => rewrite H
+    | H : ?x = (_, _) |- context [?x] => rewrite H
     | H : forall k, _ <= k -> _ = Ok _ |- _ => rewrite H by lia
-    end; simpl;
-    repeat match goal with
-    | H : ?x = true |- context [?x] => rewrite H
-    | H : ?x = false |- context [?x] => rewrite H
-    | H : ?x = Some _ |- context [?x] => rewrite H
-    | H : forall k, _ <= k -> _ = Ok _ |- _ => rewrite H by lia
-    end; simpl; try reflexivity.
+    | |- context [afford ?k ?c] => rewrite (afford_ge k c) by lia
+    | |- context [dfits ?ds (Z.of_nat ?k)] => rewrite (dfits_nat ds k) by lia
+    end; simpl); try reflexivity.
   (* Tx_NoCode: o destino não tem código *)
   all: try (match goal with H : has_code _ _ = false |- _ => rewrite H end; reflexivity).
   all: erewrite has_code_true by eauto; reflexivity.

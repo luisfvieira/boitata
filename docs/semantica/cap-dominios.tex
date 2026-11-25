@@ -83,7 +83,8 @@ compartilhados [Memory: \texttt{test\_aliasing}]. Funções auxiliares:
         \texttt{test\_distinctElements}]. Para tipos valor e strings, devolve o próprio valor
         e $h' = h$.
   \item $\mathsf{prof}(\tau, v, h) = d$ lê o valor profundo a partir de $v$, seguindo as
-        referências.
+        referências. Um objeto compartilhado aparece por inteiro em cada posição [Abi:
+        \texttt{test\_deepReturns}].
 \end{itemize}
 As referências são naturais, e a alocação é \emph{determinística}: $\mathsf{novo}(h)$ é a
 menor referência livre, e $\mathsf{aloca}$ usa $\mathsf{novo}$ sucessivamente. Isso é

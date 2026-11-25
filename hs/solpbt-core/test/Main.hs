@@ -24,6 +24,7 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "ValueTypes (F3b: tipos valor e operadores)" valueTypesTests
   , testGroup "Registry (F3b: arrays, structs e enums em storage)" registryTests
   , testGroup "Ledger (F3b: memória)" ledgerTests
+  , testGroup "Payroll (F3b: valores profundos na fronteira ABI)" payrollTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -50,14 +51,14 @@ token = fst tokenWorld
 deployed :: World
 deployed = snd tokenWorld
 
-balance :: Address -> World -> Maybe Value
+balance :: Address -> World -> Maybe Dval
 balance a = getter token "balanceOf" [address a]
 
-supply :: World -> Maybe Value
+supply :: World -> Maybe Dval
 supply = getter token "totalSupply" []
 
 -- | Estados comparados pelo que os getters observam.
-observe :: World -> [Maybe Value]
+observe :: World -> [Maybe Dval]
 observe w =
   [supply w, balance alice w, balance bob w, getter token "allowance" [address alice, address bob] w]
 
@@ -118,7 +119,7 @@ tokenTests =
   , testProperty "invariante: soma dos saldos = totalSupply" $
       forAll (listOf genOp) $ \ops ->
         let (_, final) = runSequence ops deployed
-            held = sum [n | Just (VInt n) <- map (`balance` final) holders]
+            held = sum [n | Just (DVal (VInt n)) <- map (`balance` final) holders]
         in supply final === Just (uint held)
   ]
   where
@@ -199,7 +200,7 @@ valueTypesWorld = case deploy alice "ValueTypes" [] (world [valueTypes]) of
   (Success [], a, w) -> (a, w)
   (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
 
-vt :: String -> [Value] -> Outcome
+vt :: String -> [Dval] -> Outcome
 vt f args = let (a, w) = valueTypesWorld in query alice a f args w
 
 valueTypesTests :: [TestTree]
@@ -278,7 +279,7 @@ registryWorld =
       (o1, w1) = call alice a "add" [] w0
       (o2, w2) = call bob a "add" [] w1
   in case (o0, o1, o2) of
-       (Success [], Success [VInt 0], Success [VInt 1]) -> (a, w2)
+       (Success [], Success [DVal (VInt 0)], Success [DVal (VInt 1)]) -> (a, w2)
        _ -> error ("Registry: " <> show (o0, o1, o2))
 
 registryTests :: [TestTree]
@@ -386,6 +387,91 @@ ledgerTests =
   where
     (a, w0) = ledgerWorld
     q f args = query alice a f args
+
+-- * Payroll (examples/Payroll.sol; confirmados em ExamplesF3bPayrollTest)
+
+payment :: Address -> Integer -> Dval
+payment who amt = structV [address who, uint amt]
+
+payrollWorld :: (Address, World)
+payrollWorld = case deploy alice "Payroll" [payment alice 5] (world [payroll]) of
+  (Success [], a, w) -> (a, w)
+  (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+
+payrollTests :: [TestTree]
+payrollTests =
+  [ testCase "construtor com struct; getter devolve o campo struct e omite o array" $ do
+      q "balanceOf" [address alice] w0 @?= Success [uint 5]
+      q "stats" [] w0 @?= Success [uint 0, uint 5, payment alice 5]
+      q "lastPayment" [] w0 @?= Success [payment alice 5]
+      q "history" [] w0 @?= Success [arrayV [uint 5]]
+  , testCase "payBatch: array de structs como argumento" $ do
+      let (o, w1) = call alice a "payBatch" [arrayV [payment bob 3, payment alice 2]] w0
+      o @?= Success [uint 5]
+      q "balanceOf" [address alice] w1 @?= Success [uint 7]
+      q "balanceOf" [address bob] w1 @?= Success [uint 3]
+      q "stats" [] w1 @?= Success [uint 1, uint 10, payment alice 2]
+      q "history" [] w1 @?= Success [arrayV [uint 5, uint 3, uint 2]]
+      let (o2, w2) = call alice a "payBatch" [arrayV []] w1
+      o2 @?= Success [uint 0]
+      q "stats" [] w2 @?= Success [uint 2, uint 10, payment alice 2]
+  , testCase "split: array de structs como retorno" $ do
+      let (o, w1) = call alice a "split" [arrayV [address bob, address carol], uint 9] w0
+      o @?= Success [arrayV [payment bob 4, payment carol 4]]
+      q "balanceOf" [address carol] w1 @?= Success [uint 4]
+      q "stats" [] w1 @?= Success [uint 0, uint 13, payment carol 4]
+      q "history" [] w1 @?= Success [arrayV [uint 5, uint 4, uint 4]]
+      q "split" [arrayV [], uint 9] w0 @?= Reverted (RevertPanic 0x12)
+  , testCase "pick: arrays dinâmico e fixo como argumentos, array fixo como retorno" $ do
+      let xs = arrayV [uint 10, uint 20, uint 30]
+      q "pick" [xs, arrayV [uint 2, uint 0]] w0 @?= Success [arrayV [uint 30, uint 10]]
+      q "pick" [xs, arrayV [uint 0, uint 3]] w0 @?= Reverted (RevertPanic 0x32)
+  , testCase "overflow dentro do lote reverte a transação inteira" $ do
+      let (o, w1) = call alice a "payBatch" [arrayV [payment bob (2 ^ (64 :: Int) - 1)]] w0
+      o @?= Reverted (RevertPanic 0x11)
+      q "balanceOf" [address bob] w1 @?= Success [uint 0]
+  , testCase "argumentos profundos inválidos revertem sem dados" $ do
+      q "payBatch" [arrayV [payment bob (2 ^ (64 :: Int))]] w0 @?= Reverted RevertEmpty
+      q "pick" [arrayV [uint 10, uint 20], arrayV [uint 0, uint 256]] w0
+        @?= Reverted RevertEmpty
+      let (o, _, _) = deploy alice "Payroll" [payment alice (2 ^ (64 :: Int))] (world [payroll])
+      o @?= Reverted RevertEmpty
+  , testCase "forma errada: array fixo com outro comprimento, struct com outro número de campos" $ do
+      q "pick" [arrayV [uint 10], arrayV [uint 0]] w0 @?= Reverted RevertEmpty
+      q "payBatch" [arrayV [structV [address bob]]] w0 @?= Reverted RevertEmpty
+      q "payBatch" [uint 1] w0 @?= Reverted RevertEmpty
+  , testCase "o retorno custa fuel: um objeto compartilhado conta em cada posição" $ do
+      let (o, f, wf) = deploy alice "Fanout" [] fanoutWorld
+      o @?= Success []
+      query alice f "fan" [uint 3] wf @?= Success [arrayV (replicate 3 (arrayV (replicate 3 (uint 0))))]
+      -- 30 referências ao mesmo array de 30 elementos: o retorno tem 931 nós, e a execução
+      -- cabe em 500 de fuel (fanLength faz o mesmo e devolve só o comprimento)
+      query alice f "fanLength" [uint 30] (withFuel 500 wf) @?= Success [uint 30]
+      query alice f "fan" [uint 30] (withFuel 500 wf) @?= OutOfFuel
+      query alice f "fan" [uint 30] (withFuel 1000 wf) @?= Success [arrayV (replicate 30 (arrayV (replicate 30 (uint 0))))]
+      -- 4 milhões de nós com o fuel padrão (10^6): a checagem para no orçamento, e o código
+      -- extraído, preguiçoso, só constrói a parte percorrida
+      query alice f "fan" [uint 2000] wf @?= OutOfFuel
+  ]
+  where
+    (a, w0) = payrollWorld
+    q f args = query alice a f args
+    fanoutWorld = either (error . renderTypeError) id (newWorldFromSource [fanout])
+
+-- | Um array de @n@ referências ao mesmo array de @n@ zeros.
+fanout :: Scontract
+fanout = contract "Fanout" [] [fan "fan" [] (var "r"), fan "fanLength" [("", uint256)] (lengthE (var "r"))]
+  Nothing
+  where
+    fan name rets result = fun name [("n", uint256)] (rets' rets) Public Pure
+      [ decl (memory (dynArray uint256)) "x" (new uint256 (var "n"))
+      , decl (memory (dynArray (dynArray uint256))) "r" (new (dynArray uint256) (var "n"))
+      , decl uint256 "i" (lit 0)
+      , while (lt (var "i") (var "n")) [ var "r" ! var "i" =: var "x", var "i" +=: lit 1 ]
+      , ret result
+      ]
+    rets' [] = [("", memory (dynArray (dynArray uint256)))]
+    rets' rs = rs
 
 -- * Elaboração
 
@@ -516,8 +602,7 @@ elabTests =
   , testCase "R-SHADOW: local com o nome de um tipo" $
       newWorldFromSource [withTypes [fun "f" [("P", uint8)] [] Public Pure []]]
         `rejectsWith` ElaborationFailed "T" ["tipos"]
-    -- Memória (incremento 3b): os casos do corpus tests/minisol, com funções internas no
-    -- lugar de parâmetros externos em memory (incremento 3c).
+    -- Memória (incremento 3b): os casos do corpus tests/minisol.
   , testCase "accept/29-memory: memória em função pure e cópia de ponteiro de storage" $
       assertRightW (newWorldFromSource [memCase
         [ fun "sum" [("xs", memory (dynArray uint256))] [("s", uint256)] Internal Pure
@@ -583,6 +668,39 @@ elabTests =
         Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SDecl _ "m" (Just e), _]] _) ->
           e @?= EToMem outerT (EState "stored")
         r -> assertFailure (show r)
+    -- Valores profundos na fronteira ABI (incremento 3c).
+  , testCase "accept/30-abi: memory em funções public/external, construtor e getters" $
+      assertRightW (newWorldFromSource [contractT "Abi"
+        [ struct "Inner" [("w", uint256), ("list", dynArray uint256)]
+        , struct "Outer" [("v", uint256), ("inner", named "Inner"), ("skipped", dynArray uint256)]
+        ] []
+        [ stateVar Public (named "Outer") "outer" Nothing
+        , stateVar Public (dynArray (named "Outer")) "outers" Nothing
+        , stateVar Public (dynArray (dynArray uint8)) "grid" Nothing
+        ]
+        [ fun "set" [("o", memory (named "Outer"))] [] Public Nonpayable [st "outer" =: var "o"]
+        , fun "inner" [] [("", memory (named "Inner"))] External View
+            [ret (field (st "outer") "inner")]
+        , fun "pair" [("xs", memory (arrayOf uint256 2)), ("yss", memory (dynArray (dynArray uint256)))]
+            [("", memory (arrayOf uint256 2))] Public Pure [ret (var "xs")]
+        ]
+        (Just (ctor [("i", memory (named "Inner")), ("row", memory (dynArray uint8))]
+          [field (st "outer") "inner" =: var "i", push (st "grid") (var "row")]))])
+  , testCase "type/storage-param-public: parâmetro storage em função pública" $
+      newWorldFromSource [memCase [fun "g" [("p", inner)] [] Public Nonpayable
+        [field (var "p") "a" =: lit 1]]]
+        `rejectsWith` IllTypedContract "C" ["g"]
+  , testCase "type/getter-nested-mapping: o getter devolveria um mapeamento" $
+      newWorldFromSource [contractT "C"
+        [ struct "In" [("a", uint256), ("m", mapping uint256 uint256)]
+        , struct "Out" [("b", uint256), ("inner", named "In")] ] []
+        [stateVar Public (named "Out") "o" Nothing] [] Nothing]
+        `rejectsWith` IllTypedContract "C" ["o"]
+  , testCase "type/getter-all-members-omitted: o getter não devolveria nada" $
+      newWorldFromSource [contractT "C"
+        [struct "S" [("xs", dynArray uint256), ("m", mapping uint256 uint256)]] []
+        [stateVar Public (named "S") "s" Nothing] [] Nothing]
+        `rejectsWith` IllTypedContract "C" ["s"]
   ]
   where
     inner = named "Inner"

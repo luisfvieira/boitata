@@ -3,7 +3,7 @@
     Seções "Storage", "Estado global, contexto e resultados", "Operações de
     storage", "Memória" e "Lugares" da especificação, sem saldos nem log. *)
 
-From Stdlib Require Import ZArith String List Bool.
+From Stdlib Require Import ZArith String List Bool Lia.
 From SolPbt Require Import Maps Syntax Values.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -750,14 +750,258 @@ Definition dispatch (C : contract) (f : ident) : option entry :=
       end
   end.
 
-(** Validação abstrata da ABI ([trad]): cada argumento deve ser um valor do
-    tipo do parâmetro. *)
-Fixpoint args_ok (ps : list (ident * ty)) (vs : list value) : bool :=
-  match ps, vs with
-  | [], [] => true
-  | (_, t) :: ps', v :: vs' => vtype_ok t v && args_ok ps' vs'
+(** ** Valores profundos e a fronteira ABI (seção "A fronteira ABI", ADR 0013)
+
+    [d ::= v | [d1, ..., dn] | <d1, ..., dn>]: o conteúdo de um objeto, sem
+    referências nem caminhos. É o que atravessa a fronteira de uma transação:
+    argumentos, retornos e resultados de getters. *)
+Inductive dval : Type :=
+| DVal (v : value)
+| DArr (ds : list dval)
+| DTup (ds : list dval).
+
+Section DvalInd.
+  Variable Pd : dval -> Prop.
+  Hypothesis HVal : forall v, Pd (DVal v).
+  Hypothesis HArr : forall ds, Forall Pd ds -> Pd (DArr ds).
+  Hypothesis HTup : forall ds, Forall Pd ds -> Pd (DTup ds).
+
+  Fixpoint dval_ind' (d : dval) : Pd d :=
+    match d with
+    | DVal v => HVal v
+    | DArr ds =>
+        HArr ds ((fix go (l : list dval) : Forall Pd l :=
+                    match l with
+                    | [] => Forall_nil _
+                    | d1 :: l' => Forall_cons _ (dval_ind' d1) (go l')
+                    end) ds)
+    | DTup ds =>
+        HTup ds ((fix go (l : list dval) : Forall Pd l :=
+                    match l with
+                    | [] => Forall_nil _
+                    | d1 :: l' => Forall_cons _ (dval_ind' d1) (go l')
+                    end) ds)
+    end.
+End DvalInd.
+
+(** Validação abstrata da ABI ([trad]): [d] é um valor profundo do tipo [t].
+    Cada componente de tipo valor é validado, mesmo os que a função não lê
+    ([test_deepArgumentDecoding]); um array fixo tem exatamente [n] elementos e
+    uma struct, um valor por campo. Um array dinâmico tem no máximo [2^64]
+    elementos, como os criados por [new] (um argumento maior não cabe nos
+    dados de uma transação). [TMem t] (parâmetros em memória) valida como
+    [t]. *)
+Fixpoint dval_ok (t : ty) (d : dval) {struct t} : bool :=
+  match t, d with
+  | TStruct _ fs, DTup ds =>
+      (fix go (l : list ty) (ds : list dval) : bool :=
+         match l, ds with
+         | [], [] => true
+         | t1 :: l', d1 :: ds' => dval_ok t1 d1 && go l' ds'
+         | _, _ => false
+         end) fs ds
+  | TArray et n, DArr ds => (Z.of_nat (List.length ds) =? n) && forallb (dval_ok et) ds
+  | TDArray et, DArr ds =>
+      (Z.of_nat (List.length ds) <=? 2 ^ 64) && forallb (dval_ok et) ds
+  | TMem t1, _ => dval_ok t1 d
+  | _, DVal v => vtype_ok t v
   | _, _ => false
   end.
+
+Fixpoint dvals_ok (ps : list (ident * ty)) (ds : list dval) : bool :=
+  match ps, ds with
+  | [], [] => true
+  | (_, t) :: ps', d :: ds' => dval_ok t d && dvals_ok ps' ds'
+  | _, _ => false
+  end.
+
+(** [aloca(τ, d, h)]: objetos novos para o valor profundo [d], os componentes
+    antes do objeto que os contém, como em [alloc_zero]. Só é usada com
+    [dval_ok t d = true]; nos demais casos o resultado é irrelevante. *)
+Fixpoint alloc_d (t : ty) (d : dval) (h : heap) {struct t} : value * heap :=
+  match t, d with
+  | TStruct _ fs, DTup ds =>
+      let '(vs, h1) :=
+        (fix go (l : list ty) (ds : list dval) (h : heap) : list value * heap :=
+           match l, ds with
+           | t1 :: l', d1 :: ds' =>
+               let '(v, h1) := alloc_d t1 d1 h in
+               let '(vs, h2) := go l' ds' h1 in (v :: vs, h2)
+           | _, _ => ([], h)
+           end) fs ds h in
+      let '(r, h2) := h_alloc (HObj t vs) h1 in (VRef r, h2)
+  | TArray et _, DArr ds | TDArray et, DArr ds =>
+      let '(vs, h1) :=
+        (fix go (ds : list dval) (h : heap) : list value * heap :=
+           match ds with
+           | [] => ([], h)
+           | d1 :: ds' =>
+               let '(v, h1) := alloc_d et d1 h in
+               let '(vs, h2) := go ds' h1 in (v :: vs, h2)
+           end) ds h in
+      let '(r, h2) := h_alloc (HObj t vs) h1 in (VRef r, h2)
+  | TMem t1, _ => alloc_d t1 d h
+  | _, DVal v => (v, h)
+  | _, _ => (zero_value t, h)
+  end.
+
+(** Os argumentos de uma transação, alocados na ordem dos parâmetros. *)
+Fixpoint alloc_args (ps : list (ident * ty)) (ds : list dval) (h : heap)
+    : list value * heap :=
+  match ps, ds with
+  | (_, t) :: ps', d :: ds' =>
+      let '(v, h1) := alloc_d t d h in
+      let '(vs, h2) := alloc_args ps' ds' h1 in (v :: vs, h2)
+  | _, _ => ([], h)
+  end.
+
+(** [prof(τ, v, h)]: o valor profundo de [v], de tipo [t] em memória, seguindo
+    as referências. Um objeto compartilhado aparece por inteiro em cada posição
+    ([test_deepReturns]). Total: num heap mal formado (que T3 exclui) o
+    resultado é irrelevante. *)
+Fixpoint prof (h : heap) (t : ty) (v : value) {struct t} : dval :=
+  match t with
+  | TStruct _ fs =>
+      match v with
+      | VRef r =>
+          match h_get h r with
+          | Some (HObj _ vs) =>
+              DTup ((fix go (l : list ty) (vs : list value) : list dval :=
+                       match l, vs with
+                       | t1 :: l', v1 :: vs' => prof h t1 v1 :: go l' vs'
+                       | _, _ => []
+                       end) fs vs)
+          | None => DTup []
+          end
+      | _ => DTup []
+      end
+  | TArray et _ | TDArray et =>
+      match v with
+      | VRef r =>
+          match h_get h r with
+          | Some (HObj _ vs) => DArr (map (prof h et) vs)
+          | None => DArr []
+          end
+      | _ => DArr []
+      end
+  | TMem t1 => prof h t1 v
+  | _ => DVal v
+  end.
+
+(** Os retornos de uma função [public]/[external], como valores profundos. *)
+Fixpoint prof_rets (h : heap) (rs : list (ident * ty)) (vs : list value) : list dval :=
+  match rs, vs with
+  | (_, t) :: rs', v :: vs' => prof h t v :: prof_rets h rs' vs'
+  | _, _ => []
+  end.
+
+(** [prof_S(sv)]: o valor profundo de um valor de storage de tipo [t]; num
+    array, só as posições [< n], com o padrão nas ausentes. *)
+Fixpoint sv_prof (t : ty) (sv : sval) {struct t} : dval :=
+  match t, sv with
+  | TStruct _ fs, SStruct svs =>
+      DTup ((fix go (l : list ty) (svs : list sval) : list dval :=
+               match l, svs with
+               | t1 :: l', sv1 :: svs' => sv_prof t1 sv1 :: go l' svs'
+               | _, _ => []
+               end) fs svs)
+  | TArray et _, SFix _ n m | TDArray et, SDyn _ n m =>
+      DArr ((fix go (k : nat) (i : Z) : list dval :=
+               match k with
+               | O => []
+               | S k' => sv_prof et (get_or_zero et m i) :: go k' (i + 1)
+               end) (Z.to_nat n) 0)
+  | _, SVal v => DVal v
+  | _, _ => DTup []
+  end.
+
+(** Tamanho de um valor profundo: o custo, em fuel, de alocá-lo ou de
+    devolvê-lo (seção "Fidelidade", item "Alocação de memória"). *)
+Fixpoint dsize (d : dval) : Z :=
+  match d with
+  | DVal _ => 1
+  | DArr ds | DTup ds =>
+      1 + (fix go (l : list dval) : Z :=
+             match l with [] => 0 | d1 :: l' => dsize d1 + go l' end) ds
+  end.
+
+Fixpoint dsizes (ds : list dval) : Z :=
+  match ds with [] => 0 | d :: ds' => dsize d + dsizes ds' end.
+
+(** [dfit d b]: o que sobra do orçamento [b] depois de percorrer [d], ou um
+    valor negativo se ele não basta. Para assim que o orçamento acaba, sem
+    percorrer o resto: um retorno com objetos compartilhados pode ser
+    exponencialmente maior que o heap, e o código extraído, preguiçoso, só
+    constrói a parte percorrida. *)
+Fixpoint dfit (d : dval) (b : Z) : Z :=
+  match d with
+  | DVal _ => b - 1
+  | DArr ds | DTup ds =>
+      if b <=? 0 then -1
+      else
+        (fix go (l : list dval) (b : Z) : Z :=
+           match l with
+           | [] => b
+           | d1 :: l' => let b1 := dfit d1 b in if b1 <? 0 then b1 else go l' b1
+           end) ds (b - 1)
+  end.
+
+Fixpoint dfits_go (ds : list dval) (b : Z) : Z :=
+  match ds with
+  | [] => b
+  | d :: ds' => let b1 := dfit d b in if b1 <? 0 then b1 else dfits_go ds' b1
+  end.
+
+Definition dfits (ds : list dval) (b : Z) : bool := 0 <=? dfits_go ds b.
+
+Lemma dsize_arr : forall ds, dsize (DArr ds) = 1 + dsizes ds.
+Proof. reflexivity. Qed.
+
+Lemma dsize_tup : forall ds, dsize (DTup ds) = 1 + dsizes ds.
+Proof. reflexivity. Qed.
+
+Lemma dfit_arr : forall ds b,
+  dfit (DArr ds) b = if b <=? 0 then -1 else dfits_go ds (b - 1).
+Proof. reflexivity. Qed.
+
+Lemma dfit_tup : forall ds b,
+  dfit (DTup ds) b = if b <=? 0 then -1 else dfits_go ds (b - 1).
+Proof. reflexivity. Qed.
+
+Lemma dsize_pos : forall d, 1 <= dsize d.
+Proof.
+  induction d using dval_ind'; [simpl; lia | rewrite dsize_arr | rewrite dsize_tup];
+    induction H; cbn [dsizes] in *; lia.
+Qed.
+
+Lemma dsizes_nonneg : forall ds, 0 <= dsizes ds.
+Proof. induction ds as [|d ds IH]; cbn [dsizes]; [lia|]. pose proof (dsize_pos d). lia. Qed.
+
+Lemma dfits_go_ge : forall ds,
+  Forall (fun d => forall b, dsize d <= b -> dfit d b = b - dsize d) ds ->
+  forall b, dsizes ds <= b -> dfits_go ds b = b - dsizes ds.
+Proof.
+  induction 1 as [|d ds Hd _ IH]; intros b Hb; cbn [dsizes dfits_go] in *; [lia|].
+  pose proof (dsizes_nonneg ds). rewrite Hd by lia.
+  destruct (Z.ltb_spec (b - dsize d) 0); [lia|]. rewrite IH by lia. lia.
+Qed.
+
+Lemma dfit_ge : forall d b, dsize d <= b -> dfit d b = b - dsize d.
+Proof.
+  induction d using dval_ind'; intros b Hb;
+    [simpl in *; lia | rewrite dsize_arr in * | rewrite dsize_tup in *];
+    rewrite ?dfit_arr, ?dfit_tup; pose proof (dsizes_nonneg ds);
+    (destruct (Z.leb_spec b 0); [lia|]); rewrite (dfits_go_ge ds H) by lia; lia.
+Qed.
+
+(** Com fuel a partir do tamanho dos valores, [dfits] passa (completude). *)
+Lemma dfits_ge : forall ds b, dsizes ds <= b -> dfits ds b = true.
+Proof.
+  intros ds b Hb. unfold dfits. apply Z.leb_le.
+  assert (Hf : Forall (fun d => forall b, dsize d <= b -> dfit d b = b - dsize d) ds)
+    by (apply Forall_forall; intros; apply dfit_ge; auto).
+  rewrite (dfits_go_ge ds Hf b Hb). lia.
+Qed.
 
 (** Componentes que o getter de uma struct omite: arrays e mapeamentos. *)
 Definition getter_skips (t : ty) : bool :=
@@ -765,7 +1009,9 @@ Definition getter_skips (t : ty) : bool :=
 
 (** [G(τ)]: parâmetros e retornos do getter de uma variável de tipo [τ] (seção
     "Getters"): uma chave por nível de mapeamento, um índice [uint256] por
-    nível de array, e os campos de uma struct, exceto arrays e mapeamentos. *)
+    nível de array, e os campos de uma struct, exceto arrays e mapeamentos. Um
+    campo struct é devolvido por inteiro, inclusive os arrays dele
+    ([test_structGetter]). *)
 Fixpoint getter_sig (t : ty) : list ty * list ty :=
   match t with
   | TMapping k v => let (ps, rs) := getter_sig v in (k :: ps, rs)
@@ -774,38 +1020,36 @@ Fixpoint getter_sig (t : ty) : list ty * list ty :=
   | _ => ([], [t])
   end.
 
-Fixpoint struct_getter_vals (ts : list ty) (svs : list sval) : option (list value) :=
+Fixpoint struct_getter_vals (ts : list ty) (svs : list sval) : option (list dval) :=
   match ts, svs with
   | [], [] => Some []
   | t :: ts', sv :: svs' =>
       match struct_getter_vals ts' svs' with
-      | Some vs =>
-          if getter_skips t then Some vs
-          else match sv with SVal v => Some (v :: vs) | _ => None end
+      | Some ds => if getter_skips t then Some ds else Some (sv_prof t sv :: ds)
       | None => None
       end
   | _, _ => None
   end.
 
 (** O resultado do getter de uma variável de tipo [t], com valor [sv], para os
-    argumentos [vs]. Argumentos fora dos tipos revertem sem dados (ABI), e
+    argumentos [ds]. Argumentos fora dos tipos revertem sem dados (ABI), e
     um índice fora do comprimento atual também: o getter gerado pelo solc não
     usa [Panic(0x32)] ([test_getterOutOfRange]). [None] só para valores de
     storage que não são do tipo [t]. *)
-Fixpoint getter_read (t : ty) (sv : sval) (vs : list value) : option (xres (list value)) :=
-  match t, vs with
-  | TMapping kt vt, a :: vs' =>
+Fixpoint getter_read (t : ty) (sv : sval) (ds : list dval) : option (xres (list dval)) :=
+  match t, ds with
+  | TMapping kt vt, DVal a :: ds' =>
       if vtype_ok kt a then
         match key_of a with
         | Some z =>
             match step sv (SelKey z) with
-            | Some sv1 => getter_read vt sv1 vs'
+            | Some sv1 => getter_read vt sv1 ds'
             | None => None
             end
         | None => None
         end
       else Some (XRev RNone)
-  | TArray et _, a :: vs' | TDArray et, a :: vs' =>
+  | TArray et _, DVal a :: ds' | TDArray et, DVal a :: ds' =>
       match a with
       | VInt i =>
           if fits (TUint 256) i then
@@ -813,7 +1057,7 @@ Fixpoint getter_read (t : ty) (sv : sval) (vs : list value) : option (xres (list
             | Some n =>
                 if i <? n then
                   match step sv (SelIdx i) with
-                  | Some sv1 => getter_read et sv1 vs'
+                  | Some sv1 => getter_read et sv1 ds'
                   | None => None
                   end
                 else Some (XRev RNone)
@@ -828,18 +1072,18 @@ Fixpoint getter_read (t : ty) (sv : sval) (vs : list value) : option (xres (list
       | _ => None
       end
   | (TMapping _ _ | TArray _ _ | TDArray _), [] => Some (XRev RNone)
-  | _, [] => match sv with SVal v => Some (XOk [v]) | _ => None end
+  | _, [] => match sv with SVal v => Some (XOk [DVal v]) | _ => None end
   | _, _ :: _ => Some (XRev RNone)
   end.
 
 (** ** Transações *)
 
 Inductive tx : Type :=
-| TxCall (from to : Z) (f : ident) (args : list value) (b : block)
-| TxDeploy (from addr : Z) (c : ident) (args : list value) (b : block).
+| TxCall (from to : Z) (f : ident) (args : list dval) (b : block)
+| TxDeploy (from addr : Z) (c : ident) (args : list dval) (b : block).
 
 Inductive tx_result : Type :=
-| TxSuccess (rets : list value)
+| TxSuccess (rets : list dval)
 | TxReverted (e : revdata)
 | TxInvalid.
 

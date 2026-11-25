@@ -489,21 +489,21 @@ Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
   end.
 
 (** Parâmetros e retornos: nomes distintos e livres e tipos bem formados.
-    Retornos e parâmetros de funções públicas são tipos valor (até o
-    incremento 3c); funções [internal]/[private] também aceitam ponteiros de
-    storage e referências em memória como parâmetros, e referências em memória
-    como retornos (R-STORAGE-RETURN proíbe retornos em storage). *)
+    Parâmetros e retornos são tipos valor ou referências em memória
+    ([decl0_ok]); funções [internal]/[private] também aceitam ponteiros de
+    storage como parâmetros (R-STORAGE-RETURN proíbe retornos em storage). Na
+    fronteira ABI, as referências em memória viram valores profundos
+    (ADR 0013). *)
 Definition names_ok (P : program) (C : contract) (ps : list (ident * ty)) : Prop :=
   NoDup (map fst ps) /\ Forall (fun p => name_free P C (fst p) = true) ps.
 
 Definition params_ok (P : program) (C : contract) (ps : list (ident * ty)) : Prop :=
-  names_ok P C ps /\ Forall (fun p => wf_vty (snd p) = true) ps.
+  names_ok P C ps /\ Forall (fun p => decl0_ok (snd p) = true) ps.
 
 Definition param_ty_ok (vis : visibility) (t : ty) : bool :=
-  if is_external vis then wf_vty t else wf_lty t.
+  if is_external vis then decl0_ok t else wf_lty t.
 
-Definition ret_ty_ok (vis : visibility) (t : ty) : bool :=
-  if is_external vis then wf_vty t else decl0_ok t.
+Definition ret_ty_ok (vis : visibility) (t : ty) : bool := decl0_ok t.
 
 (** F-Fun. No M1, no máximo um retorno (sem tuplas). *)
 Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
@@ -522,11 +522,17 @@ Definition wt_ctor (P : program) (C : contract) (cd : ctor_decl) : Prop :=
   exists G' mu,
     wt_stmts P C (mkK [] false false) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
 
-(** F-Var. No incremento 3a, o getter de uma variável pública só devolve
-    tipos valor (uma struct com campos struct precisa de memória, 3b). *)
+(** F-Var. O getter de uma variável pública devolve algum valor
+    ([type/getter-all-members-omitted]), e cada retorno é um tipo valor ou
+    uma struct que pode estar em memória, sem mapeamentos
+    ([type/getter-nested-mapping]). *)
+Definition getter_ret_ok (t : ty) : bool := is_value_type t || mem_ok t.
+
 Definition getter_ok (vd : var_decl) : bool :=
   match vd_vis vd with
-  | Public => forallb is_value_type (snd (getter_sig (vd_type vd)))
+  | Public =>
+      let rs := snd (getter_sig (vd_type vd)) in
+      negb (Nat.eqb (List.length rs) 0) && forallb getter_ret_ok rs
   | _ => true
   end.
 
