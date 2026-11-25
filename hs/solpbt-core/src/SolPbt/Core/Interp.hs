@@ -79,6 +79,9 @@ module SolPbt.Core.Interp
   , zLand
   , zLor
   , zLxor
+  , zOfNat
+  , zToNat
+  , zmapSum
   ) where
 
 import qualified Data.Map.Strict as Map
@@ -257,3 +260,11 @@ zLand, zLor, zLxor :: Integer -> Integer -> Integer
 zLand = E.z_land
 zLor = E.z_lor
 zLxor = E.z_lxor
+
+-- | Realizadores de [Z.of_nat], [Z.to_nat] e [ZMap.sum] (só para os testes).
+zOfNat, zToNat :: Integer -> Integer
+zOfNat = E.of_nat
+zToNat = E.to_nat0
+
+zmapSum :: (Integer -> a -> Integer) -> Map.Map Integer a -> Integer
+zmapSum = E.sum

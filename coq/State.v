@@ -1,8 +1,7 @@
 (** * State — storage, estado global, contexto do quadro e lugares
 
     Seções "Storage", "Estado global, contexto e resultados", "Operações de
-    storage" e "Lugares" da especificação, restritas ao M1 (sem heap, saldos
-    nem log). *)
+    storage", "Memória" e "Lugares" da especificação, sem saldos nem log. *)
 
 From Stdlib Require Import ZArith String List Bool.
 From SolPbt Require Import Maps Syntax Values.
@@ -58,6 +57,114 @@ Record frame : Type := mkFrame {
 }.
 
 Definition locals : Type := SMap.t value.
+
+(** ** Memória (seção "Memória" da especificação, ADR 0012)
+
+    Um objeto em memória guarda o seu tipo (o tipo em storage da struct ou do
+    array) e os seus componentes; componentes de tipo referência são
+    referências. O comprimento de um array em memória é fixo. A alocação é
+    determinística: [h_next] é a próxima referência livre. *)
+Inductive hobj : Type := HObj (t : ty) (vs : list value).
+
+Record heap : Type := mkHeap {
+  h_next : Z;
+  h_objs : ZMap.t hobj
+}.
+
+Definition empty_heap : heap := mkHeap 0 ZMap.empty.
+
+Definition h_get (h : heap) (r : Z) : option hobj := ZMap.get (h_objs h) r.
+
+Definition h_set (h : heap) (r : Z) (o : hobj) : heap :=
+  mkHeap (h_next h) (ZMap.set (h_objs h) r o).
+
+(** [novo]: o objeto [o] na próxima referência livre. *)
+Definition h_alloc (o : hobj) (h : heap) : Z * heap :=
+  (h_next h, mkHeap (h_next h + 1) (ZMap.set (h_objs h) (h_next h) o)).
+
+(** $\Sigma = (h, \sigma)$: o estado dos juízos de uma transação. *)
+Record mstate : Type := mkMS {
+  ms_heap : heap;
+  ms_st : state
+}.
+
+(** [aloca(τ, zero(τ))]: objetos novos zerados para o tipo em storage [t],
+    os componentes antes do objeto que os contém. Cada elemento de tipo
+    referência é um objeto próprio ([test_distinctElements]). *)
+Fixpoint alloc_zero (t : ty) (h : heap) : value * heap :=
+  match t with
+  | TStruct _ fs =>
+      let '(vs, h1) :=
+        (fix go (l : list ty) (h : heap) : list value * heap :=
+           match l with
+           | [] => ([], h)
+           | t1 :: l' =>
+               let '(v, h1) := alloc_zero t1 h in
+               let '(vs, h2) := go l' h1 in (v :: vs, h2)
+           end) fs h in
+      let '(r, h2) := h_alloc (HObj t vs) h1 in (VRef r, h2)
+  | TArray et n =>
+      let '(vs, h1) :=
+        (fix go (k : nat) (h : heap) : list value * heap :=
+           match k with
+           | O => ([], h)
+           | S k' =>
+               let '(v, h1) := alloc_zero et h in
+               let '(vs, h2) := go k' h1 in (v :: vs, h2)
+           end) (Z.to_nat n) h in
+      let '(r, h2) := h_alloc (HObj t vs) h1 in (VRef r, h2)
+  | TDArray _ => let '(r, h1) := h_alloc (HObj t []) h in (VRef r, h1)
+  | _ => (zero_value t, h)
+  end.
+
+(** [k] elementos zerados de tipo [et] (o laço interno de [alloc_zero]). *)
+Definition alloc_zeros (et : ty) : nat -> heap -> list value * heap :=
+  fix go (k : nat) (h : heap) : list value * heap :=
+    match k with
+    | O => ([], h)
+    | S k' =>
+        let '(v, h1) := alloc_zero et h in
+        let '(vs, h2) := go k' h1 in (v :: vs, h2)
+    end.
+
+(** E-New: [new et[](n)], um array dinâmico com [n] elementos zerados, se
+    [n < 2^64] ([alloc_ok]); senão, [Panic(0x41)]. *)
+Definition alloc_new (et : ty) (n : Z) (h : heap) : value * heap :=
+  let '(vs, h1) := alloc_zeros et (Z.to_nat n) h in
+  let '(r, h2) := h_alloc (HObj (TDArray et) vs) h1 in (VRef r, h2).
+
+Definition alloc_ok (n : Z) : bool := n <? 2 ^ 64.
+
+(** O valor inicial de uma local sem inicializador: o padrão de um tipo
+    valor, ou um objeto novo zerado para um tipo em memória (S-Decl0). *)
+Definition local_zero (t : ty) (h : heap) : value * heap :=
+  match t with
+  | TMem t1 => alloc_zero t1 h
+  | _ => (zero_value t, h)
+  end.
+
+(** Custo de [alloc_zero t], cobrado pelo interpretador em fuel (seção
+    "Fidelidade", item "Alocação de memória"). *)
+Fixpoint zero_cost (t : ty) : Z :=
+  match t with
+  | TStruct _ fs =>
+      1 + (fix go (l : list ty) : Z :=
+             match l with [] => 0 | t1 :: l' => zero_cost t1 + go l' end) fs
+  | TArray et n => 1 + n * zero_cost et
+  | _ => 1
+  end.
+
+Definition local_cost (t : ty) : Z :=
+  match t with TMem t1 => zero_cost t1 | _ => 1 end.
+
+Definition new_cost (et : ty) (n : Z) : Z := 1 + n * zero_cost et.
+
+(** As provas reescrevem estas funções pelos seus resultados, sem expandi-las. *)
+Arguments h_alloc : simpl never.
+Arguments alloc_new : simpl never.
+Arguments alloc_ok : simpl never.
+Arguments local_zero : simpl never.
+Arguments new_cost : simpl never.
 
 Definition env_value (F : frame) (a : env_var) : value :=
   match a with
@@ -231,6 +338,132 @@ Definition sv_length (sv : sval) : option Z :=
   | _ => None
   end.
 
+(** ** Cópias entre storage e memória *)
+
+(** [aloca(τ, prof_S(sv))]: a cópia para a memória do valor de storage [sv],
+    de tipo [t] (cópia profunda, [test_copies]). *)
+Fixpoint alloc_sv (t : ty) (sv : sval) (h : heap) : option (value * heap) :=
+  match t, sv with
+  | TStruct _ fs, SStruct svs =>
+      match (fix go (l : list ty) (svs : list sval) (h : heap)
+               : option (list value * heap) :=
+               match l, svs with
+               | [], [] => Some ([], h)
+               | t1 :: l', sv1 :: svs' =>
+                   match alloc_sv t1 sv1 h with
+                   | Some (v, h1) =>
+                       match go l' svs' h1 with
+                       | Some (vs, h2) => Some (v :: vs, h2)
+                       | None => None
+                       end
+                   | None => None
+                   end
+               | _, _ => None
+               end) fs svs h with
+      | Some (vs, h1) => let '(r, h2) := h_alloc (HObj t vs) h1 in Some (VRef r, h2)
+      | None => None
+      end
+  | TArray et _, SFix _ n m | TDArray et, SDyn _ n m =>
+      match (fix go (k : nat) (i : Z) (h : heap) : option (list value * heap) :=
+               match k with
+               | O => Some ([], h)
+               | S k' =>
+                   match alloc_sv et (get_or_zero et m i) h with
+                   | Some (v, h1) =>
+                       match go k' (i + 1) h1 with
+                       | Some (vs, h2) => Some (v :: vs, h2)
+                       | None => None
+                       end
+                   | None => None
+                   end
+               end) (Z.to_nat n) 0 h with
+      | Some (vs, h1) => let '(r, h2) := h_alloc (HObj t vs) h1 in Some (VRef r, h2)
+      | None => None
+      end
+  | _, SVal v => Some (v, h)
+  | _, _ => None
+  end.
+
+(** Custo de [alloc_sv t sv], calculado sobre a árvore esparsa: as posições
+    ausentes de um array custam o padrão, sem ser percorridas. *)
+Fixpoint sv_cost (t : ty) (sv : sval) : Z :=
+  match t, sv with
+  | TStruct _ fs, SStruct svs =>
+      1 + (fix go (l : list ty) (svs : list sval) : Z :=
+             match l, svs with
+             | t1 :: l', sv1 :: svs' => sv_cost t1 sv1 + go l' svs'
+             | _, _ => 0
+             end) fs svs
+  | TArray et _, SFix _ n m | TDArray et, SDyn _ n m =>
+      1 + n * zero_cost et
+        + ZMap.sum (fun i x => if (0 <=? i) && (i <? n) then sv_cost et x else 0) m
+  | _, _ => 1
+  end.
+
+Fixpoint zmap_of_list {A : Type} (i : Z) (l : list A) : ZMap.t A :=
+  match l with
+  | [] => ZMap.empty
+  | x :: l' => ZMap.set (zmap_of_list (i + 1) l') i x
+  end.
+
+(** [prof]: o valor de storage que um valor [v] de tipo [t] em memória
+    representa, seguindo as referências (para a cópia de memória para
+    storage). *)
+Fixpoint mem_sv (h : heap) (t : ty) (v : value) : option sval :=
+  match t with
+  | TStruct _ fs =>
+      match v with
+      | VRef r =>
+          match h_get h r with
+          | Some (HObj _ vs) =>
+              match (fix go (l : list ty) (vs : list value) : option (list sval) :=
+                       match l, vs with
+                       | [], [] => Some []
+                       | t1 :: l', v1 :: vs' =>
+                           match mem_sv h t1 v1, go l' vs' with
+                           | Some sv1, Some svs => Some (sv1 :: svs)
+                           | _, _ => None
+                           end
+                       | _, _ => None
+                       end) fs vs with
+              | Some svs => Some (SStruct svs)
+              | None => None
+              end
+          | None => None
+          end
+      | _ => None
+      end
+  | TArray et _ | TDArray et =>
+      match v with
+      | VRef r =>
+          match h_get h r with
+          | Some (HObj _ vs) =>
+              match (fix go (vs : list value) : option (list sval) :=
+                       match vs with
+                       | [] => Some []
+                       | v1 :: vs' =>
+                           match mem_sv h et v1, go vs' with
+                           | Some sv1, Some svs => Some (sv1 :: svs)
+                           | _, _ => None
+                           end
+                       end) vs with
+              | Some svs =>
+                  let m := zmap_of_list 0 svs in
+                  let n := Z.of_nat (List.length vs) in
+                  match t with
+                  | TArray _ _ => Some (SFix et n m)
+                  | _ => Some (SDyn et n m)
+                  end
+              | None => None
+              end
+          | None => None
+          end
+      | _ => None
+      end
+  | TMapping _ _ | TMem _ => None
+  | _ => Some (SVal v)
+  end.
+
 Definition read_storage (sg : state) (a : Z) (s : ident) (ks : list selector)
     : option sval :=
   match ZMap.get sg a with
@@ -265,67 +498,149 @@ Definition write_storage (sg : state) (a : Z) (s : ident) (ks : list selector)
 
 (** ** Lugares
 
-    $\lambda ::= \mathsf{var}(x) \mid \mathsf{st}(p)$. *)
+    $\lambda ::= \mathsf{var}(x) \mid \mathsf{st}(p) \mid \mathsf{mem}(r, i)$. *)
 Inductive place : Type :=
 | PVar (x : ident)
-| PSt (s : ident) (ks : list selector).
+| PSt (s : ident) (ks : list selector)
+| PMem (r : Z) (i : Z).
+
+(** O componente [i] de um objeto em memória. *)
+Definition h_comp (h : heap) (r i : Z) : option value :=
+  match h_get h r with
+  | Some (HObj _ vs) => nth_error vs (Z.to_nat i)
+  | None => None
+  end.
+
+(** Grava [v] no componente [i] do objeto [r]. *)
+Definition h_write (h : heap) (r i : Z) (v : value) : option heap :=
+  match h_get h r with
+  | Some (HObj t vs) => Some (h_set h r (HObj t (replace_nth vs (Z.to_nat i) v)))
+  | None => None
+  end.
+
+(** O comprimento de um array em memória. *)
+Definition h_length (h : heap) (r : Z) : option Z :=
+  match h_get h r with
+  | Some (HObj _ vs) => Some (Z.of_nat (List.length vs))
+  | None => None
+  end.
 
 (** [carrega]: o conteúdo de um lugar. Um valor de storage escalar é lido;
     um valor de tipo referência vale o seu próprio caminho (não há cópia ao
     ler). A árvore de storage determina o caso, o que dispensa o tipo anotado
     de [e]. *)
-Definition load (F : frame) (rho : locals) (sg : state) (l : place) : option value :=
+Definition load (F : frame) (rho : locals) (ms : mstate) (l : place) : option value :=
   match l with
   | PVar x => SMap.get rho x
   | PSt s ks =>
-      match read_storage sg (fr_this F) s ks with
+      match read_storage (ms_st ms) (fr_this F) s ks with
       | Some (SVal v) => Some v
       | Some _ => Some (VPtr s ks)
       | None => None
       end
+  | PMem r i => h_comp (ms_heap ms) r i
   end.
 
-(** O valor de storage que [v] grava: o próprio valor escalar, ou o valor
-    para onde aponta um caminho (cópia de storage para storage). *)
-Definition src_sval (F : frame) (sg : state) (v : value) : option sval :=
+(** O valor de storage que [v] grava: o próprio valor escalar, o valor para
+    onde aponta um caminho (cópia de storage para storage) ou o conteúdo de
+    um objeto em memória (cópia de memória para storage). *)
+Definition src_sval (F : frame) (ms : mstate) (v : value) : option sval :=
   match v with
-  | VPtr s ks => read_storage sg (fr_this F) s ks
+  | VPtr s ks => read_storage (ms_st ms) (fr_this F) s ks
+  | VRef r =>
+      match h_get (ms_heap ms) r with
+      | Some (HObj t _) => mem_sv (ms_heap ms) t v
+      | None => None
+      end
   | _ => Some (SVal v)
   end.
 
-(** [grava] (no M1 não há modo estático). Numa local, o valor é ligado (um
-    ponteiro de storage é reapontado); num alvo de storage, o valor escalar é
+(** [grava] (ainda sem modo estático). Numa local ou num lugar em memória, o
+    valor é ligado: um ponteiro de storage é reapontado, e uma referência de
+    memória é compartilhada (a cópia de storage para memória já está explícita
+    na forma anotada, [EToMem]). Num alvo de storage, o valor escalar é
     escrito, ou o valor de tipo referência é copiado. *)
-Definition store (F : frame) (rho : locals) (sg : state) (l : place) (v : value)
-    : option (locals * state) :=
+Definition store (F : frame) (rho : locals) (ms : mstate) (l : place) (v : value)
+    : option (locals * mstate) :=
   match l with
-  | PVar x => Some (SMap.set rho x v, sg)
+  | PVar x => Some (SMap.set rho x v, ms)
   | PSt s ks =>
-      match src_sval F sg v with
+      match src_sval F ms v with
       | Some src =>
-          match update_storage sg (fr_this F) s ks (store_into src) with
-          | Some sg' => Some (rho, sg')
+          match update_storage (ms_st ms) (fr_this F) s ks (store_into src) with
+          | Some sg' => Some (rho, mkMS (ms_heap ms) sg')
           | None => None
           end
       | None => None
       end
+  | PMem r i =>
+      match h_write (ms_heap ms) r i v with
+      | Some h' => Some (rho, mkMS h' (ms_st ms))
+      | None => None
+      end
   end.
 
-(** [apaga]: numa local de tipo valor, o padrão; num alvo de storage, [limpa]. *)
+(** [apaga]: num alvo de storage, [limpa]; numa local ou num lugar em memória
+    de tipo valor, o padrão; e, se o tipo é referência em memória, um objeto
+    novo zerado, sem alterar o antigo ([test_deleteMemory]). *)
 Definition clear_value (v : value) : value :=
   match v with VBool _ => VBool false | _ => VInt 0 end.
 
-Definition delete (F : frame) (rho : locals) (sg : state) (l : place)
-    : option (locals * state) :=
+(** O valor que [delete] grava no lugar do valor antigo [v]. *)
+Definition cleared (h : heap) (v : value) : option (value * heap) :=
+  match v with
+  | VRef r =>
+      match h_get h r with
+      | Some (HObj t _) => Some (alloc_zero t h)
+      | None => None
+      end
+  | _ => Some (clear_value v, h)
+  end.
+
+(** Custo de [delete] num lugar, cobrado pelo interpretador: o objeto novo
+    zerado, quando o valor antigo é uma referência de memória. *)
+Definition cleared_cost (h : heap) (ov : option value) : Z :=
+  match ov with
+  | Some (VRef r) =>
+      match h_get h r with Some (HObj t _) => zero_cost t | None => 1 end
+  | _ => 1
+  end.
+
+Definition delete_cost (rho : locals) (ms : mstate) (l : place) : Z :=
+  match l with
+  | PVar x => cleared_cost (ms_heap ms) (SMap.get rho x)
+  | PSt _ _ => 1
+  | PMem r i => cleared_cost (ms_heap ms) (h_comp (ms_heap ms) r i)
+  end.
+
+Definition delete (F : frame) (rho : locals) (ms : mstate) (l : place)
+    : option (locals * mstate) :=
   match l with
   | PVar x =>
       match SMap.get rho x with
-      | Some v => Some (SMap.set rho x (clear_value v), sg)
+      | Some v =>
+          match cleared (ms_heap ms) v with
+          | Some (v', h') => Some (SMap.set rho x v', mkMS h' (ms_st ms))
+          | None => None
+          end
       | None => None
       end
   | PSt s ks =>
-      match update_storage sg (fr_this F) s ks (fun old => Some (clear_sv old)) with
-      | Some sg' => Some (rho, sg')
+      match update_storage (ms_st ms) (fr_this F) s ks (fun old => Some (clear_sv old)) with
+      | Some sg' => Some (rho, mkMS (ms_heap ms) sg')
+      | None => None
+      end
+  | PMem r i =>
+      match h_comp (ms_heap ms) r i with
+      | Some v =>
+          match cleared (ms_heap ms) v with
+          | Some (v', h1) =>
+              match h_write h1 r i v' with
+              | Some h2 => Some (rho, mkMS h2 (ms_st ms))
+              | None => None
+              end
+          | None => None
+          end
       | None => None
       end
   end.
@@ -363,16 +678,26 @@ Fixpoint bind_params (rho : locals) (ps : list (ident * ty)) (vs : list value)
   | _, _ => None
   end.
 
-Fixpoint bind_zero (rho : locals) (rs : list (ident * ty)) : locals :=
+(** Retornos zerados; um retorno em memória começa como um objeto novo a
+    cada chamada ([test_memoryReturns]). *)
+Fixpoint bind_zero (rho : locals) (rs : list (ident * ty)) (h : heap) : locals * heap :=
   match rs with
-  | [] => rho
-  | (y, t) :: rs' => bind_zero (SMap.set rho y (zero_value t)) rs'
+  | [] => (rho, h)
+  | (y, t) :: rs' =>
+      let '(v, h1) := local_zero t h in bind_zero (SMap.set rho y v) rs' h1
+  end.
+
+Fixpoint rets_cost (rs : list (ident * ty)) : Z :=
+  match rs with
+  | [] => 0
+  | (_, t) :: rs' => local_cost t + rets_cost rs'
   end.
 
 (** Ambiente inicial de uma chamada: parâmetros, depois retornos zerados. *)
-Definition init_locals (ps rs : list (ident * ty)) (vs : list value) : option locals :=
+Definition init_locals (ps rs : list (ident * ty)) (vs : list value) (h : heap)
+    : option (locals * heap) :=
   match bind_params SMap.empty ps vs with
-  | Some rho => Some (bind_zero rho rs)
+  | Some rho => Some (bind_zero rho rs h)
   | None => None
   end.
 

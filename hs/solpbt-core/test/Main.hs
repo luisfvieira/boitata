@@ -6,7 +6,8 @@ import SolPbt.Core.Build
 import SolPbt.Core.Examples
 import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Scontract,
                            Sexpr, Sfun_decl, Sstmt, Stmt (..),
-                           Xres (..), elabContract, evalBinop, zLand, zLor, zLxor, zQuot, zRem)
+                           Xres (..), elabContract, evalBinop, zLand, zLor, zLxor, zQuot, zRem,
+                           zOfNat, zToNat, zmapSum)
 import qualified SolPbt.Core.Interp as I
 import SolPbt.Core.World
 import Test.Tasty
@@ -22,6 +23,7 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "AdoptionM1" adoptionTests
   , testGroup "ValueTypes (F3b: tipos valor e operadores)" valueTypesTests
   , testGroup "Registry (F3b: arrays, structs e enums em storage)" registryTests
+  , testGroup "Ledger (F3b: memória)" ledgerTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -340,6 +342,51 @@ registryTests =
     (a, w0) = registryWorld
     q f args = query alice a f args
 
+-- | Ledger implantado por alice, com três registros: alice (5, 1), bob (9, 2) e
+-- alice (7, 3).
+ledgerWorld :: (Address, World)
+ledgerWorld =
+  let (o0, a, w0) = deploy alice "Ledger" [] (world [ledger])
+      step w (who, amt, tag) = case call who a "record" [uint amt, uint tag] w of
+        (Success [], w') -> w'
+        (o, _) -> error ("record falhou: " <> renderOutcome o)
+  in case o0 of
+       Success [] -> (a, foldl step w0 [(alice, 5, 1), (bob, 9, 2), (alice, 7, 3)])
+       o -> error ("implantação falhou: " <> renderOutcome o)
+
+ledgerTests :: [TestTree]
+ledgerTests =
+  [ testCase "record: retorno em memória, push e atribuição de memória para storage" $ do
+      q "count" [] w0 @?= Success [uint 3]
+      q "bestAmount" [] w0 @?= Success [uint 9]
+      q "bestWho" [] w0 @?= Success [address bob]
+      q "amountOf" [uint 2] w0 @?= Success [uint 7]
+  , testCase "total: cópia de um array de structs de storage para memória" $
+      q "total" [] w0 @?= Success [uint 21]
+  , testCase "boosted: parâmetro em memória por referência; o storage não muda" $ do
+      q "boosted" [uint 0, uint 10] w0 @?= Success [uint 15]
+      q "amountOf" [uint 0] w0 @?= Success [uint 5]
+      q "boosted" [uint 3, uint 1] w0 @?= Reverted (RevertPanic 0x32)
+      q "boosted" [uint 1, uint (2 ^ (64 :: Int) - 1)] w0 @?= Reverted (RevertPanic 0x11)
+  , testCase "tagSum: new com elementos zerados, Panic(0x41) a partir de 2^64" $ do
+      q "tagSum" [uint 5] w0 @?= Success [uint 6]
+      q "tagSum" [uint 2] w0 @?= Success [uint 3]
+      q "tagSum" [uint 0] w0 @?= Success [uint 0]
+      q "tagSum" [uint (2 ^ (64 :: Int))] w0 @?= Reverted (RevertPanic 0x41)
+  , testCase "aliasing: construtor de struct, compartilhamento e delete em memória" $ do
+      q "aliasing" [uint 4] w0 @?= Success [uint 14]
+      q "aliasing" [uint (2 ^ (64 :: Int) - 1)] w0 @?= Reverted (RevertPanic 0x11)
+  , testCase "resetBest: delete em storage" $ do
+      let (o, w1) = call alice a "resetBest" [] w0
+      o @?= Success []
+      q "bestAmount" [] w1 @?= Success [uint 0]
+      q "bestWho" [] w1 @?= Success [address 0]
+      q "total" [] w1 @?= Success [uint 21]
+  ]
+  where
+    (a, w0) = ledgerWorld
+    q f args = query alice a f args
+
 -- * Elaboração
 
 -- | A expressão anotada de @return e@ numa função pura com os parâmetros e o
@@ -469,8 +516,84 @@ elabTests =
   , testCase "R-SHADOW: local com o nome de um tipo" $
       newWorldFromSource [withTypes [fun "f" [("P", uint8)] [] Public Pure []]]
         `rejectsWith` ElaborationFailed "T" ["tipos"]
+    -- Memória (incremento 3b): os casos do corpus tests/minisol, com funções internas no
+    -- lugar de parâmetros externos em memory (incremento 3c).
+  , testCase "accept/29-memory: memória em função pure e cópia de ponteiro de storage" $
+      assertRightW (newWorldFromSource [memCase
+        [ fun "sum" [("xs", memory (dynArray uint256))] [("s", uint256)] Internal Pure
+            [ decl uint256 "i" (lit 0)
+            , while (lt (var "i") (lengthE (var "xs")))
+                [var "s" +=: var "xs" ! var "i", var "i" +=: lit 1]
+            ]
+        , fun "copied" [("p", outer)] [("", uint256)] Internal Pure
+            [ decl (memory outer) "m" (var "p")
+            , field (field (var "m") "inner") "a" +=: lit 1
+            , ret (add (field (var "m") "a") (field (field (var "m") "inner") "a"))
+            ]
+        , fun "built" [("n", uint256)] [("", uint256)] Public Pure
+            [ decl (memory (dynArray uint256)) "xs" (new uint256 (var "n"))
+            , var "xs" ! lit 0 =: lit 1
+            , decl (memory outer) "o" (structE "Outer" [lit 2, structE "Inner" [lit 3]])
+            , decl uint256 "s" (callE "sum" [var "xs"])
+            , ret (add (var "s") (field (field (var "o") "inner") "a"))
+            ]
+        , fun "aliased" [("p", outer)] [("", uint256)] Internal Pure
+            [decl outer "q" (var "p"), ret (callE "copied" [var "q"])]
+        , fun "fromStorage" [] [("", uint256)] Public View [ret (callE "aliased" [st "stored"])]
+        ]])
+  , testCase "type/pure-storage-pointer: membro pelo ponteiro exige view" $
+      newWorldFromSource [memCase [fun "g" [("p", outer)] [("", uint256)] Internal Pure
+        [decl (memory inner) "m" (field (var "p") "inner"), ret (field (var "m") "a")]]]
+        `rejectsWith` IllTypedContract "C" ["g"]
+  , testCase "restrict/effects-memory-alias: parâmetro em memory tem efeito" $
+      newWorldFromSource [memCase
+        [ fun "bump" [("p", memory inner)] [("", uint256)] Internal Pure
+            [field (var "p") "a" +=: lit 1, ret (field (var "p") "a")]
+        , fun "h" [] [("", uint256)] Public Pure
+            [ decl (memory inner) "p" (structE "Inner" [lit 1])
+            , ret (add (callE "bump" [var "p"]) (field (var "p") "a"))
+            ]
+        ]]
+        `rejectsWith` IllTypedContract "C" ["h"]
+  , testCase "restrict/struct-array-copy: array de structs de memória para storage" $ do
+      newWorldFromSource [memCase [fun "g" [("m", memory (dynArray inner))] [] Internal Nonpayable
+        [st "items" =: var "m"]]]
+        `rejectsWith` IllTypedContract "C" ["g"]
+      assertRightW (newWorldFromSource [memCase [fun "g" [] [] Internal Nonpayable
+        [decl (memory outer) "o" (st "stored"), st "stored" =: var "o"]]])
+  , testCase "type/memory-push: push em array de memória" $
+      newWorldFromSource [memCase [fun "f" [] [] Public Pure
+        [decl (memory (dynArray uint256)) "a" (new uint256 (lit 2)), push (var "a") (lit 1)]]]
+        `rejectsWith` IllTypedContract "C" ["f"]
+  , testCase "type/memory-to-storage-pointer: memória atribuída a ponteiro de storage" $
+      newWorldFromSource [memCase [fun "f" [] [] Public Nonpayable
+        [decl0 (memory inner) "m", decl inner "s" (var "m")]]]
+        `rejectsWith` ElaborationFailed "C" ["f"]
+  , testCase "type/struct-with-mapping-in-memory" $
+      newWorldFromSource [contractT "C" [struct "S" [("m", mapping uint256 uint256), ("a", uint256)]]
+        [] [] [fun "f" [] [] Public Pure [decl0 (memory (named "S")) "s"]] Nothing]
+        `rejectsWith` IllTypedContract "C" ["f"]
+  , testCase "type/delete-storage-pointer" $
+      newWorldFromSource [memCase [fun "f" [] [] Public Nonpayable
+        [decl outer "p" (st "stored"), delete (var "p")]]]
+        `rejectsWith` IllTypedContract "C" ["f"]
+  , testCase "a cópia de storage para memória é explícita na forma anotada" $
+      case elabContract (memCase [fun "f" [] [("", uint256)] Public View
+             [decl (memory outer) "m" (st "stored"), ret (field (var "m") "a")]]) of
+        Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SDecl _ "m" (Just e), _]] _) ->
+          e @?= EToMem outerT (EState "stored")
+        r -> assertFailure (show r)
   ]
   where
+    inner = named "Inner"
+    outer = named "Outer"
+    innerT = TStruct "Inner" [TUint 256]
+    outerT = TStruct "Outer" [TUint 256, innerT]
+    -- O contrato de accept/29-memory e restrict/struct-array-copy, com as funções dadas.
+    memCase fs = contractT "C"
+      [struct "Inner" [("a", uint256)], struct "Outer" [("a", uint256), ("inner", inner)]] []
+      [stateVar Internal outer "stored" Nothing, stateVar Internal (dynArray inner) "items" Nothing]
+      fs Nothing
     a8 = TUint 8
     a16 = TUint 16
     a256 = TUint 256
@@ -525,6 +648,12 @@ realizerTests =
         let a = Map.fromList m1; b = Map.fromList m2
         in Map.lookup k (Map.union a b)
              === maybe (Map.lookup k b) Just (Map.lookup k a)
+  , testProperty "Z.of_nat e Z.to_nat (nat e Z são Integer)" $
+      \(n :: Integer) -> zOfNat (abs n) === abs n .&&. zToNat n === max 0 n
+  , testProperty "Data.Map: foldrWithKey realiza ZMap.sum" $
+      \(m :: [(Integer, Int)]) ->
+        let f k v = k * fromIntegral v
+        in zmapSum f (Map.fromList m) === sum [f k v | (k, v) <- Map.toList (Map.fromList m)]
   , testProperty "Data.Map: intersection realiza SMap.restrict" $
       \(m :: [(String, Int)]) (d :: [(String, Bool)]) k ->
         let mm = Map.fromList m; dd = Map.fromList d

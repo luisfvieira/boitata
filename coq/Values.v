@@ -25,13 +25,20 @@ Definition valid_bytes (m : Z) : bool := (1 <=? m) && (m <=? 32).
 
 Definition is_value_type (t : ty) : bool :=
   match t with
-  | TMapping _ _ | TStruct _ _ | TArray _ _ | TDArray _ => false
+  | TMapping _ _ | TStruct _ _ | TArray _ _ | TDArray _ | TMem _ => false
   | _ => true
   end.
 
+(** O tipo de um componente de um objeto em memória cujo tipo em storage é
+    [t]: o próprio [t] para tipos valor, e uma referência de memória para
+    tipos referência. *)
+Definition mem_of (t : ty) : ty := if is_value_type t then t else TMem t.
+
 (** Tipos bem formados: larguras válidas, chaves de mapeamento de tipo valor,
     enums com 1 a 256 membros, structs com ao menos um campo e arrays fixos
-    com ao menos um elemento (seção "Boa formação"). *)
+    com ao menos um elemento (seção "Boa formação"). [wf_ty] é a boa formação
+    dos tipos de storage, sem [TMem]; os tipos em memória das locais estão em
+    [Typing.v]. *)
 Fixpoint wf_ty (t : ty) : bool :=
   match t with
   | TBool | TAddress => true
@@ -45,6 +52,7 @@ Fixpoint wf_ty (t : ty) : bool :=
          match l with [] => true | t1 :: l' => wf_ty t1 && go l' end) fs
   | TArray t1 n => (1 <=? n) && (n <? 2 ^ 256) && wf_ty t1
   | TDArray t1 => wf_ty t1
+  | TMem _ => false
   end.
 
 Definition wf_vty (t : ty) : bool := is_value_type t && wf_ty t.
@@ -64,7 +72,7 @@ Fixpoint ty_eqb (t1 t2 : ty) : bool :=
          | _, _ => false
          end) fs1 fs2
   | TArray a1 n1, TArray a2 n2 => ty_eqb a1 a2 && Z.eqb n1 n2
-  | TDArray a1, TDArray a2 => ty_eqb a1 a2
+  | TDArray a1, TDArray a2 | TMem a1, TMem a2 => ty_eqb a1 a2
   | _, _ => false
   end.
 
@@ -91,6 +99,7 @@ Proof.
     rewrite Hl. split; [intros [-> ->] | intro E; inversion E]; auto.
   - rewrite andb_true_iff, IHt1, Z.eqb_eq. split; [intros [-> ->] | intro E; inversion E];
       auto.
+  - rewrite IHt1. split; [intros -> | intro E; inversion E]; auto.
   - rewrite IHt1. split; [intros -> | intro E; inversion E]; auto.
 Qed.
 
@@ -370,7 +379,7 @@ Definition key_of (v : value) : option Z :=
   match v with
   | VBool b => Some (if b then 1 else 0)
   | VInt z => Some z
-  | VPtr _ _ => None
+  | VPtr _ _ | VRef _ => None
   end.
 
 (** ** Lemas sobre faixas *)

@@ -19,7 +19,12 @@
     Incremento 3a da F3b (ADR 0011): enums, structs e arrays em storage. Os
     tipos nomeados carregam a sua definição ([TEnum E n], [TStruct S τs]), e
     toda expressão de tipo referência denota storage (o seu valor é um
-    caminho); a memória entra no incremento 3b. *)
+    caminho).
+
+    Incremento 3b da F3b (ADR 0012): memória. [TMem τ] é uma referência para
+    um objeto em memória de tipo [τ] (o [τ@memory] da especificação), e só
+    aparece no topo de um tipo; um tipo referência sem marcador denota
+    storage. A cópia de storage para memória é explícita ([EToMem]). *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -38,7 +43,8 @@ Inductive ty : Type :=
 | TEnum (e : ident) (n : Z)            (** enum [E] com [n] membros (tipo valor) *)
 | TStruct (s : ident) (fs : list ty)   (** struct [S] com os tipos dos campos *)
 | TArray (t : ty) (n : Z)              (** [T[n]] *)
-| TDArray (t : ty).                    (** [T[]] *)
+| TDArray (t : ty)                     (** [T[]] *)
+| TMem (t : ty).                       (** [t memory]: referência para um objeto em memória *)
 
 (** Princípio de indução para [ty], com hipótese de indução para os campos
     de [TStruct]. *)
@@ -54,6 +60,7 @@ Section TyInd.
   Hypothesis HStruct : forall s fs, Forall P fs -> P (TStruct s fs).
   Hypothesis HArray : forall t n, P t -> P (TArray t n).
   Hypothesis HDArray : forall t, P t -> P (TDArray t).
+  Hypothesis HMem : forall t, P t -> P (TMem t).
 
   Fixpoint ty_ind' (t : ty) : P t :=
     match t with
@@ -73,6 +80,7 @@ Section TyInd.
               end) fs)
     | TArray t1 n => HArray t1 n (ty_ind' t1)
     | TDArray t1 => HDArray t1 (ty_ind' t1)
+    | TMem t1 => HMem t1 (ty_ind' t1)
     end.
 End TyInd.
 
@@ -82,7 +90,7 @@ End TyInd.
     de storage relativo ao contrato em execução: a variável de estado [s]
     seguida dos seletores [ks] (seção "Storage" da especificação): chave de
     mapeamento (já codificada como inteiro), campo de struct e índice de
-    array. *)
+    array. [VRef r] é uma referência de memória. *)
 
 Inductive selector : Type :=
 | SelKey (k : Z)
@@ -92,7 +100,8 @@ Inductive selector : Type :=
 Inductive value : Type :=
 | VBool (b : bool)
 | VInt (z : Z)
-| VPtr (s : ident) (ks : list selector).
+| VPtr (s : ident) (ks : list selector)
+| VRef (r : Z).
 
 (** ** Expressões *)
 
@@ -125,7 +134,10 @@ Inductive expr : Type :=
 | EArrIdx (e1 e2 : expr)                                (** [e1[e2]], [e1] array *)
 | EField (e : expr) (i : nat)                           (** campo [i] da struct [e] *)
 | ELength (e : expr)                                    (** [e.length], [e] array *)
-| ECall (f : ident) (args : list expr).                 (** chamada interna *)
+| ECall (f : ident) (args : list expr)                  (** chamada interna *)
+| EToMem (t : ty) (e : expr)        (** cópia para a memória de [e], em storage com tipo [t] *)
+| EStruct (t : ty) (args : list expr)                   (** construtor da struct [t] *)
+| ENew (t : ty) (e : expr).                             (** [new t[](e)] *)
 
 (** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
     são lugares com raiz numa variável (R-LVALUE). *)
@@ -241,6 +253,9 @@ Section ExprInd.
   Hypothesis HField : forall e i, P e -> P (EField e i).
   Hypothesis HLength : forall e, P e -> P (ELength e).
   Hypothesis HCall : forall f args, Forall P args -> P (ECall f args).
+  Hypothesis HToMem : forall t e, P e -> P (EToMem t e).
+  Hypothesis HStruct : forall t args, Forall P args -> P (EStruct t args).
+  Hypothesis HNew : forall t e, P e -> P (ENew t e).
 
   Fixpoint expr_ind' (e : expr) : P e :=
     match e with
@@ -266,6 +281,15 @@ Section ExprInd.
               | [] => Forall_nil P
               | a :: l' => Forall_cons a (expr_ind' a) (go l')
               end) args)
+    | EToMem t e1 => HToMem t e1 (expr_ind' e1)
+    | EStruct t args =>
+        HStruct t args
+          ((fix go (l : list expr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (expr_ind' a) (go l')
+              end) args)
+    | ENew t e1 => HNew t e1 (expr_ind' e1)
     end.
 End ExprInd.
 

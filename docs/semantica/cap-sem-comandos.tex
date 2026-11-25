@@ -22,9 +22,12 @@ $\theta$, no lugar $\lambda$, de tipo $\pi$:
         $\sigma' = \mathsf{escreve}(\sigma, a, p, \mathsf{atrib}(\tau, \mathsf{lê}(\sigma, a, p),
         d))$, com $a = \Phi.\mathit{this}$ e $d = \mathsf{prof}(\theta, v, \Sigma)$ o valor
         profundo da origem, seja ela memory ou storage. É sempre uma cópia profunda
-        [Storage: \texttt{test\_storageCopyIsDeep}, Memory: \texttt{test\_copies}].
+        [Storage: \texttt{test\_storageCopyIsDeep}, Memory: \texttt{test\_copies}], e um
+        array dinâmico do destino fica com o comprimento da origem [Memory:
+        \texttt{test\_copyShrinks}].
   \item $\lambda = \sx{mem}(r, i)$: $h' = h[r.i \mapsto v']$, com $(v', \Sigma') =
-        \mathsf{passa}(\theta, \pi, v, \Sigma)$.
+        \mathsf{passa}(\theta, \pi, v, \Sigma)$: uma origem em memory é compartilhada, e uma
+        em storage, copiada [Memory: \texttt{test\_fieldWrites}].
 \end{itemize}
 
 \subsection{Regras}
@@ -154,5 +157,8 @@ são avaliados na entrada dele, em ordem.
 e modo estático) e o mesmo heap. Ela começa com um ambiente novo, contendo só os parâmetros e
 os retornos (retornos sem nome recebem nomes ocultos), de modo que o chamado nunca altera as
 locais do chamador. Argumentos de tipo valor são copiados; argumentos em memory são passados
-por referência [Memory: \texttt{test\_internalCallSharing}]. O resultado é $\rho_f(\vec y)$:
+por referência [Memory: \texttt{test\_internalCallSharing}], e um argumento em storage para
+um parâmetro em memory é copiado [Memory: \texttt{test\_fieldWrites}]. Os retornos em memory
+começam como objetos novos a cada chamada, e devolver um parâmetro em memory devolve a mesma
+referência [Memory: \texttt{test\_memoryReturns}]. O resultado é $\rho_f(\vec y)$:
 um valor, uma tupla ou a tupla vazia.

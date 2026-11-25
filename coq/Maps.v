@@ -64,6 +64,13 @@ Module ZMap.
       em [m1] (é [Data.Map.union]). *)
   Definition union {A : Type} (m1 m2 : t A) : t A := m1 ++ m2.
 
+  (** [sum f m]: a soma de [f k v] sobre as entradas de [m] (é
+      [Data.Map.foldrWithKey] com [+]; a soma não depende da ordem). Na lista,
+      só a primeira ocorrência de cada chave conta, como em [get]. *)
+  Definition sum {A : Type} (f : Z -> A -> Z) (m : t A) : Z :=
+    fold_right (fun kv acc => (f (fst kv) (snd kv) + acc)%Z) 0%Z
+      (mapi_aux (fun _ v => Some v) [] m).
+
   Lemma get_mapi_aux : forall A (f : Z -> A -> option A) m seen k,
     get (mapi_aux f seen m) k =
     if existsb (Z.eqb k) seen then None

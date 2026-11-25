@@ -78,8 +78,10 @@ componentes de tipo referência guardam referências, por isso objetos em memory
 compartilhados [Memory: \texttt{test\_aliasing}]. Funções auxiliares:
 \begin{itemize}[nosep]
   \item $\mathsf{aloca}(\tau, d, h) = (v, h')$ cria objetos novos para o valor profundo $d$ de
-        tipo $\tau$, recursivamente. Para tipos valor e strings, devolve o próprio valor e
-        $h' = h$.
+        tipo $\tau$, recursivamente: cada componente de tipo referência é um objeto próprio,
+        inclusive os elementos de um array novo ou zerado [Memory:
+        \texttt{test\_distinctElements}]. Para tipos valor e strings, devolve o próprio valor
+        e $h' = h$.
   \item $\mathsf{prof}(\tau, v, h) = d$ lê o valor profundo a partir de $v$, seguindo as
         referências.
 \end{itemize}
