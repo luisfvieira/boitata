@@ -502,7 +502,9 @@ Definition exec_ctor_i (fuel : nat) (F : frame) (sg : mstate) (oc : option ctor_
       end
   end.
 
-(** Em todo revert, a transação devolve o estado [sg] anterior a ela. *)
+(** Em todo revert, a transação devolve o estado [sg] anterior a ela. Alocar
+    os argumentos e devolver os retornos custa o tamanho dos valores
+    profundos; [dfits] para assim que o fuel acaba (ADR 0013). *)
 Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
     : result (tx_result * state) :=
   match t with
@@ -516,10 +518,15 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
         match dispatch C f with
         | None => Ok (TxReverted RNone, sg)
         | Some (EntFun fd) =>
-            if args_ok (fd_params fd) args then
-              let! r := call fuel (mkFrame to C from b) (mkMS empty_heap sg) f args in
+            if dvals_ok (fd_params fd) args then
+              if negb (afford fuel (dsizes args)) then OutOfFuel else
+              let '(vs, h0) := alloc_args (fd_params fd) args empty_heap in
+              let! r := call fuel (mkFrame to C from b) (mkMS h0 sg) f vs in
               match r with
-              | (XOk rets, sg') => Ok (TxSuccess rets, ms_st sg')
+              | (XOk rets, sg') =>
+                  let ds := prof_rets (ms_heap sg') (fd_rets fd) rets in
+                  if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds, ms_st sg')
+                  else OutOfFuel
               | (XRev err, _) => Ok (TxReverted err, sg)
               end
             else Ok (TxReverted RNone, sg)
@@ -527,7 +534,7 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
             opt! sv := read_storage sg to (vd_name vd) [] in
             opt! r := getter_read (vd_type vd) sv args in
             match r with
-            | XOk vs => Ok (TxSuccess vs, sg)
+            | XOk ds => if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds, sg) else OutOfFuel
             | XRev err => Ok (TxReverted err, sg)
             end
         end
@@ -538,7 +545,8 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
         match find_contract P c with
         | None => Ok (TxInvalid, sg)
         | Some C =>
-            if negb (args_ok (ctor_params C) args) then Ok (TxReverted RNone, sg)
+            if negb (dvals_ok (ctor_params C) args) then Ok (TxReverted RNone, sg)
+            else if negb (afford fuel (dsizes args)) then OutOfFuel
             else
               let F := mkFrame a C from b in
               let! r := exec_inits_i fuel F
@@ -548,7 +556,8 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
               match r with
               | (XRev err, _) => Ok (TxReverted err, sg)
               | (XOk _, sg1) =>
-                  let! r' := exec_ctor_i fuel F sg1 (c_ctor C) args in
+                  let '(vs, h1) := alloc_args (ctor_params C) args (ms_heap sg1) in
+                  let! r' := exec_ctor_i fuel F (mkMS h1 (ms_st sg1)) (c_ctor C) vs in
                   match r' with
                   | (XRev err, _) => Ok (TxReverted err, sg)
                   | (XOk _, sg2) => Ok (TxSuccess [], set_code (ms_st sg2) a c)

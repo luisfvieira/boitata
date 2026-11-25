@@ -45,6 +45,7 @@ module SolPbt.Core.Interp
   , tdeclsOk
   , resolveTy
     -- * Estado e transações (@coq/State.v@)
+  , E.Dval (..)
   , E.Revdata (..)
   , E.Xres (..)
   , E.Block (..)
@@ -91,6 +92,8 @@ deriving instance Eq E.Ty
 deriving instance Show E.Ty
 deriving instance Eq E.Value
 deriving instance Show E.Value
+deriving instance Eq E.Dval
+deriving instance Show E.Dval
 deriving instance Eq E.Revdata
 deriving instance Show E.Revdata
 deriving instance Eq E.Tx_result

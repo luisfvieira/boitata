@@ -5,9 +5,11 @@ import SolPbt.Core.Build
 import SolPbt.Core.Examples
 import SolPbt.Core.World
 import SolPbt.PBT
-import SolPbt.PBT.Gen (uintEdges)
+import SolPbt.PBT.Gen (GenEnv (..), genValue, uintEdges)
 import SolPbt.PBT.Shrink (shrinkValue)
 import Test.Tasty
+import Test.QuickCheck.Gen (unGen)
+import Test.QuickCheck.Random (mkQCGen)
 import Test.Tasty.HUnit hiding (assert)
 
 main :: IO ()
@@ -15,6 +17,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   [ testGroup "MyTokenM1" tokenTests
   , testGroup "assert" assertTests
   , testGroup "motor" engineTests
+  , testGroup "valores profundos (ADR 0013)" deepTests
   ]
 
 -- * Atores e campanhas
@@ -31,7 +34,7 @@ labels :: Labels
 labels = [(alice, "alice"), (bob, "bob"), (carol, "carol")]
 
 -- | Implanta o contrato (sozinho no programa) com o remetente alice.
-deployAlone :: Contract -> String -> [Value] -> (Address, World)
+deployAlone :: Contract -> String -> [Dval] -> (Address, World)
 deployAlone c name args = case newWorld [c] of
   Left e -> error (renderTypeError e)
   Right w0 -> case deploy alice name args w0 of
@@ -48,7 +51,7 @@ tokenCampaign c name =
 supplyInvariant :: Address -> Invariant
 supplyInvariant tok = invariant "soma de balanceOf = totalSupply" $ \w ->
   case (sumOfMapping tok "balanceOf" w, getter tok "totalSupply" [] w) of
-    (Just s, Just (VInt t)) -> s == t
+    (Just s, Just (DVal (VInt t))) -> s == t
     _ -> False
 
 steps :: Report -> [(Call, Outcome)]
@@ -60,7 +63,7 @@ failure (Failed _ cx _) = Just (cxFailure cx)
 failure _ = Nothing
 
 -- | Chamada sem o endereço do alvo: remetente, função e argumentos.
-shape :: Call -> (Address, String, [Value])
+shape :: Call -> (Address, String, [Dval])
 shape c = (callSender c, callEntryName c, callArgs c)
 
 token :: Campaign -> Address
@@ -88,7 +91,7 @@ tokenTests =
       mapM_ (\s -> do
         let r = checkWithSeed s defaultConfig selfCampaign
         failure r @?= Just (InvariantBroken "soma de balanceOf = totalSupply")
-        map (shape . fst) (steps r) @?= [(alice, "transfer", [VInt alice, VInt 1])])
+        map (shape . fst) (steps r) @?= [(alice, "transfer", [(DVal (VInt alice)), (DVal (VInt 1))])])
         seeds
   , testCase "transferência para si mesmo: relatório" $ do
       let txt = renderReport (checkWithSeed 1 defaultConfig selfCampaign)
@@ -101,15 +104,15 @@ tokenTests =
           tok = token c
           (rs, w) = runSequence [CallTx alice tok "transfer" [address alice, uint 1]]
                       (campaignWorld c)
-      map snd rs @?= [Success [VBool True]]
-      getter tok "balanceOf" [address alice] w @?= Just (VInt 101)
-      getter tok "totalSupply" [] w @?= Just (VInt 100)
+      map snd rs @?= [Success [(DVal (VBool True))]]
+      getter tok "balanceOf" [address alice] w @?= Just (DVal (VInt 101))
+      getter tok "totalSupply" [] w @?= Just (DVal (VInt 100))
   , testCase "unchecked: contraexemplo de uma transferência acima do saldo" $
       mapM_ (\s -> do
         let r = checkWithSeed s defaultConfig uncheckedCampaign
         failure r @?= Just (InvariantBroken "soma de balanceOf = totalSupply")
         case map (shape . fst) (steps r) of
-          [(from, "transfer", [_, VInt v])] ->
+          [(from, "transfer", [_, (DVal (VInt v))])] ->
             v @?= (if from == alice then 101 else 1)
           other -> assertFailure ("semente " <> show s <> ": " <> show other))
         seeds
@@ -118,9 +121,9 @@ tokenTests =
           tok = token c
           (_, w) = runSequence [CallTx alice tok "transfer" [address bob, uint 101]]
                      (campaignWorld c)
-      getter tok "balanceOf" [address alice] w @?= Just (VInt (2 ^ (256 :: Int) - 1))
-      getter tok "balanceOf" [address bob] w @?= Just (VInt 101)
-      getter tok "totalSupply" [] w @?= Just (VInt 100)
+      getter tok "balanceOf" [address alice] w @?= Just (DVal (VInt (2 ^ (256 :: Int) - 1)))
+      getter tok "balanceOf" [address bob] w @?= Just (DVal (VInt 101))
+      getter tok "totalSupply" [] w @?= Just (DVal (VInt 100))
   ]
   where
     selfCampaign = tokenCampaign myTokenM1SelfTransfer "MyTokenM1SelfTransfer"
@@ -194,17 +197,17 @@ engineTests =
   , testCase "bordas de uint8" $
       uintEdges 8 @?= [0, 1, 2, 127, 128, 254, 255]
   , testCase "shrink de endereço: só atores anteriores" $ do
-      shrinkValue actors TAddress (VInt carol) @?= [VInt alice, VInt bob]
-      shrinkValue actors TAddress (VInt alice) @?= []
-      shrinkValue actors TAddress (VInt 0) @?= map VInt actors
+      shrinkValue actors TAddress (DVal (VInt carol)) @?= [(DVal (VInt alice)), (DVal (VInt bob))]
+      shrinkValue actors TAddress (DVal (VInt alice)) @?= []
+      shrinkValue actors TAddress (DVal (VInt 0)) @?= map (DVal . VInt) actors
   , testCase "shrink de uint e bool" $ do
-      shrinkValue actors (TUint 256) (VInt 0) @?= []
-      take 1 (shrinkValue actors (TUint 256) (VInt 1000)) @?= [VInt 0]
-      shrinkValue actors TBool (VBool True) @?= [VBool False]
+      shrinkValue actors (TUint 256) (DVal (VInt 0)) @?= []
+      take 1 (shrinkValue actors (TUint 256) (DVal (VInt 1000))) @?= [(DVal (VInt 0))]
+      shrinkValue actors TBool (DVal (VBool True)) @?= [(DVal (VBool False))]
   , testCase "renderArg: máximo do tipo e address(0)" $ do
-      renderArg labels (TUint 256) (VInt (2 ^ (256 :: Int) - 1)) @?= "type(uint256).max"
-      renderArg labels TAddress (VInt 0) @?= "address(0)"
-      renderArg labels TAddress (VInt bob) @?= "bob"
+      renderArg labels (TUint 256) (DVal (VInt (2 ^ (256 :: Int) - 1))) @?= "type(uint256).max"
+      renderArg labels TAddress (DVal (VInt 0)) @?= "address(0)"
+      renderArg labels TAddress (DVal (VInt bob)) @?= "bob"
   , testCase "mutabilidade: funções view também são chamadas" $ do
       let c = contract "V" [] [fun "peek" [] [] Public View []] Nothing
       case newWorldFromSource [c] of
@@ -217,3 +220,65 @@ engineTests =
   where
     isSetupError (SetupError _) = True
     isSetupError _ = False
+
+-- * Valores profundos
+
+-- | Um lote de pagamentos com um bug: @paid@ só conta o primeiro pagamento.
+batch :: Contract
+batch = elaborated $ contractT "Batch"
+  [struct "Payment" [("to", addressT), ("amount", uintN 64)]] []
+  [ stateVar Public (mapping addressT (uintN 64)) "balanceOf" Nothing
+  , stateVar Public (uintN 64) "paid" Nothing
+  ]
+  [ fun "payBatch" [("ps", memory (dynArray (named "Payment")))] [] Public Nonpayable
+      [ decl uint256 "i" (lit 0)
+      , while (lt (var "i") (lengthE (var "ps")))
+          [ st "balanceOf" ! field (var "ps" ! var "i") "to" +=: field (var "ps" ! var "i") "amount"
+          , var "i" +=: lit 1
+          ]
+      , ifThen (gt (lengthE (var "ps")) (lit 0))
+          [st "paid" +=: field (var "ps" ! lit 0) "amount"]
+      ]
+  ]
+  Nothing
+
+batchCampaign :: Campaign
+batchCampaign =
+  let (a, w) = deployAlone batch "Batch" []
+      inv = invariant "soma de balanceOf = paid" $ \v ->
+        case (sumOfMapping a "balanceOf" v, getter a "paid" [] v) of
+          (Just t, Just (DVal (VInt p))) -> t == p
+          _ -> False
+  in (campaign w [a] actors [inv]) {campaignLabels = labels <> [(a, "batch")]}
+
+deepTests :: [TestTree]
+deepTests =
+  [ testCase "valores gerados passam pela validação da ABI (nunca revertem sem dados)" $ do
+      let (a, w) = deployAlone payroll "Payroll" [structV [address alice, uint 5]]
+          env = GenEnv actors [a] []
+          gen t = unGen (genValue env t)
+          payments = TMem (TDArray (TStruct "Payment" [TAddress, TUint 64]))
+          picks = (TMem (TDArray (TUint 64)), TMem (TArray (TUint 8) 2))
+          outcomes = [ fst (call alice a "payBatch" [gen payments (mkQCGen k) 10] w) | k <- [1 .. 100] ]
+            <> [ query alice a "pick" [gen (fst picks) (mkQCGen k) 10, gen (snd picks) (mkQCGen (k + 1)) 10] w
+               | k <- [1 .. 100] ]
+      assertBool "nenhum RevertEmpty" (all (/= Reverted RevertEmpty) outcomes)
+      assertBool "algum sucesso" (any isSuccess outcomes)
+  , testCase "o contraexemplo com um array de structs é reduzido a dois pagamentos mínimos" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig batchCampaign
+        failure r @?= Just (InvariantBroken "soma de balanceOf = paid")
+        map (shape . fst) (steps r)
+          @?= [(alice, "payBatch", [arrayV [payment alice 0, payment alice 1]])])
+        seeds
+  , testCase "renderArg: struct como construtor, array como literal" $
+      renderArg labels (TMem (TDArray (TStruct "Payment" [TAddress, TUint 64])))
+        (arrayV [payment alice 0, payment bob 1]) @?= "[Payment(alice, 0), Payment(bob, 1)]"
+  , testCase "shrink de arrays dinâmicos: vazio, sem um elemento, elementos menores" $
+      shrinkValue actors (TDArray (TUint 8)) (arrayV [uint 0, uint 2])
+        @?= [arrayV [], arrayV [uint 2], arrayV [uint 0], arrayV [uint 0, uint 0], arrayV [uint 0, uint 1]]
+  , testCase "shrink de array fixo mantém o comprimento" $
+      shrinkValue actors (TArray (TUint 8) 2) (arrayV [uint 0, uint 0]) @?= []
+  ]
+  where
+    payment who amt = structV [address who, uint amt]

@@ -153,7 +153,10 @@ decodificador ABI. Consequências confirmadas:
         reverte [Calls: \texttt{test\_returnDecoding}];
   \item retorno ausente quando se espera um valor falha;
   \item {[}\texttt{test\_argumentDecoding}{]} argumento 5 para um parâmetro enum de 2 membros
-        falha no chamado.
+        falha no chamado;
+  \item um componente inválido de um argumento profundo (elemento de array, campo de struct,
+        em qualquer nível) faz a chamada falhar, mesmo que a função não o leia: o decodificador
+        copia o argumento inteiro para a memória [Abi: \texttt{test\_deepArgumentDecoding}].
 \end{itemize}
 Para formas diferentes de tipos referência, a falha é uma aproximação: o decodificador real
 pode aceitar alguns casos exóticos (seção~\ref{sec:fidelidade}).

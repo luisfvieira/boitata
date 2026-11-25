@@ -13,6 +13,7 @@ module SolPbt.Core.Examples
   , valueTypes
   , registry
   , ledger
+  , payroll
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -25,13 +26,15 @@ module SolPbt.Core.Examples
   , registrySource
     -- ** Memória (incremento 3b da F3b)
   , ledgerSource
+    -- ** Valores profundos na fronteira ABI (incremento 3c da F3b)
+  , payrollSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
-myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger
-  :: Contract
+myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger,
+  payroll :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
@@ -39,6 +42,7 @@ myTokenM1Unchecked = elaborated myTokenM1UncheckedSource
 valueTypes = elaborated valueTypesSource
 registry = elaborated registrySource
 ledger = elaborated ledgerSource
+payroll = elaborated payrollSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -290,3 +294,56 @@ ledgerSource = contractT "Ledger"
   Nothing
   where
     entry = named "Entry"
+
+-- | @examples/Payroll.sol@: parâmetros e retornos em memória em funções públicas e no
+-- construtor, e o getter de uma struct com um campo struct (ADR 0013).
+payrollSource :: Scontract
+payrollSource = contractT "Payroll"
+  [ struct "Payment" [("to", addressT), ("amount", u64)]
+  , struct "Stats"
+      [("batches", uintN 32), ("paid", u64), ("last", payment), ("history", dynArray u64)]
+  ]
+  []
+  [ stateVar Public (mapping addressT u64) "balanceOf" Nothing
+  , stateVar Public (named "Stats") "stats" Nothing
+  ]
+  [ fun "pay" [("p", memory payment)] [] Internal Nonpayable
+      [ st "balanceOf" ! field (var "p") "to" +=: field (var "p") "amount"
+      , field (st "stats") "paid" +=: field (var "p") "amount"
+      , field (st "stats") "last" =: var "p"
+      , push (field (st "stats") "history") (field (var "p") "amount")
+      ]
+  , fun "payBatch" [("ps", memory (dynArray payment))] [("total", u64)] Public Nonpayable
+      [ decl uint256 "i" (lit 0)
+      , while (lt (var "i") (lengthE (var "ps")))
+          [ callS "pay" [var "ps" ! var "i"]
+          , var "total" +=: field (var "ps" ! var "i") "amount"
+          , var "i" +=: lit 1
+          ]
+      , field (st "stats") "batches" +=: lit 1
+      ]
+  , fun "split" [("tos", memory (dynArray addressT)), ("amount", u64)]
+      [("ps", memory (dynArray payment))] Public Nonpayable
+      [ var "ps" =: new payment (lengthE (var "tos"))
+      , decl u64 "share" (divE (var "amount") (conv u64 (lengthE (var "tos"))))
+      , decl uint256 "i" (lit 0)
+      , while (lt (var "i") (lengthE (var "tos")))
+          [ var "ps" ! var "i" =: structE "Payment" [var "tos" ! var "i", var "share"]
+          , callS "pay" [var "ps" ! var "i"]
+          , var "i" +=: lit 1
+          ]
+      ]
+  , fun "lastPayment" [] [("", memory payment)] Public View
+      [ ret (field (st "stats") "last") ]
+  , fun "history" [] [("", memory (dynArray u64))] Public View
+      [ ret (field (st "stats") "history") ]
+  , fun "pick" [("xs", memory (dynArray u64)), ("idx", memory (arrayOf uint8 2))]
+      [("out", memory (arrayOf u64 2))] Public Pure
+      [ var "out" ! lit 0 =: var "xs" ! (var "idx" ! lit 0)
+      , var "out" ! lit 1 =: var "xs" ! (var "idx" ! lit 1)
+      ]
+  ]
+  (Just (ctor [("first", memory payment)] [ callS "pay" [var "first"] ]))
+  where
+    payment = named "Payment"
+    u64 = uintN 64

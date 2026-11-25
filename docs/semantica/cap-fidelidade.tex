@@ -26,7 +26,8 @@ programas ou cenários que dependam delas.
   \item \textbf{Alocação de memória.} Só o limite de $2^{64}$ elementos ($\sx{Panic}(\texttt{0x41})$,
         igual nos dois geradores) é modelado. Alocações menores, mas grandes demais para o gás
         disponível, só falham no EVM. O interpretador cobra fuel proporcional ao tamanho
-        alocado e copiado, de modo que uma alocação enorme termina em \texttt{OutOfFuel}.
+        alocado e copiado, e ao tamanho dos argumentos e do retorno de uma transação, de modo
+        que uma alocação ou um retorno enorme termina em \texttt{OutOfFuel}.
   \item \textbf{Contas especiais.} Os contratos pré-compilados (endereços \texttt{0x01} a
         \texttt{0x11}) são tratados como contas sem código. Não são modelados \emph{nonces},
         a derivação de endereços, o preço do gás, \texttt{block.coinbase} e os tópicos dos
@@ -85,13 +86,15 @@ operadores sobre tipos valor, $\sx{conv}$, o acesso a byte e o condicional (ADR~
 incremento 3a, arrays, structs e enums em storage, com \kw{delete}, \texttt{push},
 \texttt{pop}, cópia de storage para storage e ponteiros de storage (ADR~0011); e o
 incremento 3b, a memória: o heap, locais e parâmetros de funções internas em \kw{memory},
-construtores de struct, $\sx{newarr}$ e cópias entre storage e memória (ADR~0012). A
+construtores de struct, $\sx{newarr}$ e cópias entre storage e memória (ADR~0012); e o
+incremento 3c, os valores profundos na fronteira da ABI: parâmetros e retornos de tipo
+referência em funções públicas e no construtor, e getters que devolvem um campo struct
+(ADR~0013). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar pelo 3c: valores profundos na fronteira da ABI (parâmetros e retornos de tipo
-referência em funções públicas e no construtor).
+a começar por eventos e erros customizados.
 
 \begin{center}
 \small
@@ -104,6 +107,8 @@ valores, storage, $\Phi$, $\varepsilon$, $o$ & \texttt{Values.v}, \texttt{State.
   \texttt{State.v}: \texttt{read\_sv}, \texttt{update\_sv}, \texttt{clear\_sv}, \texttt{assign\_sv}, \texttt{push\_sv}, \texttt{pop\_sv}, \texttt{getter\_sig}, \texttt{getter\_read} \\
 heap, \textsf{novo}, \textsf{aloca}, \textsf{prof}, \textsf{carrega}, \textsf{grava}, \textsf{apaga} &
   \texttt{State.v}: \texttt{heap}, \texttt{h\_alloc}, \texttt{alloc\_zero}, \texttt{alloc\_new}, \texttt{alloc\_sv}, \texttt{mem\_sv}, \texttt{load}, \texttt{store}, \texttt{delete} \\
+valores profundos, $\mathsf{trad}$, \textsf{aloca} e \textsf{prof} na fronteira, $\mathsf{prof}_S$ &
+  \texttt{State.v}: \texttt{dval}, \texttt{dval\_ok}, \texttt{alloc\_d}, \texttt{alloc\_args}, \texttt{prof}, \texttt{prof\_rets}, \texttt{sv\_prof}, \texttt{dfits} \\
 $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
   \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
@@ -139,7 +144,14 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
         nova é dada por um contador (o heap nunca libera objetos dentro de uma transação);
   \item o interpretador cobra fuel, antes de alocar ou copiar para a memória, proporcional ao
         tamanho do objeto (\texttt{afford}); o custo de uma cópia do storage é calculado
-        sobre a árvore esparsa;
+        sobre a árvore esparsa. Os argumentos de uma transação custam o seu tamanho, e o
+        retorno, o tamanho do valor profundo, que pode ser exponencialmente maior que o heap
+        quando há compartilhamento: \texttt{dfits} percorre o retorno com um orçamento e para
+        quando ele acaba;
+  \item os argumentos do construtor são validados antes dos inicializadores e alocados depois
+        deles; a ordem da alocação não é observável, porque os endereços de memória não são;
+  \item $\mathsf{prof}$ e $\mathsf{prof}_S$ são totais (\texttt{prof}, \texttt{sv\_prof}):
+        fora dos estados bem formados, que T3 garante, o resultado é irrelevante;
   \item o esquema de propagação de revert vira uma regra por premissa que pode reverter, e
         \texttt{require}/\texttt{assert} têm uma regra para cada valor da condição;
   \item o corpo de funções e construtores é uma lista de comandos, executada como bloco;

@@ -78,7 +78,7 @@ sumOfMapping addr s w = do
   es <- mappingEntries addr s [] w
   sum <$> traverse asInt (map snd es)
   where
-    asInt (VInt z) = Just z
+    asInt (DVal (VInt z)) = Just z
     asInt _ = Nothing
 
 -- * Configuração
@@ -258,8 +258,8 @@ storageInts w targets = nub
   , z /= 0 ]
   where
     valuesOf a s (TMapping _ _) =
-      concat [[k, v] | Just es <- [mappingEntries a s [] w], (k, VInt v) <- es]
-    valuesOf a s _ = [z | Just (VInt z) <- [readVar a s [] w]]
+      concat [[k, v] | Just es <- [mappingEntries a s [] w], (k, DVal (VInt v)) <- es]
+    valuesOf a s _ = [z | Just (DVal (VInt z)) <- [readVar a s [] w]]
 
 -- * Relatório
 

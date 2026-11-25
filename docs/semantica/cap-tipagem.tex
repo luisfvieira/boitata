@@ -143,7 +143,9 @@ seus campos, exceto mapeamentos e arrays:
 \[
 \mathsf{G}(\tau) = ([\,], \locd{\tau}{\lmem}) \text{ nos demais casos.}
 \]
-\noindent Um índice fora do comprimento atual de um array faz o getter reverter \emph{sem
+\noindent A omissão vale só para os campos da própria struct: um campo struct é devolvido
+por inteiro, inclusive os arrays dele [Abi: \texttt{test\_structGetter}]. Um índice fora do
+comprimento atual de um array faz o getter reverter \emph{sem
 dados}, e não com $\sx{Panic}(\texttt{0x32})$ como o acesso $a[i]$
 [Storage: \texttt{test\_getterOutOfRange}].
 
@@ -336,7 +338,10 @@ se não for \kw{payable}, não usa \texttt{msg.value}. Há no máximo um constru
 \paragraph{F-Var.} Uma variável de estado $\sx{var}(\tau, \mathit{vis}, k, s, e^{?})$, com
 $\mathit{vis} \in \{\sx{public}, \sx{internal}, \sx{private}\}$, é bem tipada quando:
 \begin{itemize}[nosep]
-  \item $k = \sx{var}$: $\at{\tau}{\lstor}$ é admissível; um inicializador $e$ é tipado com
+  \item $k = \sx{var}$: $\at{\tau}{\lstor}$ é admissível; se $\mathit{vis} = \sx{public}$, o
+        getter devolve ao menos um valor (\texttt{type/getter-all-members-omitted}) e cada
+        retorno de $\mathsf{G}(\tau)$ é admissível, ou seja, nenhum campo struct devolvido
+        contém mapeamento (\texttt{type/getter-nested-mapping}); um inicializador $e$ é tipado com
         $\Gamma = \emptyset$ e $\kappa = \mathsf{init}$, com
         $\mathsf{compat}(\mathsf{estado}, \theta, \locd{\tau}{\lstor})$. Inicializadores
         podem chamar funções internas e ler outras variáveis; são executados na ordem de

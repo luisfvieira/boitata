@@ -1046,6 +1046,190 @@ Proof.
     split; [eapply hpres_trans; eauto|]. simpl. eauto.
 Qed.
 
+(** *** Argumentos profundos (ADR 0013) *)
+
+Definition alloc_ds : list ty -> list dval -> heap -> list value * heap :=
+  fix go (l : list ty) (ds : list dval) (h : heap) : list value * heap :=
+    match l, ds with
+    | t1 :: l', d1 :: ds' =>
+        let '(v, h1) := alloc_d t1 d1 h in
+        let '(vs, h2) := go l' ds' h1 in (v :: vs, h2)
+    | _, _ => ([], h)
+    end.
+
+Definition alloc_es (et : ty) : list dval -> heap -> list value * heap :=
+  fix go (ds : list dval) (h : heap) : list value * heap :=
+    match ds with
+    | [] => ([], h)
+    | d1 :: ds' =>
+        let '(v, h1) := alloc_d et d1 h in
+        let '(vs, h2) := go ds' h1 in (v :: vs, h2)
+    end.
+
+Definition dval_ok_l : list ty -> list dval -> bool :=
+  fix go (l : list ty) (ds : list dval) : bool :=
+    match l, ds with
+    | [], [] => true
+    | t1 :: l', d1 :: ds' => dval_ok t1 d1 && go l' ds'
+    | _, _ => false
+    end.
+
+Lemma alloc_d_struct : forall s fs ds h, alloc_d (TStruct s fs) (DTup ds) h =
+  let '(vs, h1) := alloc_ds fs ds h in
+  let '(r, h2) := h_alloc (HObj (TStruct s fs) vs) h1 in (VRef r, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_d_fix : forall et n ds h, alloc_d (TArray et n) (DArr ds) h =
+  let '(vs, h1) := alloc_es et ds h in
+  let '(r, h2) := h_alloc (HObj (TArray et n) vs) h1 in (VRef r, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_d_dyn : forall et ds h, alloc_d (TDArray et) (DArr ds) h =
+  let '(vs, h1) := alloc_es et ds h in
+  let '(r, h2) := h_alloc (HObj (TDArray et) vs) h1 in (VRef r, h2).
+Proof. reflexivity. Qed.
+
+Lemma dval_ok_struct : forall s fs ds, dval_ok (TStruct s fs) (DTup ds) = dval_ok_l fs ds.
+Proof. reflexivity. Qed.
+
+Lemma alloc_es_cons : forall et d ds h, alloc_es et (d :: ds) h =
+  let '(v, h1) := alloc_d et d h in
+  let '(vs, h2) := alloc_es et ds h1 in (v :: vs, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_ds_cons : forall t l d ds h, alloc_ds (t :: l) (d :: ds) h =
+  let '(v, h1) := alloc_d t d h in
+  let '(vs, h2) := alloc_ds l ds h1 in (v :: vs, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_es_ok : forall et C,
+  (forall d h v h', dval_ok et d = true -> heap_ok C h -> alloc_d et d h = (v, h') ->
+     heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of et)) ->
+  forall ds h vs h', forallb (dval_ok et) ds = true -> heap_ok C h ->
+  alloc_es et ds h = (vs, h') ->
+  heap_ok C h' /\ hpres h h' /\ length vs = length ds /\
+  Forall (fun v => val_ok C h' v (mem_of et)) vs.
+Proof.
+  intros et C Hd ds. induction ds as [|d ds IH]; intros h vs h' Hok Hh Ha.
+  - simpl in Ha. injection Ha as <- <-. auto.
+  - rewrite alloc_es_cons in Ha. simpl in Hok. apply andb_true_iff in Hok as [Hd1 Hok].
+    revert Ha. destruct (alloc_d et d h) as [v h1] eqn:E1.
+    destruct (alloc_es et ds h1) as [vs1 h2] eqn:E2. intro Ha. injection Ha as <- <-.
+    destruct (Hd d h v h1 Hd1 Hh E1) as [Hh1 [Hp1 Hv]].
+    destruct (IH h1 vs1 h2 Hok Hh1 E2) as [Hh2 [Hp2 [Hl Hf]]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. split; [simpl; auto|].
+    constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hp2 | exact Hv].
+Qed.
+
+Lemma alloc_d_ok : forall t C h d v h', wf_ty t = true -> has_map t = false ->
+  dval_ok t d = true -> heap_ok C h -> alloc_d t d h = (v, h') ->
+  heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of t).
+Proof.
+  induction t using ty_ind'; intros C h d v h' Hw Hm Hd Hh Ha;
+    try (simpl in Hm; discriminate);
+    try (simpl in Hw; discriminate);
+    try (destruct d; simpl in Hd; try discriminate; simpl in Ha; injection Ha as <- <-;
+         refine (conj Hh (conj (hpres_refl _) _)); rewrite mem_of_val by reflexivity;
+         apply val_ok_vtype; exact Hd);
+    destruct d as [v0|ds|ds]; try (simpl in Hd; discriminate).
+  - (* struct *)
+    rewrite dval_ok_struct in Hd. rewrite alloc_d_struct in Ha. revert Ha.
+    destruct (alloc_ds fs ds h) as [vs h1] eqn:E1.
+    destruct (h_alloc (HObj (TStruct s fs) vs) h1) as [r h2] eqn:E2.
+    intro Ha. injection Ha as <- <-.
+    pose proof (wf_struct_inv _ _ Hw) as Hwf. pose proof (has_map_struct _ _ Hm) as Hmf.
+    assert (Aux : forall l ds0 h0 vs0 h1',
+      Forall (fun t => forall C h d v h', wf_ty t = true -> has_map t = false ->
+                dval_ok t d = true -> heap_ok C h -> alloc_d t d h = (v, h') ->
+                heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of t)) l ->
+      Forall (fun t => wf_ty t = true) l -> Forall (fun t => has_map t = false) l ->
+      dval_ok_l l ds0 = true -> heap_ok C h0 -> alloc_ds l ds0 h0 = (vs0, h1') ->
+      heap_ok C h1' /\ hpres h0 h1' /\ Forall2 (fun v ft => val_ok C h1' v (mem_of ft)) vs0 l).
+    { induction l as [|t1 l IHl]; intros ds0 h0 vs0 h1' HF HW HM Hok Hh0 Ha0;
+        destruct ds0 as [|d1 ds0]; simpl in Hok; try discriminate.
+      - simpl in Ha0. injection Ha0 as <- <-. auto.
+      - inversion HF as [|? ? Ht1 HF']; subst. inversion HW; subst. inversion HM; subst.
+        apply andb_true_iff in Hok as [Hd1 Hok].
+        rewrite alloc_ds_cons in Ha0. revert Ha0.
+        destruct (alloc_d t1 d1 h0) as [v1 ha] eqn:Ea.
+        destruct (alloc_ds l ds0 ha) as [vs1 hb] eqn:Eb. intro Ha0. injection Ha0 as <- <-.
+        destruct (Ht1 C h0 d1 v1 ha ltac:(assumption) ltac:(assumption) Hd1 Hh0 Ea)
+          as [Hha [Hpa Hva]].
+        destruct (IHl ds0 ha vs1 hb HF' ltac:(assumption) ltac:(assumption) Hok Hha Eb)
+          as [Hhb [Hpb Hfb]].
+        split; [exact Hhb|]. split; [eapply hpres_trans; eauto|].
+        constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hpb | exact Hva]. }
+    destruct (Aux fs ds h vs h1 H Hwf Hmf Hd Hh E1) as [Hh1 [Hp1 Hf1]].
+    assert (Hobj : obj_ok C h1 (TStruct s fs) vs).
+    { split; [unfold mem_ok; rewrite Hw, Hm; reflexivity | exact Hf1]. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. simpl. eauto.
+  - (* array fixo *)
+    cbn [dval_ok] in Hd. apply andb_true_iff in Hd as [Hn Hd]. apply Z.eqb_eq in Hn.
+    rewrite alloc_d_fix in Ha. revert Ha.
+    destruct (alloc_es t ds h) as [vs h1] eqn:E1.
+    destruct (h_alloc (HObj (TArray t n) vs) h1) as [r h2] eqn:E2.
+    intro Ha. injection Ha as <- <-. simpl in Hm.
+    assert (Hwt : wf_ty t = true) by (eapply wf_elem; [exact Hw | reflexivity]).
+    destruct (alloc_es_ok t C (fun d0 h0 v0 h0' Hd0 Hh0 Ha0 => IHt C h0 d0 v0 h0' Hwt Hm Hd0 Hh0 Ha0)
+                ds h vs h1 Hd Hh E1) as [Hh1 [Hp1 [Hl Hf1]]].
+    assert (Hobj : obj_ok C h1 (TArray t n) vs).
+    { split; [unfold mem_ok; rewrite Hw; simpl; rewrite Hm; reflexivity|].
+      split; [|exact Hf1]. rewrite Hl. exact Hn. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. simpl. eauto.
+  - (* array dinâmico *)
+    cbn [dval_ok] in Hd. apply andb_true_iff in Hd as [Hn Hd]. apply Z.leb_le in Hn.
+    rewrite alloc_d_dyn in Ha. revert Ha.
+    destruct (alloc_es t ds h) as [vs h1] eqn:E1.
+    destruct (h_alloc (HObj (TDArray t) vs) h1) as [r h2] eqn:E2.
+    intro Ha. injection Ha as <- <-. simpl in Hm.
+    assert (Hwt : wf_ty t = true) by exact Hw.
+    destruct (alloc_es_ok t C (fun d0 h0 v0 h0' Hd0 Hh0 Ha0 => IHt C h0 d0 v0 h0' Hwt Hm Hd0 Hh0 Ha0)
+                ds h vs h1 Hd Hh E1) as [Hh1 [Hp1 [Hl Hf1]]].
+    assert (Hobj : obj_ok C h1 (TDArray t) vs).
+    { split; [unfold mem_ok; simpl; rewrite Hwt, Hm; reflexivity|].
+      split; [|exact Hf1]. rewrite Hl. exact Hn. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. simpl. eauto.
+Qed.
+
+Lemma dval_ok_value : forall t d h, wf_vty t = true -> dval_ok t d = true ->
+  exists v, d = DVal v /\ vtype_ok t v = true /\ alloc_d t d h = (v, h).
+Proof.
+  intros t d h Ht Hd. destruct t; unfold wf_vty in Ht; simpl in Ht; try discriminate;
+    destruct d; simpl in Hd; try discriminate; eauto.
+Qed.
+
+(** Os argumentos de uma transação, alocados: valores dos tipos dos
+    parâmetros (tipos valor ou referências em memória). *)
+Lemma alloc_args_ok : forall C ps ds h vs h',
+  Forall (fun p => decl0_ok (snd p) = true) ps -> dvals_ok ps ds = true -> heap_ok C h ->
+  alloc_args ps ds h = (vs, h') ->
+  heap_ok C h' /\ hpres h h' /\ Forall2 (fun v t => val_ok C h' v t) vs (map snd ps).
+Proof.
+  intros C ps. induction ps as [|[x t] ps IH]; intros ds h vs h' Hp Hd Hh Ha;
+    destruct ds as [|d ds]; simpl in Hd; try discriminate.
+  - simpl in Ha. injection Ha as <- <-. auto.
+  - inversion Hp as [|? ? Ht Hp']; subst. simpl in Ht.
+    apply andb_true_iff in Hd as [Hd1 Hd]. simpl in Ha. revert Ha.
+    destruct (alloc_d t d h) as [v h1] eqn:E1.
+    destruct (alloc_args ps ds h1) as [vs1 h2] eqn:E2. intro Ha. injection Ha as <- <-.
+    assert (Hv : heap_ok C h1 /\ hpres h h1 /\ val_ok C h1 v t).
+    { unfold decl0_ok in Ht. apply orb_true_iff in Ht as [Ht|Ht].
+      - destruct (dval_ok_value t d h Ht Hd1) as [v0 [_ [Hv0 E]]].
+        rewrite E in E1. injection E1 as <- <-. refine (conj Hh (conj (hpres_refl _) _)).
+        now apply val_ok_vtype.
+      - destruct t as [| | | | | | | | | |t1]; simpl in Ht; try discriminate.
+        apply mem_ok_inv in Ht as (Hw & Hval & Hm).
+        destruct (alloc_d_ok t1 C h d v h1 Hw Hm Hd1 Hh E1) as [Hh1 [Hp1 Hv1]].
+        rewrite mem_of_ref in Hv1 by exact Hval. auto. }
+    destruct Hv as [Hh1 [Hp1 Hv1]].
+    destruct (IH ds h1 vs1 h2 Hp' Hd Hh1 E2) as [Hh2 [Hp2 Hf]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|].
+    constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hp2 | exact Hv1].
+Qed.
+
 (** *** Cópia de memória para storage *)
 
 Definition mem_svs (h : heap) : list ty -> list value -> option (list sval) :=
@@ -1633,8 +1817,7 @@ Qed.
 
 Lemma ret_ty_decl0 : forall vis t, ret_ty_ok vis t = true -> decl0_ok t = true.
 Proof.
-  intros vis t H. unfold ret_ty_ok in H. destruct (is_external vis); auto.
-  unfold decl0_ok. now rewrite H.
+  intros vis t H. exact H.
 Qed.
 
 Ltac hx := solve [eauto using hext_trans, hpres_hext, hext_refl].
@@ -2359,21 +2542,6 @@ End Safety.
 
 (** ** Transações *)
 
-Lemma args_ok_forall2 : forall ps vs,
-  args_ok ps vs = true -> Forall2 (fun v t => vtype_ok t v = true) vs (map snd ps).
-Proof.
-  induction ps as [|[x t] ps IH]; intros vs H; destruct vs; simpl in H; try discriminate.
-  - constructor.
-  - apply andb_true_iff in H as [H1 H2]. constructor; auto.
-Qed.
-
-Lemma args_val_ok : forall C h ps vs, args_ok ps vs = true ->
-  Forall2 (fun v t => val_ok C h v t) vs (map snd ps).
-Proof.
-  intros C h ps vs H. apply args_ok_forall2 in H. induction H; constructor; auto.
-  now apply val_ok_vtype.
-Qed.
-
 Lemma default_storage_get : forall vs s vd,
   find_var vs s = Some vd -> SMap.get (default_storage vs) s = Some (zero_sv (vd_type vd)).
 Proof.
@@ -2385,22 +2553,17 @@ Proof.
 Qed.
 
 Lemma struct_getter_ok : forall fs svs,
-  Forall2 sval_ok svs fs ->
-  forallb is_value_type (filter (fun t1 => negb (getter_skips t1)) fs) = true ->
-  exists vs, struct_getter_vals fs svs = Some vs.
+  Forall2 sval_ok svs fs -> exists ds, struct_getter_vals fs svs = Some ds.
 Proof.
-  intros fs svs H. induction H as [|sv t svs fs Hs Hf IH]; intros Hv; simpl in *; eauto.
-  destruct (getter_skips t) eqn:Hsk; simpl in Hv.
-  - destruct (IH Hv) as [vs Hvs]. rewrite Hvs. eauto.
-  - apply andb_true_iff in Hv as [Ht Hv]. destruct (IH Hv) as [vs Hvs]. rewrite Hvs.
-    destruct (sval_ok_value sv t Hs Ht) as [v [-> _]]. eauto.
+  intros fs svs H. induction H as [|sv t svs fs Hs Hf IH]; simpl in *; eauto.
+  destruct IH as [ds Hds]. rewrite Hds. destruct (getter_skips t); eauto.
 Qed.
 
 Lemma getter_read_ok : forall t sv args,
-  sval_ok sv t -> forallb is_value_type (snd (getter_sig t)) = true ->
+  sval_ok sv t -> forallb getter_ret_ok (snd (getter_sig t)) = true ->
   exists r, getter_read t sv args = Some r.
 Proof.
-  induction t using ty_ind'; intros sv args Hs Hg; destruct args as [|a args]; simpl in *;
+  induction t using ty_ind'; intros sv args Hs Hg; destruct args as [|[a| |] args]; simpl in *;
     eauto; inversion Hs; subst; try (simpl in *; discriminate); eauto.
   - (* mapeamento *)
     destruct (vtype_ok t1 a) eqn:Hka; eauto.
@@ -2409,7 +2572,9 @@ Proof.
     simpl. apply IHt2; [apply get_or_zero_ok; auto | ].
     destruct (getter_sig t2) as [ps rs]. exact Hg.
   - (* struct *)
-    destruct (struct_getter_ok fs svs H4 Hg) as [vs Hvs]. rewrite Hvs. simpl. eauto.
+    match goal with Hf : Forall2 sval_ok svs fs |- _ =>
+      destruct (struct_getter_ok fs svs Hf) as [ds Hds] end.
+    rewrite Hds. simpl. eauto.
   - (* array fixo *)
     destruct a as [|i| |]; eauto. destruct (fits_uint 256 i); eauto. simpl.
     destruct (i <? n); eauto. simpl. apply IHt; [apply get_or_zero_ok; auto; wfe|].
@@ -2486,9 +2651,17 @@ Section TxSafety.
     rewrite Hws. apply IH; auto. split; [exact Hi2 | exact (proj2 Hi1)].
   Qed.
 
+  Lemma ctor_params_decl0 : forall C, wt_contract P C ->
+    Forall (fun p => decl0_ok (snd p) = true) (ctor_params C).
+  Proof.
+    intros C [_ [_ [_ [_ Hk]]]]. unfold ctor_params.
+    destruct (c_ctor C) as [cd|]; [|constructor]. destruct Hk as [[_ Hp] _]. exact Hp.
+  Qed.
+
   Lemma ctor_safe : forall fuel F sg args,
     frame_wf P F -> minv P F sg ->
-    args_ok (ctor_params (fr_contract F)) args = true ->
+    Forall2 (fun v t => val_ok (fr_contract F) (ms_heap sg) v t) args
+      (map snd (ctor_params (fr_contract F))) ->
     match exec_ctor_i fuel F sg (c_ctor (fr_contract F)) args with
     | Ok (XOk _, sg') => minv P F sg'
     | Ok (XRev _, _) | OutOfFuel => True
@@ -2500,7 +2673,7 @@ Section TxSafety.
     - assert (Hcd : wt_ctor P (fr_contract F) cd).
       { destruct Hwf as [[_ [_ [_ [_ Hk]]]] _]. rewrite Hc in Hk. exact Hk. }
       destruct Hcd as [[[Hn _] Hpw] [G' [mu Hb]]].
-      pose proof (args_val_ok (fr_contract F) (ms_heap sg) _ _ Ha) as Ha'.
+      pose proof Ha as Ha'.
       destruct (bind_params_spec (fr_contract F) (ms_heap sg) (cd_params cd) args SMap.empty
                   Ha' Hn) as [rho0 [Hbind [_ Hin]]].
       rewrite Hbind.
@@ -2516,7 +2689,7 @@ Section TxSafety.
         auto.
       destruct Hs as [_ [_ [Ho [Hi' _]]]].
       destruct o; auto; destruct (Ho eq_refl); congruence.
-    - destruct args; [exact Hi | discriminate].
+    - destruct args; [exact Hi | inversion Ha].
   Qed.
 
   (** T3 para transações: a partir de um estado bem formado, o interpretador
@@ -2545,15 +2718,25 @@ Section TxSafety.
         rewrite Hcode in Hcn. injection Hcn as <-. exact HC. }
       unfold dispatch.
       destruct (find_fun (c_funs C) f) as [fd|] eqn:Hf.
-      + destruct (is_external (fd_vis fd)); auto.
-        destruct (args_ok (fd_params fd) args) eqn:Hargs; auto.
-        pose proof (args_val_ok C empty_heap _ _ Hargs) as Hargs'.
-        assert (Hi0 : minv P (mkFrame to C from b) (mkMS empty_heap sg))
-          by (split; [exact Hi | apply heap_ok_empty]).
+      + destruct (is_external (fd_vis fd)) eqn:Hext; auto.
+        destruct (dvals_ok (fd_params fd) args) eqn:Hargs; auto.
+        destruct (afford fuel (dsizes args)); simpl; auto.
+        destruct (alloc_args (fd_params fd) args empty_heap) as [vs h0] eqn:Ea.
+        assert (Hpd : Forall (fun p => decl0_ok (snd p) = true) (fd_params fd)).
+        { destruct HwC as [_ [_ [_ [Hfs _]]]]. rewrite Forall_forall in Hfs.
+          apply find_fun_in in Hf as Hf'. destruct Hf' as [Hin _].
+          destruct (Hfs fd Hin) as [_ [Hp _]].
+          eapply Forall_impl; [|exact Hp]. intros p Hq. unfold param_ty_ok in Hq.
+          rewrite Hext in Hq. exact Hq. }
+        destruct (alloc_args_ok C _ _ _ _ _ Hpd Hargs (heap_ok_empty C) Ea)
+          as [Hh0 [_ Hargs']].
+        assert (Hi0 : minv P (mkFrame to C from b) (mkMS h0 sg))
+          by (split; [exact Hi | exact Hh0]).
         pose proof (proj1 (proj2 (proj2 (proj2 (safety P (fuel))))) (mkFrame to C from b)
-                      (mkMS empty_heap sg) f args fd Hwf Hf Hargs' Hi0) as Hs.
-        destruct (call fuel (mkFrame to C from b) (mkMS empty_heap sg) f args)
+                      (mkMS h0 sg) f vs fd Hwf Hf Hargs' Hi0) as Hs.
+        destruct (call fuel (mkFrame to C from b) (mkMS h0 sg) f vs)
           as [[[rets|err] sg']| |]; auto.
+        destruct (dfits _ _); auto.
         destruct Hs as [_ [[[_ Hso'] _] _]]. exact Hso'.
       + destruct (find_var (c_vars C) f) as [vd|] eqn:Hvd; auto.
         destruct (vd_vis vd) eqn:Hvis; auto.
@@ -2567,13 +2750,15 @@ Section TxSafety.
         { destruct HwC as [_ [_ [Hvs _]]]. rewrite Forall_forall in Hvs.
           apply find_var_in in Hvd as [Hin _]. destruct (Hvs vd Hin) as [_ [_ [Hgo _]]].
           exact Hgo. }
-        unfold getter_ok in Hgo. rewrite Hvis in Hgo.
+        unfold getter_ok in Hgo. rewrite Hvis in Hgo. cbv zeta in Hgo.
+        apply andb_true_iff in Hgo as [_ Hgo].
         destruct (getter_read_ok (vd_type vd) sv args Hsv Hgo) as [r Hgr]. rewrite Hgr.
-        destruct r; exact Hso.
+        destruct r as [ds|err]; [destruct (dfits _ _)|]; auto.
     - destruct (tx_valid_common sg from b && valid_addr a && negb (has_code sg a)) eqn:Hv;
         simpl; auto.
       destruct (find_contract P c) as [C|] eqn:HC; auto.
-      destruct (args_ok (ctor_params C) args) eqn:Hargs; simpl; auto.
+      destruct (dvals_ok (ctor_params C) args) eqn:Hargs; simpl; auto.
+      destruct (afford fuel (dsizes args)); simpl; auto.
       unfold tx_valid_common in Hv. repeat rewrite andb_true_iff in Hv.
       destruct Hv as [[[[Hfrom Hb] _] Ha] Hnc].
       pose proof (contract_wt _ _ HC) as HwC.
@@ -2592,9 +2777,15 @@ Section TxSafety.
                     (fun vd H => H) Hi0) as Hin.
       fold sg0. destruct (exec_inits_i fuel (mkFrame a C from b) (mkMS empty_heap sg0) (c_vars C))
         as [[[u|err] sg1]| |]; auto.
-      pose proof (ctor_safe fuel (mkFrame a C from b) sg1 args Hwf Hin Hargs) as Hct.
+      destruct (alloc_args (ctor_params C) args (ms_heap sg1)) as [vs h1] eqn:Ea.
+      destruct (alloc_args_ok C _ _ _ _ _ (ctor_params_decl0 C HwC) Hargs (proj2 Hin) Ea)
+        as [Hh1 [_ Hargs']].
+      assert (Hin1 : minv P (mkFrame a C from b) (mkMS h1 (ms_st sg1)))
+        by (split; [exact (proj1 Hin) | exact Hh1]).
+      pose proof (ctor_safe fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1)) vs Hwf Hin1 Hargs')
+        as Hct.
       simpl in Hct.
-      destruct (exec_ctor_i fuel (mkFrame a C from b) sg1 (c_ctor C) args)
+      destruct (exec_ctor_i fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1)) (c_ctor C) vs)
         as [[[u'|err] sg2]| |]; auto.
       destruct Hct as [[[acc [Ha2 [Hst2 _]]] Hso2] _]. simpl in Ha2.
       unfold set_code. rewrite Ha2.

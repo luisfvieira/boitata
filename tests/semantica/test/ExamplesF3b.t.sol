@@ -5,6 +5,7 @@ import {Base} from "./Base.sol";
 import {ValueTypes} from "examples/ValueTypes.sol";
 import {Registry} from "examples/Registry.sol";
 import {Ledger} from "examples/Ledger.sol";
+import {Payroll} from "examples/Payroll.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -264,5 +265,97 @@ contract ExamplesF3bLedgerTest is Base {
         ret(abi.encodeCall(l.bestAmount, ()), abi.encode(uint64(0)));
         ret(abi.encodeCall(l.bestWho, ()), abi.encode(address(0)));
         ret(abi.encodeCall(l.total, ()), abi.encode(uint256(21)));
+    }
+}
+
+/// Valores profundos na fronteira ABI (incremento 3c, ADR 0013): examples/Payroll.sol. Cada
+/// teste tem um correspondente no grupo "Payroll" de hs/solpbt-core/test/Main.hs.
+contract ExamplesF3bPayrollTest is Base {
+    Payroll internal p;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+    address internal constant carol = address(0xCA201);
+
+    struct WidePayment {
+        address to;
+        uint256 amount;
+    }
+
+    function setUp() public {
+        p = new Payroll(Payroll.Payment(alice, 5));
+    }
+
+    function ret(bytes memory callData, bytes memory expected) internal {
+        expectReturn(address(p), callData, expected);
+    }
+
+    function history(uint64 a, uint64 b, uint64 c) internal pure returns (uint64[] memory h) {
+        h = new uint64[](c == 0 ? 2 : 3);
+        h[0] = a;
+        h[1] = b;
+        if (c != 0) h[2] = c;
+    }
+
+    function test_payrollDeploy() public {
+        ret(abi.encodeCall(p.balanceOf, (alice)), abi.encode(uint64(5)));
+        ret(abi.encodeCall(p.stats, ()), abi.encode(uint32(0), uint64(5), Payroll.Payment(alice, 5)));
+        ret(abi.encodeCall(p.lastPayment, ()), abi.encode(Payroll.Payment(alice, 5)));
+        uint64[] memory h = new uint64[](1);
+        h[0] = 5;
+        ret(abi.encodeCall(p.history, ()), abi.encode(h));
+    }
+
+    function test_payrollBatch() public {
+        Payroll.Payment[] memory ps = new Payroll.Payment[](2);
+        ps[0] = Payroll.Payment(bob, 3);
+        ps[1] = Payroll.Payment(alice, 2);
+        ret(abi.encodeCall(p.payBatch, (ps)), abi.encode(uint64(5)));
+        ret(abi.encodeCall(p.balanceOf, (alice)), abi.encode(uint64(7)));
+        ret(abi.encodeCall(p.balanceOf, (bob)), abi.encode(uint64(3)));
+        ret(abi.encodeCall(p.stats, ()), abi.encode(uint32(1), uint64(10), Payroll.Payment(alice, 2)));
+        ret(abi.encodeCall(p.history, ()), abi.encode(history(5, 3, 2)));
+        ret(abi.encodeCall(p.payBatch, (new Payroll.Payment[](0))), abi.encode(uint64(0)));
+        ret(abi.encodeCall(p.stats, ()), abi.encode(uint32(2), uint64(10), Payroll.Payment(alice, 2)));
+    }
+
+    function test_payrollSplit() public {
+        address[] memory tos = new address[](2);
+        tos[0] = bob;
+        tos[1] = carol;
+        Payroll.Payment[] memory ps = new Payroll.Payment[](2);
+        ps[0] = Payroll.Payment(bob, 4);
+        ps[1] = Payroll.Payment(carol, 4);
+        ret(abi.encodeCall(p.split, (tos, 9)), abi.encode(ps));
+        ret(abi.encodeCall(p.balanceOf, (carol)), abi.encode(uint64(4)));
+        ret(abi.encodeCall(p.stats, ()), abi.encode(uint32(0), uint64(13), Payroll.Payment(carol, 4)));
+        ret(abi.encodeCall(p.history, ()), abi.encode(history(5, 4, 4)));
+        expectPanic(address(p), abi.encodeCall(p.split, (new address[](0), 9)), 0x12);
+    }
+
+    function test_payrollPick() public {
+        uint64[] memory xs = history(10, 20, 30);
+        ret(abi.encodeCall(p.pick, (xs, [uint8(2), 0])), abi.encode([uint64(30), 10]));
+        expectPanic(address(p), abi.encodeCall(p.pick, (xs, [uint8(0), 3])), 0x32);
+    }
+
+    function test_payrollOverflow() public {
+        Payroll.Payment[] memory ps = new Payroll.Payment[](1);
+        ps[0] = Payroll.Payment(bob, type(uint64).max);
+        expectPanic(address(p), abi.encodeCall(p.payBatch, (ps)), 0x11);
+        ret(abi.encodeCall(p.balanceOf, (bob)), abi.encode(uint64(0)));
+    }
+
+    function test_payrollBadArgs() public {
+        WidePayment[] memory ws = new WidePayment[](1);
+        ws[0] = WidePayment(bob, 2 ** 64);
+        expectRevert(address(p), abi.encodeWithSelector(p.payBatch.selector, ws), "");
+        uint256[2] memory idx = [uint256(0), 256];
+        expectRevert(address(p), abi.encodeWithSelector(p.pick.selector, history(10, 20, 0), idx), "");
+        bytes memory code = abi.encodePacked(type(Payroll).creationCode, abi.encode(WidePayment(alice, 2 ** 64)));
+        address made;
+        assembly {
+            made := create(0, add(code, 0x20), mload(code))
+        }
+        require(made == address(0), "constructor with an invalid argument reverts");
     }
 }

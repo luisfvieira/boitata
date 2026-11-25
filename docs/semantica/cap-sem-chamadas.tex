@@ -44,7 +44,8 @@ transferência.
                 $\sigma$.
         \end{itemize}
   \item \textbf{Getter:} se $\mathit{sig}$ é o getter de uma variável \kw{public} $s$, o
-        resultado é o valor no caminho dado pelos argumentos (chaves e índices). Um índice fora
+        resultado é o valor profundo ($\mathsf{prof}_S$) no caminho dado pelos argumentos
+        (chaves e índices), com os componentes que $\mathsf{G}$ seleciona. Um índice fora
         dos limites dá $\sx{falha}(\varnothing)$, sem dados, e não $\sx{Panic}(\texttt{0x32})$
         como no acesso a array dentro do código [Calls: \texttt{test\_getterOutOfBounds}].
         Getters não são \kw{payable}: com $v > 0$, o resultado também é
@@ -157,7 +158,9 @@ estado é $\sigma$, como garante a regra M3.
         que lê uma variável declarada depois vê o valor padrão [Control:
         \texttt{test\_initializationOrder}];
   \item executa-se o construtor com seus modificadores (como em M3, com os argumentos
-        traduzidos por $\mathsf{trad}$). Imutáveis são gravadas no storage como as demais
+        traduzidos por $\mathsf{trad}$ e alocados por $\mathsf{aloca}$; structs e arrays são
+        aceitos como na chamada [Abi: \texttt{test\_ctorDeepArgs}]). Um argumento inválido
+        reverte antes dos inicializadores. Imutáveis são gravadas no storage como as demais
         variáveis; antes da atribuição, valem o padrão [\texttt{test\_initializationOrder}];
   \item no sucesso, o código de $a$ passa a ser $C$. Um revert em qualquer passo deixa o
         estado $\sigma$ inalterado, e a conta não é criada.

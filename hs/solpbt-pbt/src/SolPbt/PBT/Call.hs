@@ -41,7 +41,7 @@ targetEntries w = fmap concat . traverse entriesAt
 data Call = Call
   { callSender :: Address
   , callEntry :: Entry
-  , callArgs :: [Value]
+  , callArgs :: [Dval]
   }
   deriving (Eq, Show)
 
@@ -65,9 +65,15 @@ renderCall ls (Call from e args) =
   where
     tys = entryParams (entrySig e) <> repeat TBool
 
--- | Um argumento, de acordo com o tipo do parâmetro.
-renderArg :: Labels -> Ty -> Value -> String
-renderArg ls TAddress (VInt a) = if a == 0 then "address(0)" else renderAddr ls a
-renderArg _ (TUint n) (VInt z)
+-- | Um argumento, de acordo com o tipo do parâmetro. Structs aparecem como o
+-- construtor (@Entry(alice, 3, [1, 2])@) e arrays como literais.
+renderArg :: Labels -> Ty -> Dval -> String
+renderArg ls (TMem t) d = renderArg ls t d
+renderArg ls TAddress (DVal (VInt a)) = if a == 0 then "address(0)" else renderAddr ls a
+renderArg _ (TUint n) (DVal (VInt z))
   | z == 2 ^ n - 1 = "type(uint" <> show n <> ").max"
+renderArg ls (TStruct s fs) (DTup ds) =
+  s <> "(" <> intercalate ", " (zipWith (renderArg ls) (fs <> repeat TBool) ds) <> ")"
+renderArg ls (TArray et _) (DArr ds) = "[" <> intercalate ", " (map (renderArg ls et) ds) <> "]"
+renderArg ls (TDArray et) (DArr ds) = "[" <> intercalate ", " (map (renderArg ls et) ds) <> "]"
 renderArg _ _ v = renderValue v

@@ -15,7 +15,7 @@ module SolPbt.PBT.Gen
 import Data.List (nub)
 import SolPbt.Core.World
 import SolPbt.PBT.Call
-import Test.QuickCheck (Gen, arbitrary, choose, elements, frequency)
+import Test.QuickCheck (Gen, arbitrary, choose, elements, frequency, vectorOf)
 
 -- | O que os geradores sabem do mundo.
 data GenEnv = GenEnv
@@ -28,7 +28,14 @@ data GenEnv = GenEnv
 remember :: Call -> GenEnv -> GenEnv
 remember c env = env {envUints = take dictionarySize (nub (new <> envUints env))}
   where
-    new = [z | (t, VInt z) <- zip (entryParams (entrySig (callEntry c))) (callArgs c), numeric t]
+    new = concat (zipWith scalars (entryParams (entrySig (callEntry c))) (callArgs c))
+    scalars t d = case (t, d) of
+      (TMem t', _) -> scalars t' d
+      (TStruct _ fs, DTup ds) -> concat (zipWith scalars fs ds)
+      (TArray et _, DArr ds) -> concatMap (scalars et) ds
+      (TDArray et, DArr ds) -> concatMap (scalars et) ds
+      (_, DVal (VInt z)) | numeric t -> [z]
+      _ -> []
     numeric t = case t of
       TUint _ -> True
       TInt _ -> True
@@ -46,21 +53,26 @@ genCall env entries = do
   args <- traverse (genValue env) (entryParams (entrySig e))
   pure (Call from e args)
 
--- | Um valor do tipo dado. Parâmetros de funções externas nunca são
--- mapeamentos (o type checker rejeita); para eles, devolve o padrão.
-genValue :: GenEnv -> Ty -> Gen Value
-genValue _ TBool = VBool <$> arbitrary
-genValue env (TUint n) = VInt <$> genUint (envUints env) n
-genValue env (TInt n) = VInt <$> genInt (envUints env) n
-genValue env (TBytes m) = VInt <$> genUint (envUints env) (8 * m)
-genValue env TAddress = VInt <$> genAddress env
-genValue _ (TEnum _ n) = VInt <$> frequency [(1, elements [0, n - 1]), (2, choose (0, n - 1))]
--- Parâmetros de funções externas não são de tipo referência (o type checker
--- rejeita até o incremento 3b); para eles, devolve um valor qualquer.
-genValue _ (TMapping _ _) = pure (VInt 0)
-genValue _ (TStruct _ _) = pure (VInt 0)
-genValue _ (TArray _ _) = pure (VInt 0)
-genValue _ (TDArray _) = pure (VInt 0)
+-- | Um valor profundo do tipo dado (ADR 0013): structs campo a campo, arrays
+-- fixos com o comprimento do tipo e arrays dinâmicos curtos (quase sempre
+-- até 4 elementos, às vezes vazios ou com até 10). Parâmetros de funções
+-- externas nunca são mapeamentos (o type checker rejeita); para eles, devolve
+-- o padrão.
+genValue :: GenEnv -> Ty -> Gen Dval
+genValue _ TBool = DVal . VBool <$> arbitrary
+genValue env (TUint n) = DVal . VInt <$> genUint (envUints env) n
+genValue env (TInt n) = DVal . VInt <$> genInt (envUints env) n
+genValue env (TBytes m) = DVal . VInt <$> genUint (envUints env) (8 * m)
+genValue env TAddress = DVal . VInt <$> genAddress env
+genValue _ (TEnum _ n) =
+  DVal . VInt <$> frequency [(1, elements [0, n - 1]), (2, choose (0, n - 1))]
+genValue env (TMem t) = genValue env t
+genValue env (TStruct _ fs) = DTup <$> traverse (genValue env) fs
+genValue env (TArray et n) = DArr <$> vectorOf (fromInteger n) (genValue env et)
+genValue env (TDArray et) = do
+  k <- frequency [(1, pure 0), (6, choose (1, 4)), (2, choose (5, 10))]
+  DArr <$> vectorOf k (genValue env et)
+genValue _ (TMapping _ _) = pure (DVal (VInt 0))
 
 -- | Inteiro de @n@ bits: bordas, pequenos, vizinhos do dicionário ou
 -- uniformes no intervalo todo.

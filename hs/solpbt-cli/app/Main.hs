@@ -42,7 +42,7 @@ main = do
         (Success [], tok, w) ->
           let inv = invariant "soma de balanceOf = totalSupply" $ \v ->
                 case (sumOfMapping tok "balanceOf" v, getter tok "totalSupply" [] v) of
-                  (Just s, Just (VInt t)) -> s == t
+                  (Just s, Just (DVal (VInt t))) -> s == t
                   _ -> False
           in Right (campaign w [tok] [alice, bob, 0xCA201] [inv])
                { campaignLabels = [(alice, "alice"), (bob, "bob"), (0xCA201, "carol"), (tok, "token")] }

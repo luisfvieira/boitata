@@ -53,14 +53,28 @@ shrinkCall actors c@(Call from e args) =
 
 -- | Inteiros e @bytesM@ em direção a zero; endereços em direção aos primeiros atores
 -- (um endereço que não é ator pode virar qualquer ator); @true@ vira @false@.
-shrinkValue :: [Address] -> Ty -> Value -> [Value]
-shrinkValue _ (TUint _) (VInt z) = map VInt (shrinkIntegral z)
-shrinkValue _ (TInt _) (VInt z) = map VInt (shrinkIntegral z)
-shrinkValue _ (TBytes _) (VInt z) = map VInt (shrinkIntegral z)
-shrinkValue _ (TEnum _ _) (VInt z) = map VInt (shrinkIntegral z)
-shrinkValue actors TAddress (VInt a) = map VInt (earlierActors actors a)
-shrinkValue _ TBool (VBool True) = [VBool False]
+-- Arrays dinâmicos perdem elementos (primeiro todos, depois um de cada vez);
+-- depois, em arrays e structs, cada componente é reduzido.
+shrinkValue :: [Address] -> Ty -> Dval -> [Dval]
+shrinkValue actors (TMem t) d = shrinkValue actors t d
+shrinkValue _ (TUint _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
+shrinkValue _ (TInt _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
+shrinkValue _ (TBytes _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
+shrinkValue _ (TEnum _ _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
+shrinkValue actors TAddress (DVal (VInt a)) = map (DVal . VInt) (earlierActors actors a)
+shrinkValue _ TBool (DVal (VBool True)) = [DVal (VBool False)]
+shrinkValue actors (TDArray et) (DArr ds) =
+  [DArr [] | length ds > 1]
+  <> [DArr (take i ds <> drop (i + 1) ds) | i <- [0 .. length ds - 1]]
+  <> map DArr (pointwise actors (repeat et) ds)
+shrinkValue actors (TArray et _) (DArr ds) = map DArr (pointwise actors (repeat et) ds)
+shrinkValue actors (TStruct _ fs) (DTup ds) = map DTup (pointwise actors fs ds)
 shrinkValue _ _ _ = []
+
+-- | Cada componente reduzido, um de cada vez.
+pointwise :: [Address] -> [Ty] -> [Dval] -> [[Dval]]
+pointwise actors ts ds =
+  [take i ds <> [d'] <> drop (i + 1) ds | (i, (t, d)) <- zip [0 ..] (zip ts ds), d' <- shrinkValue actors t d]
 
 -- | Ordem usada para escolher entre contraexemplos já reduzidos: primeiro o
 -- número de chamadas, depois o tamanho dos remetentes e argumentos (posição do
@@ -71,9 +85,13 @@ sequenceCost actors xs = (length xs, sum (map callCost xs))
     rank a = toInteger (length (earlierActors actors a))
     callCost (Call from e args) =
       rank from + sum (zipWith argCost (entryParams (entrySig e)) args)
-    argCost TAddress (VInt a) = rank a
-    argCost _ (VInt z) = abs z
-    argCost _ (VBool b) = if b then 1 else 0
+    argCost (TMem t) d = argCost t d
+    argCost TAddress (DVal (VInt a)) = rank a
+    argCost _ (DVal (VInt z)) = abs z
+    argCost _ (DVal (VBool b)) = if b then 1 else 0
+    argCost (TStruct _ fs) (DTup ds) = sum (zipWith argCost fs ds)
+    argCost (TArray et _) (DArr ds) = sum (map (argCost et) ds)
+    argCost (TDArray et) (DArr ds) = toInteger (length ds) + sum (map (argCost et) ds)
     argCost _ _ = 0
 
 earlierActors :: [Address] -> Address -> [Address]
