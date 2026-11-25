@@ -32,8 +32,12 @@ Notation "'opt!' x := e 'in' k" :=
   (match e with Some x => k | None => Stuck end)
   (at level 200, x name, e at level 100, k at level 200).
 
-Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
-    {struct fuel} : result (xres value * state) :=
+(** O fuel basta para uma alocação ou cópia de custo [c] (seção
+    "Fidelidade", item "Alocação de memória"). *)
+Definition afford (fuel : nat) (c : Z) : bool := c <=? Z.of_nat fuel.
+
+Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
+    {struct fuel} : result (xres value * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
@@ -123,8 +127,11 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
         match r with
         | (XRev err, sg1) => Ok (XRev err, sg1)
         | (XOk (VPtr s ks), sg1) =>
-            opt! sv := read_storage sg1 (fr_this F) s ks in
+            opt! sv := read_storage (ms_st sg1) (fr_this F) s ks in
             opt! len := sv_length sv in
+            Ok (XOk (VInt len), sg1)
+        | (XOk (VRef r0), sg1) =>
+            opt! len := h_length (ms_heap sg1) r0 in
             Ok (XOk (VInt len), sg1)
         | (XOk _, _) => Stuck
         end
@@ -140,11 +147,48 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
             | (XOk _, _) => Stuck
             end
         end
+    | EToMem t e1 =>
+        let! r := eval_e n F rho sg e1 in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VPtr s ks), sg1) =>
+            opt! sv := read_storage (ms_st sg1) (fr_this F) s ks in
+            if afford n (sv_cost t sv) then
+              match alloc_sv t sv (ms_heap sg1) with
+              | Some (v, h') => Ok (XOk v, mkMS h' (ms_st sg1))
+              | None => Stuck
+              end
+            else OutOfFuel
+        | (XOk _, _) => Stuck
+        end
+    | EStruct t args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk vs, sg1) =>
+            match h_alloc (HObj t vs) (ms_heap sg1) with
+            | (r0, h') => Ok (XOk (VRef r0), mkMS h' (ms_st sg1))
+            end
+        end
+    | ENew t e1 =>
+        let! r := eval_e n F rho sg e1 in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VInt k), sg1) =>
+            if alloc_ok k then
+              if afford n (new_cost t k) then
+                match alloc_new t k (ms_heap sg1) with
+                | (v, h') => Ok (XOk v, mkMS h' (ms_st sg1))
+                end
+              else OutOfFuel
+            else Ok (XRev (RPanic panic_alloc), sg1)
+        | (XOk _, _) => Stuck
+        end
     end
   end
 
-with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
-    {struct fuel} : result (xres place * state) :=
+with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
+    {struct fuel} : result (xres place * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
@@ -169,6 +213,7 @@ with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
         match r1 with
         | (XRev err, sg1) => Ok (XRev err, sg1)
         | (XOk (VPtr s ks), sg1) => Ok (XOk (PSt s (ks ++ [SelField i])), sg1)
+        | (XOk (VRef r0), sg1) => Ok (XOk (PMem r0 (Z.of_nat i)), sg1)
         | (XOk _, _) => Stuck
         end
     | EArrIdx e1 e2 =>
@@ -180,9 +225,19 @@ with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
             match r2 with
             | (XRev err, sg2) => Ok (XRev err, sg2)
             | (XOk (VInt i), sg2) =>
-                opt! sv := read_storage sg2 (fr_this F) s ks in
+                opt! sv := read_storage (ms_st sg2) (fr_this F) s ks in
                 opt! len := sv_length sv in
                 if (0 <=? i) && (i <? len) then Ok (XOk (PSt s (ks ++ [SelIdx i])), sg2)
+                else Ok (XRev (RPanic panic_index), sg2)
+            | (XOk _, _) => Stuck
+            end
+        | (XOk (VRef r0), sg1) =>
+            let! r2 := eval_e n F rho sg1 e2 in
+            match r2 with
+            | (XRev err, sg2) => Ok (XRev err, sg2)
+            | (XOk (VInt i), sg2) =>
+                opt! len := h_length (ms_heap sg2) r0 in
+                if (0 <=? i) && (i <? len) then Ok (XOk (PMem r0 i), sg2)
                 else Ok (XRev (RPanic panic_index), sg2)
             | (XOk _, _) => Stuck
             end
@@ -192,8 +247,8 @@ with eval_p (fuel : nat) (F : frame) (rho : locals) (sg : state) (e : expr)
     end
   end
 
-with eval_l (fuel : nat) (F : frame) (rho : locals) (sg : state) (es : list expr)
-    {struct fuel} : result (xres (list value) * state) :=
+with eval_l (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (es : list expr)
+    {struct fuel} : result (xres (list value) * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
@@ -213,29 +268,37 @@ with eval_l (fuel : nat) (F : frame) (rho : locals) (sg : state) (es : list expr
     end
   end
 
-with call (fuel : nat) (F : frame) (sg : state) (f : ident) (vs : list value)
-    {struct fuel} : result (xres (list value) * state) :=
+with call (fuel : nat) (F : frame) (sg : mstate) (f : ident) (vs : list value)
+    {struct fuel} : result (xres (list value) * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
     opt! fd := find_fun (c_funs (fr_contract F)) f in
-    opt! rho0 := init_locals (fd_params fd) (fd_rets fd) vs in
-    let! r := exec_s n F (map fst (fd_rets fd)) rho0 sg (SBlock (fd_body fd)) in
+    if afford n (rets_cost (fd_rets fd)) then
+    opt! p := init_locals (fd_params fd) (fd_rets fd) vs (ms_heap sg) in
+    let (rho0, h0) := p in
+    let! r := exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg)) (SBlock (fd_body fd)) in
     match r with
     | (ONorm, rhof, sg') | (ORet, rhof, sg') =>
         opt! rets := get_rets rhof (fd_rets fd) in Ok (XOk rets, sg')
     | (ORev err, _, sg') => Ok (XRev err, sg')
     | (OBrk, _, _) | (OCont, _, _) => Stuck
     end
+    else OutOfFuel
   end
 
-with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : state)
-    (s : stmt) {struct fuel} : result (outcome * locals * state) :=
+with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : mstate)
+    (s : stmt) {struct fuel} : result (outcome * locals * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
     match s with
-    | SDecl t x None => Ok (ONorm, SMap.set rho x (zero_value t), sg)
+    | SDecl t x None =>
+        if afford n (local_cost t) then
+          match local_zero t (ms_heap sg) with
+          | (v, h') => Ok (ONorm, SMap.set rho x v, mkMS h' (ms_st sg))
+          end
+        else OutOfFuel
     | SDecl _ x (Some e) =>
         let! r := eval_e n F rho sg e in
         match r with
@@ -331,10 +394,12 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : stat
         match r with
         | (XRev err, sg1) => Ok (ORev err, rho, sg1)
         | (XOk l, sg1) =>
-            match delete F rho sg1 l with
-            | Some (rho', sg2) => Ok (ONorm, rho', sg2)
-            | None => Stuck
-            end
+            if afford n (delete_cost rho sg1 l) then
+              match delete F rho sg1 l with
+              | Some (rho', sg2) => Ok (ONorm, rho', sg2)
+              | None => Stuck
+              end
+            else OutOfFuel
         end
     | SPush lv oe =>
         let! r := eval_e n F rho sg lv in
@@ -343,12 +408,12 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : stat
         | (XOk (VPtr s ks), sg1) =>
             match oe with
             | None =>
-                opt! sv := read_storage sg1 (fr_this F) s ks in
+                opt! sv := read_storage (ms_st sg1) (fr_this F) s ks in
                 match push_sv None sv with
                 | Some None => Ok (ORev (RPanic panic_alloc), rho, sg1)
                 | Some (Some sv') =>
-                    opt! sg2 := update_storage sg1 (fr_this F) s ks (fun _ => Some sv') in
-                    Ok (ONorm, rho, sg2)
+                    opt! st2 := update_storage (ms_st sg1) (fr_this F) s ks (fun _ => Some sv') in
+                    Ok (ONorm, rho, mkMS (ms_heap sg1) st2)
                 | None => Stuck
                 end
             | Some e =>
@@ -357,12 +422,12 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : stat
                 | (XRev err, sg2) => Ok (ORev err, rho, sg2)
                 | (XOk v, sg2) =>
                     opt! y := src_sval F sg2 v in
-                    opt! sv := read_storage sg2 (fr_this F) s ks in
+                    opt! sv := read_storage (ms_st sg2) (fr_this F) s ks in
                     match push_sv (Some y) sv with
                     | Some None => Ok (ORev (RPanic panic_alloc), rho, sg2)
                     | Some (Some sv') =>
-                        opt! sg3 := update_storage sg2 (fr_this F) s ks (fun _ => Some sv') in
-                        Ok (ONorm, rho, sg3)
+                        opt! st3 := update_storage (ms_st sg2) (fr_this F) s ks (fun _ => Some sv') in
+                        Ok (ONorm, rho, mkMS (ms_heap sg2) st3)
                     | None => Stuck
                     end
                 end
@@ -374,12 +439,12 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : stat
         match r with
         | (XRev err, sg1) => Ok (ORev err, rho, sg1)
         | (XOk (VPtr s ks), sg1) =>
-            opt! sv := read_storage sg1 (fr_this F) s ks in
+            opt! sv := read_storage (ms_st sg1) (fr_this F) s ks in
             match pop_sv sv with
             | Some None => Ok (ORev (RPanic panic_pop), rho, sg1)
             | Some (Some sv') =>
-                opt! sg2 := update_storage sg1 (fr_this F) s ks (fun _ => Some sv') in
-                Ok (ONorm, rho, sg2)
+                opt! st2 := update_storage (ms_st sg1) (fr_this F) s ks (fun _ => Some sv') in
+                Ok (ONorm, rho, mkMS (ms_heap sg1) st2)
             | None => Stuck
             end
         | (XOk _, _) => Stuck
@@ -387,8 +452,8 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : stat
     end
   end
 
-with exec_ss (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : state)
-    (ss : list stmt) {struct fuel} : result (outcome * locals * state) :=
+with exec_ss (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : mstate)
+    (ss : list stmt) {struct fuel} : result (outcome * locals * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
@@ -405,8 +470,8 @@ with exec_ss (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : sta
 
 (** ** Implantação e transações *)
 
-Fixpoint exec_inits_i (fuel : nat) (F : frame) (sg : state) (vds : list var_decl)
-    : result (xres unit * state) :=
+Fixpoint exec_inits_i (fuel : nat) (F : frame) (sg : mstate) (vds : list var_decl)
+    : result (xres unit * mstate) :=
   match vds with
   | [] => Ok (XOk tt, sg)
   | vd :: vds' =>
@@ -417,14 +482,14 @@ Fixpoint exec_inits_i (fuel : nat) (F : frame) (sg : state) (vds : list var_decl
           match r with
           | (XRev err, sg1) => Ok (XRev err, sg1)
           | (XOk v, sg1) =>
-              opt! sg2 := write_storage sg1 (fr_this F) (vd_name vd) [] v in
-              exec_inits_i fuel F sg2 vds'
+              opt! st2 := write_storage (ms_st sg1) (fr_this F) (vd_name vd) [] v in
+              exec_inits_i fuel F (mkMS (ms_heap sg1) st2) vds'
           end
       end
   end.
 
-Definition exec_ctor_i (fuel : nat) (F : frame) (sg : state) (oc : option ctor_decl)
-    (vs : list value) : result (xres unit * state) :=
+Definition exec_ctor_i (fuel : nat) (F : frame) (sg : mstate) (oc : option ctor_decl)
+    (vs : list value) : result (xres unit * mstate) :=
   match oc with
   | None => match vs with [] => Ok (XOk tt, sg) | _ :: _ => Stuck end
   | Some cd =>
@@ -452,9 +517,9 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
         | None => Ok (TxReverted RNone, sg)
         | Some (EntFun fd) =>
             if args_ok (fd_params fd) args then
-              let! r := call fuel (mkFrame to C from b) sg f args in
+              let! r := call fuel (mkFrame to C from b) (mkMS empty_heap sg) f args in
               match r with
-              | (XOk rets, sg') => Ok (TxSuccess rets, sg')
+              | (XOk rets, sg') => Ok (TxSuccess rets, ms_st sg')
               | (XRev err, _) => Ok (TxReverted err, sg)
               end
             else Ok (TxReverted RNone, sg)
@@ -477,7 +542,8 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
             else
               let F := mkFrame a C from b in
               let! r := exec_inits_i fuel F
-                          (ZMap.set sg a (mkAccount None (default_storage (c_vars C))))
+                          (mkMS empty_heap
+                             (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))))
                           (c_vars C) in
               match r with
               | (XRev err, _) => Ok (TxReverted err, sg)
@@ -485,7 +551,7 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
                   let! r' := exec_ctor_i fuel F sg1 (c_ctor C) args in
                   match r' with
                   | (XRev err, _) => Ok (TxReverted err, sg)
-                  | (XOk _, sg2) => Ok (TxSuccess [], set_code sg2 a c)
+                  | (XOk _, sg2) => Ok (TxSuccess [], set_code (ms_st sg2) a c)
                   end
               end
         end

@@ -16,7 +16,12 @@
       ([SyNamed]); campos são acessados pelo nome e membros de enum por
       [E.V].
 
-    O fragmento é o da forma anotada (M1 e os incrementos 1 e 3a da F3b).
+    - [SyMem t] marca uma local, um parâmetro ou um retorno em [memory]; um
+      tipo referência sem marcador é um ponteiro de storage. O construtor de
+      struct [S(e1, ..., en)] chega como uma chamada ([SxCall]) com o nome
+      da struct.
+
+    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a e 3b da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -37,7 +42,8 @@ Inductive sty : Type :=
 | SyMapping (k v : sty)
 | SyNamed (x : ident)                    (** struct ou enum declarado no contrato *)
 | SyArray (t : sty) (n : Z)
-| SyDArray (t : sty).
+| SyDArray (t : sty)
+| SyMem (t : sty).                       (** [t memory] *)
 
 (** ** Expressões *)
 
@@ -59,7 +65,8 @@ Inductive sexpr : Type :=
 | SxField (e : sexpr) (fl : ident)       (** [e.fl] *)
 | SxEnumVal (en v : ident)               (** [E.V] *)
 | SxLength (e : sexpr)                   (** [e.length] de um array *)
-| SxCall (f : ident) (args : list sexpr).
+| SxCall (f : ident) (args : list sexpr)  (** chamada interna ou construtor de struct *)
+| SxNew (t : sty) (e : sexpr).           (** [new t[](e)] *)
 
 (** ** Comandos *)
 
@@ -148,6 +155,7 @@ Section SexprInd.
   Hypothesis HEnumVal : forall en v, P (SxEnumVal en v).
   Hypothesis HLength : forall e, P e -> P (SxLength e).
   Hypothesis HCall : forall f args, Forall P args -> P (SxCall f args).
+  Hypothesis HNew : forall t e, P e -> P (SxNew t e).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
     match e with
@@ -175,6 +183,7 @@ Section SexprInd.
               | [] => Forall_nil P
               | a :: l' => Forall_cons a (sexpr_ind' a) (go l')
               end) args)
+    | SxNew t e1 => HNew t e1 (sexpr_ind' e1)
     end.
 End SexprInd.
 

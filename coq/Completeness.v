@@ -20,7 +20,29 @@ Combined Scheme sem_mutind from eval_expr_mut, eval_place_mut, eval_list_mut,
 Definition eventually {A : Type} (f : nat -> result A) (a : A) : Prop :=
   exists n, forall m, n <= m -> f m = Ok a.
 
-(** Escolhe como fuel [S] da soma dos fuels das hipóteses de indução. *)
+Lemma afford_ge : forall k c, (Z.to_nat c <= k)%nat -> afford k c = true.
+Proof. intros. unfold afford. apply Z.leb_le. lia. Qed.
+
+(** O fuel extra que uma alocação ou cópia cobra ([afford]). *)
+Ltac extra_fuel :=
+  match goal with
+  | H : read_storage _ _ _ _ = Some ?sv
+    |- eventually (fun m => eval_e m _ _ _ (EToMem ?t _)) _ =>
+      constr:(Z.to_nat (sv_cost t sv))
+  | H : alloc_ok ?k = true |- eventually (fun m => eval_e m _ _ _ (ENew ?t _)) _ =>
+      constr:(Z.to_nat (new_cost t k))
+  | |- eventually (fun m => exec_s m _ _ _ _ (SDecl ?t _ None)) _ =>
+      constr:(Z.to_nat (local_cost t))
+  | H : find_fun _ ?f = Some ?fd |- eventually (fun m => call m _ _ ?f _) _ =>
+      constr:(Z.to_nat (rets_cost (fd_rets fd)))
+  | H : eval_place _ ?rho _ _ (XOk ?l) ?sg1
+    |- eventually (fun m => exec_s m _ _ ?rho _ (SDelete _)) _ =>
+      constr:(Z.to_nat (delete_cost rho sg1 l))
+  | _ => constr:(0%nat)
+  end.
+
+(** Escolhe como fuel [S] da soma dos fuels das hipóteses de indução e do
+    custo de uma alocação. *)
 Ltac sum_fuels :=
   let rec go acc :=
     lazymatch goal with
@@ -29,7 +51,8 @@ Ltac sum_fuels :=
         destruct H as [n Hn]; go (n + acc)%nat
     | _ => exists (S acc)
     end in
-  go 0%nat.
+  let x := extra_fuel in
+  go x.
 
 Ltac comp_tac :=
   intros;
@@ -47,6 +70,8 @@ Ltac comp_tac :=
           | H : ?x = None |- context [?x] => rewrite H
           | H : ?x = true |- context [?x] => rewrite H
           | H : ?x = false |- context [?x] => rewrite H
+          | H : ?x = (_, _) |- context [?x] => rewrite H
+          | |- context [afford ?k ?c] => rewrite (afford_ge k c) by lia
           end; simpl);
   try match goal with H : ?o <> ONorm |- _ => destruct o; try contradiction end;
   try reflexivity.
@@ -68,6 +93,9 @@ Proof.
   intro F. apply sem_mutind; comp_tac.
   (* S_WhileT: o ∈ {norm, cont} *)
   all: try (destruct o; simpl in *; try discriminate; rewrite Hn by lia; reflexivity).
+  (* E_Struct: [simpl] expande [h_alloc] no interpretador. *)
+  all: match goal with H : h_alloc _ _ = (_, _) |- _ =>
+         unfold h_alloc in H; injection H as <- <-; reflexivity end.
 Qed.
 
 Section Corollaries.

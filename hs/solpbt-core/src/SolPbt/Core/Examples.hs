@@ -12,6 +12,7 @@ module SolPbt.Core.Examples
   , myTokenM1Unchecked
   , valueTypes
   , registry
+  , ledger
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -22,12 +23,14 @@ module SolPbt.Core.Examples
   , valueTypesSource
     -- ** Arrays, structs e enums em storage (incremento 3a da F3b)
   , registrySource
+    -- ** Memória (incremento 3b da F3b)
+  , ledgerSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
-myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry
+myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger
   :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
@@ -35,6 +38,7 @@ myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
 myTokenM1Unchecked = elaborated myTokenM1UncheckedSource
 valueTypes = elaborated valueTypesSource
 registry = elaborated registrySource
+ledger = elaborated ledgerSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -217,3 +221,72 @@ registrySource = contractT "Registry"
   where
     lastIndex = sub (lengthE (st "tasks")) (lit 1)
     task i = st "tasks" ! var i
+
+-- | @examples/Ledger.sol@: memória (incremento 3b da F3b, ADR 0012).
+ledgerSource :: Scontract
+ledgerSource = contractT "Ledger"
+  [ struct "Entry" [("who", addressT), ("amount", uintN 64), ("tags", arrayOf uint8 2)] ]
+  []
+  [ stateVar Internal (dynArray entry) "entries" Nothing
+  , stateVar Internal entry "best" Nothing
+  ]
+  [ fun "make" [("amount", uintN 64), ("tag", uint8)] [("e", memory entry)] Internal View
+      [ field (var "e") "who" =: sender
+      , field (var "e") "amount" =: var "amount"
+      , field (var "e") "tags" ! lit 0 =: var "tag"
+      ]
+  , fun "record" [("amount", uintN 64), ("tag", uint8)] [] Public Nonpayable
+      [ decl (memory entry) "e" (callE "make" [var "amount", var "tag"])
+      , push (st "entries") (var "e")
+      , ifThen (gt (field (var "e") "amount") (field (st "best") "amount"))
+          [ st "best" =: var "e" ]
+      ]
+  , fun "total" [] [("sum", uint256)] Public View
+      [ decl (memory (dynArray entry)) "all" (st "entries")
+      , decl uint256 "i" (lit 0)
+      , while (lt (var "i") (lengthE (var "all")))
+          [ var "sum" +=: field (var "all" ! var "i") "amount"
+          , var "i" +=: lit 1
+          ]
+      ]
+  , fun "bump" [("e", memory entry), ("by", uintN 64)] [] Internal Pure
+      [ field (var "e") "amount" +=: var "by" ]
+  , fun "boosted" [("i", uint256), ("by", uintN 64)] [("", uintN 64)] Public View
+      [ decl (memory entry) "e" (st "entries" ! var "i")
+      , callS "bump" [var "e", var "by"]
+      , ret (field (var "e") "amount")
+      ]
+  , fun "amountOf" [("i", uint256)] [("", uintN 64)] Public View
+      [ ret (field (st "entries" ! var "i") "amount") ]
+  , fun "tagSum" [("n", uint256)] [("s", uint256)] Public View
+      [ decl (memory (dynArray uint8)) "tags" (new uint8 (var "n"))
+      , decl uint256 "i" (lit 0)
+      , while (andE (lt (var "i") (var "n")) (lt (var "i") (lengthE (st "entries"))))
+          [ var "tags" ! var "i" =: field (st "entries" ! var "i") "tags" ! lit 0
+          , var "i" +=: lit 1
+          ]
+      , var "i" =: lit 0
+      , while (lt (var "i") (lengthE (var "tags")))
+          [ var "s" +=: var "tags" ! var "i"
+          , var "i" +=: lit 1
+          ]
+      ]
+  , fun "aliasing" [("a", uintN 64)] [("", uintN 64)] Public Pure
+      [ decl0 (memory (arrayOf uint8 2)) "t"
+      , var "t" ! lit 0 =: lit 7
+      , decl (memory entry) "x" (structE "Entry" [addressZero, var "a", var "t"])
+      , decl (memory entry) "y" (var "x")
+      , field (var "y") "amount" +=: lit 1
+      , var "t" ! lit 1 =: lit 9
+      , delete (field (var "y") "tags")
+      , ret (add (add (field (var "x") "amount") (field (var "x") "tags" ! lit 0))
+                 (var "t" ! lit 1))
+      ]
+  , fun "bestAmount" [] [("", uintN 64)] Public View [ ret (field (st "best") "amount") ]
+  , fun "bestWho" [] [("", addressT)] Public View [ ret (field (st "best") "who") ]
+  , fun "resetBest" [] [] Public Nonpayable [ delete (st "best") ]
+  , fun "count" [] [("", uint256)] Public View [ ret (lengthE (st "entries")) ]
+  ]
+  Nothing
+  where
+    entry = named "Entry"

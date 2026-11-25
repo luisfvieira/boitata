@@ -62,9 +62,31 @@ Definition lit_index_ok (m : Z) (e : expr) : bool :=
   | _ => true
   end.
 
+(** ** Localização (ADR 0012)
+
+    [TMem τ] é uma referência para um objeto em memória; um tipo referência
+    sem marcador está em storage. Os componentes de um objeto em memória têm
+    os tipos [mem_of τ_i]. *)
+Definition is_mem (t : ty) : bool := match t with TMem _ => true | _ => false end.
+
 (** O tipo dos elementos de um array. *)
 Definition elem_ty (t : ty) : option ty :=
-  match t with TArray et _ | TDArray et => Some et | _ => None end.
+  match t with
+  | TArray et _ | TDArray et => Some et
+  | TMem (TArray et _) | TMem (TDArray et) => Some (mem_of et)
+  | _ => None
+  end.
+
+(** O tipo do campo [i] de uma struct. *)
+Definition field_ty (t : ty) (i : nat) : option ty :=
+  match t with
+  | TStruct _ fs => nth_error fs i
+  | TMem (TStruct _ fs) => option_map mem_of (nth_error fs i)
+  | _ => None
+  end.
+
+(** Ler um componente de storage exige [view]; de memória, não. *)
+Definition loc_mut (t : ty) : mut := if is_mem t then MPure else MView.
 
 (** [temMap(τ)]: [τ] é ou contém um mapeamento. *)
 Fixpoint has_map (t : ty) : bool :=
@@ -73,7 +95,19 @@ Fixpoint has_map (t : ty) : bool :=
   | TStruct _ fs =>
       (fix go (l : list ty) : bool :=
          match l with [] => false | t1 :: l' => has_map t1 || go l' end) fs
-  | TArray et _ | TDArray et => has_map et
+  | TArray et _ | TDArray et | TMem et => has_map et
+  | _ => false
+  end.
+
+Definition is_struct (t : ty) : bool := match t with TStruct _ _ => true | _ => false end.
+
+(** [τ] contém um array de structs (R-STRUCT-ARRAY-COPY). *)
+Fixpoint has_struct_array (t : ty) : bool :=
+  match t with
+  | TStruct _ fs =>
+      (fix go (l : list ty) : bool :=
+         match l with [] => false | t1 :: l' => has_struct_array t1 || go l' end) fs
+  | TArray et _ | TDArray et => is_struct et || has_struct_array et
   | _ => false
   end.
 
@@ -81,30 +115,45 @@ Fixpoint has_map (t : ty) : bool :=
     referência sem mapeamentos (copiados com [atrib]). *)
 Definition copyable (t : ty) : bool := is_value_type t || negb (has_map t).
 
+(** Tipos que podem estar em memória: referências bem formadas sem
+    mapeamentos. *)
+Definition mem_ok (t : ty) : bool :=
+  wf_ty t && negb (is_value_type t) && negb (has_map t).
+
+(** Tipos de locais, parâmetros e retornos: os de storage (tipos valor e
+    ponteiros) e os em memória. *)
+Definition wf_lty (t : ty) : bool :=
+  match t with TMem t1 => mem_ok t1 | _ => wf_ty t end.
+
 Definition ext_only (v : visibility) : bool :=
   match v with External => true | _ => false end.
 
 (** ** Disciplina de efeitos (seção "Disciplina de efeitos")
 
     [eff e]: [e] contém uma chamada interna a uma função que modifica o
-    estado (no M1 não há parâmetros em memory). [est e]: o valor de [e] não
-    pode ser alterado pelo efeito de outra expressão do mesmo quadro. *)
+    estado ou que tem um parâmetro em memória (mesmo [pure], ela pode alterar
+    o conteúdo de um argumento). [est e]: o valor de [e] não pode ser alterado
+    pelo efeito de outra expressão do mesmo quadro. *)
 
 Definition fun_eff (C : contract) (f : ident) : bool :=
   match find_fun (c_funs C) f with
-  | Some fd => match fd_mut fd with Nonpayable => true | _ => false end
+  | Some fd =>
+      match fd_mut fd with Nonpayable => true | _ => false end
+      || existsb (fun p => is_mem (snd p)) (fd_params fd)
   | None => false
   end.
 
 Fixpoint eff (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => false
-  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 => eff C e1
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1 =>
+      eff C e1
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2
   | EArrIdx e1 e2 =>
       eff C e1 || eff C e2
   | ECond e0 e1 e2 => eff C e0 || eff C e1 || eff C e2
   | ECall f args => fun_eff C f || existsb (eff C) args
+  | EStruct _ args => existsb (eff C) args
   end.
 
 Fixpoint est (e : expr) : bool :=
@@ -113,7 +162,8 @@ Fixpoint est (e : expr) : bool :=
   | EUn _ _ _ e1 | EConv _ _ e1 => est e1
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EByteAt _ e1 e2 => est e1 && est e2
   | ECond e0 e1 e2 => est e0 && est e1 && est e2
-  | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ | ELength _ | ECall _ _ => false
+  | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ | ELength _ | ECall _ _
+  | EToMem _ _ | EStruct _ _ | ENew _ _ => false
   end.
 
 (** R-EFFECTS num grupo: no máximo um membro com efeito, e, se houver um,
@@ -127,12 +177,13 @@ Definition group_ok (C : contract) (g : list expr) : bool :=
 Fixpoint effects_ok (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => true
-  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 => effects_ok C e1
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1 =>
+      effects_ok C e1
   | EBin _ _ _ e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 | EArrIdx e1 e2 =>
       group_ok C [e1; e2] && effects_ok C e1 && effects_ok C e2
   | EAnd e1 e2 | EOr e1 e2 => effects_ok C e1 && effects_ok C e2
   | ECond e0 e1 e2 => effects_ok C e0 && effects_ok C e1 && effects_ok C e2
-  | ECall _ args => group_ok C args && forallb (effects_ok C) args
+  | ECall _ args | EStruct _ args => group_ok C args && forallb (effects_ok C) args
   end.
 
 (** ** Nomes (R-SHADOW e F-Contrato)
@@ -209,21 +260,37 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     elem_ty t = Some et ->
     has_type C u G e1 t mu1 ->
     has_type C u G e2 (TUint 256) mu2 ->
-    has_type C u G (EArrIdx e1 e2) et (mut_join (mut_join mu1 mu2) MView)
-| T_Field : forall e i s fs t mu,
-    nth_error fs i = Some t ->
-    has_type C u G e (TStruct s fs) mu ->
-    has_type C u G (EField e i) t (mut_join mu MView)
+    has_type C u G (EArrIdx e1 e2) et (mut_join (mut_join mu1 mu2) (loc_mut t))
+| T_Field : forall e i t ft mu,
+    field_ty t i = Some ft ->
+    has_type C u G e t mu ->
+    has_type C u G (EField e i) ft (mut_join mu (loc_mut t))
 | T_Length : forall e t et mu,
     elem_ty t = Some et ->
     has_type C u G e t mu ->
-    has_type C u G (ELength e) (TUint 256) (mut_join mu MView)
+    has_type C u G (ELength e) (TUint 256) (mut_join mu (loc_mut t))
 | T_Call : forall f args fd y t mu,
     find_fun (c_funs C) f = Some fd ->
     ext_only (fd_vis fd) = false ->
     fd_rets fd = [(y, t)] ->
     args_typed C u G args (map snd (fd_params fd)) mu ->
     has_type C u G (ECall f args) t (mut_join mu (mut_of (fd_mut fd)))
+(** [passa] de storage para memória (explícita na forma anotada). Como no
+    solc, a cópia em si não exige [view]: só o acesso a um membro através de
+    um ponteiro de storage exige ([type/pure-storage-pointer],
+    [accept/29-memory]). *)
+| T_ToMem : forall e t mu,
+    mem_ok t = true ->
+    has_type C u G e t mu ->
+    has_type C u G (EToMem t e) (TMem t) mu
+| T_Struct : forall s fs args mu,
+    mem_ok (TStruct s fs) = true ->
+    args_typed C u G args (map mem_of fs) mu ->
+    has_type C u G (EStruct (TStruct s fs) args) (TMem (TStruct s fs)) mu
+| T_New : forall et e mu,
+    mem_ok (TDArray et) = true ->
+    has_type C u G e (TUint 256) mu ->
+    has_type C u G (ENew et e) (TMem (TDArray et)) mu
 
 with args_typed (C : contract) (u : bool) (G : tenv)
   : list expr -> list ty -> mut -> Prop :=
@@ -240,13 +307,17 @@ Combined Scheme typing_mutind from has_type_mut, args_typed_mut.
 (** ** Alvos de atribuição: [lv_type C unck Γ lv τ k μ]
 
     Caminhos a partir de uma variável (R-LVALUE); as chaves e os índices não
-    têm efeito (L-Idx). A escrita num alvo de storage é [mut]. Uma local de
-    tipo referência é um ponteiro de storage: atribuir a ela reaponta o
-    ponteiro ([KLocal]); atribuir a um campo ou elemento escreve no storage. *)
+    têm efeito (L-Idx). A escrita num alvo de storage é [mut]. Atribuir a uma
+    local a liga ([KLocal]): um ponteiro de storage é reapontado, e uma
+    referência de memória é compartilhada. Atribuir a um campo ou elemento
+    escreve no storage ([KStore]) ou na memória ([KMem]), conforme a base. *)
 
-Inductive lkind : Type := KLocal | KStore.
+Inductive lkind : Type := KLocal | KStore | KMem.
 
-Definition wr (k : lkind) : mut := match k with KLocal => MPure | KStore => MMut end.
+Definition wr (k : lkind) : mut :=
+  match k with KLocal | KMem => MPure | KStore => MMut end.
+
+Definition kind_of (t : ty) : lkind := if is_mem t then KMem else KStore.
 
 Inductive lv_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> lkind -> mut -> Prop :=
 | LT_Var : forall x t,
@@ -265,11 +336,36 @@ Inductive lv_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> lkind -> 
     lv_type C u G lv t k mu1 ->
     has_type C u G e (TUint 256) mu2 ->
     eff C e = false ->
-    lv_type C u G (EArrIdx lv e) et KStore (mut_join (mut_join mu1 mu2) MView)
-| LT_Field : forall lv i s fs t k mu,
-    nth_error fs i = Some t ->
-    lv_type C u G lv (TStruct s fs) k mu ->
-    lv_type C u G (EField lv i) t KStore (mut_join mu MView).
+    lv_type C u G (EArrIdx lv e) et (kind_of t) (mut_join (mut_join mu1 mu2) (loc_mut t))
+| LT_Field : forall lv i t ft k mu,
+    field_ty t i = Some ft ->
+    lv_type C u G lv t k mu ->
+    lv_type C u G (EField lv i) ft (kind_of t) (mut_join mu (loc_mut t)).
+
+(** A origem [te] de uma atribuição a um alvo de tipo [t]: o próprio tipo
+    (um alvo de storage exige um tipo copiável), ou, num alvo de storage, o
+    tipo em memória correspondente (cópia de memória para storage, sem array
+    de structs: R-STRUCT-ARRAY-COPY). *)
+Definition assign_ok (k : lkind) (t te : ty) : bool :=
+  match k with
+  | KStore =>
+      (ty_eqb te t && copyable t) || (ty_eqb te (TMem t) && negb (has_struct_array t))
+  | KLocal | KMem => ty_eqb te t
+  end.
+
+Arguments assign_ok : simpl never.
+
+(** [delete]: um alvo de storage ou de memória, ou uma local de tipo valor ou
+    em memória (não um ponteiro de storage). *)
+Definition delete_ok (k : lkind) (t : ty) : bool :=
+  match k with
+  | KStore | KMem => true
+  | KLocal => is_value_type t || is_mem t
+  end.
+
+(** Declaração sem inicializador: tipo valor, ou tipo em memória (um objeto
+    novo zerado). *)
+Definition decl0_ok (t : ty) : bool := wf_vty t || (is_mem t && wf_lty t).
 
 Definition is_simple (lv : expr) : bool :=
   match lv with EVar _ | EState _ => true | _ => false end.
@@ -285,18 +381,18 @@ Inductive wt_stmt (P : program) (C : contract)
   : kctx -> tenv -> stmt -> tenv -> mut -> Prop :=
 | W_Decl0 : forall k G t x,
     fresh P C G x ->
-    wf_vty t = true ->
+    decl0_ok t = true ->
     wt_stmt P C k G (SDecl t x None) (SMap.set G x t) MPure
 | W_Decl : forall k G t x e mu,
     fresh P C G x ->
-    wf_ty t = true ->
+    wf_lty t = true ->
     has_type C (k_unck k) G e t mu ->
     effects_ok C e = true ->
     wt_stmt P C k G (SDecl t x (Some e)) (SMap.set G x t) mu
-| W_Assign : forall k G lv e t kd mu1 mu2,
+| W_Assign : forall k G lv e t te kd mu1 mu2,
     lv_type C (k_unck k) G lv t kd mu1 ->
-    (kd = KLocal \/ copyable t = true) ->
-    has_type C (k_unck k) G e t mu2 ->
+    assign_ok kd t te = true ->
+    has_type C (k_unck k) G e te mu2 ->
     effects_ok C e = true ->
     (eff C e = true -> is_simple lv = true) ->
     wt_stmt P C k G (SAssign lv e) G (mut_join (mut_join mu1 mu2) (wr kd))
@@ -354,16 +450,16 @@ Inductive wt_stmt (P : program) (C : contract)
     wt_stmt P C k G (SAssert e) G mu
 | W_Delete : forall k G lv t kd mu,
     lv_type C (k_unck k) G lv t kd mu ->
-    (kd = KStore \/ is_value_type t = true) ->
+    delete_ok kd t = true ->
     (forall kt vt, t <> TMapping kt vt) ->
     wt_stmt P C k G (SDelete lv) G (mut_join mu (wr kd))
 | W_Push0 : forall k G lv et kd mu,
     lv_type C (k_unck k) G lv (TDArray et) kd mu ->
     wt_stmt P C k G (SPush lv None) G (mut_join mu MMut)
-| W_Push : forall k G lv et kd mu e mu',
+| W_Push : forall k G lv et te kd mu e mu',
     lv_type C (k_unck k) G lv (TDArray et) kd mu ->
-    copyable et = true ->
-    has_type C (k_unck k) G e et mu' ->
+    assign_ok KStore et te = true ->
+    has_type C (k_unck k) G e te mu' ->
     effects_ok C e = true ->
     (eff C e = true -> is_simple lv = true) ->
     wt_stmt P C k G (SPush lv (Some e)) G (mut_join (mut_join mu mu') MMut)
@@ -393,9 +489,10 @@ Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
   end.
 
 (** Parâmetros e retornos: nomes distintos e livres e tipos bem formados.
-    Retornos e parâmetros de funções públicas são tipos valor; funções
-    [internal]/[private] também aceitam ponteiros de storage como parâmetros
-    (R-STORAGE-RETURN proíbe retornos em storage). *)
+    Retornos e parâmetros de funções públicas são tipos valor (até o
+    incremento 3c); funções [internal]/[private] também aceitam ponteiros de
+    storage e referências em memória como parâmetros, e referências em memória
+    como retornos (R-STORAGE-RETURN proíbe retornos em storage). *)
 Definition names_ok (P : program) (C : contract) (ps : list (ident * ty)) : Prop :=
   NoDup (map fst ps) /\ Forall (fun p => name_free P C (fst p) = true) ps.
 
@@ -403,13 +500,16 @@ Definition params_ok (P : program) (C : contract) (ps : list (ident * ty)) : Pro
   names_ok P C ps /\ Forall (fun p => wf_vty (snd p) = true) ps.
 
 Definition param_ty_ok (vis : visibility) (t : ty) : bool :=
-  if is_external vis then wf_vty t else wf_ty t.
+  if is_external vis then wf_vty t else wf_lty t.
+
+Definition ret_ty_ok (vis : visibility) (t : ty) : bool :=
+  if is_external vis then wf_vty t else decl0_ok t.
 
 (** F-Fun. No M1, no máximo um retorno (sem tuplas). *)
 Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
   names_ok P C (fd_params fd ++ fd_rets fd) /\
   Forall (fun p => param_ty_ok (fd_vis fd) (snd p) = true) (fd_params fd) /\
-  Forall (fun p => wf_vty (snd p) = true) (fd_rets fd) /\
+  Forall (fun p => ret_ty_ok (fd_vis fd) (snd p) = true) (fd_rets fd) /\
   List.length (fd_rets fd) <= 1 /\
   exists G' mu,
     wt_stmts P C (mkK (fd_rets fd) false false)

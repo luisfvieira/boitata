@@ -196,6 +196,7 @@ renderValue :: Value -> String
 renderValue (VBool b) = if b then "true" else "false"
 renderValue (VInt z) = show z
 renderValue (VPtr s ks) = "<storage " <> s <> concatMap (\k -> "[" <> show k <> "]") ks <> ">"
+renderValue (VRef r) = "<memory " <> show r <> ">"
 
 -- * Bloco
 

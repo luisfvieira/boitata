@@ -133,7 +133,15 @@ exemplos Haskell já são escritos na forma concreta. Os incrementos seguintes a
 **F3b, incremento 3a** ([ADR 0011](decisoes/0011-f3b-referencias-storage.md)): arrays (fixos e
 dinâmicos), structs e enums em storage, ponteiros de storage, `delete`, `push`, `pop`, cópia de
 storage para storage e getters de arrays e structs. Os tipos nomeados da forma anotada carregam
-a sua definição. A memória (heap) é o incremento 3b.
+a sua definição.
+
+**F3b, incremento 3b** ([ADR 0012](decisoes/0012-f3b-memoria.md)): a memória dentro de uma
+transação. O estado dos juízos passa a ser `(heap, σ)`; locais e parâmetros de funções
+internas em `memory` (`TMem τ` na forma anotada), construtores de struct, `new T[](n)`, cópias
+de storage para memória (explícitas, `EToMem`, inseridas pela elaboração) e de memória para
+storage, compartilhamento de referências e `delete` em memória. O invariante de T3 inclui a
+boa formação do heap. O incremento 3c traz os valores profundos na fronteira da ABI:
+parâmetros e retornos de tipo referência em funções públicas e no construtor.
 
 | Teorema | Arquivo | Enunciado principal |
 |---------|---------|---------------------|
@@ -201,7 +209,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
-| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md); elaboração: [ADR 0010](decisoes/0010-elaboracao-rocq.md); storage: [ADR 0011](decisoes/0011-f3b-referencias-storage.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md); elaboração: [ADR 0010](decisoes/0010-elaboracao-rocq.md); storage: [ADR 0011](decisoes/0011-f3b-referencias-storage.md); memória: [ADR 0012](decisoes/0012-f3b-memoria.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |

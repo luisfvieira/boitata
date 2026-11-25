@@ -4,6 +4,7 @@ pragma solidity ^0.8.27;
 import {Base} from "./Base.sol";
 import {ValueTypes} from "examples/ValueTypes.sol";
 import {Registry} from "examples/Registry.sol";
+import {Ledger} from "examples/Ledger.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -198,5 +199,70 @@ contract ExamplesF3bRegistryTest is Base {
         asAlice(abi.encodeCall(r.setSlot, (3, 500)));
         ret(abi.encodeCall(r.slots, (3)), abi.encode(uint16(500)));
         expectPanic(address(r), abi.encodeCall(r.setSlot, (4, 1)), 0x32);
+    }
+}
+
+/// Confirma no EVM os resultados que os testes Haskell do incremento 3b da F3b
+/// (hs/solpbt-core/test/Main.hs, grupo "Ledger") esperam do interpretador extraído para
+/// examples/Ledger.sol. O estado inicial é o mesmo: alice registra (5, 1), bob (9, 2) e
+/// alice (7, 3).
+contract ExamplesF3bLedgerTest is Base {
+    Ledger internal l;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+
+    function setUp() public {
+        l = new Ledger();
+        vm.prank(alice);
+        l.record(5, 1);
+        vm.prank(bob);
+        l.record(9, 2);
+        vm.prank(alice);
+        l.record(7, 3);
+    }
+
+    function ret(bytes memory callData, bytes memory expected) internal {
+        expectReturn(address(l), callData, expected);
+    }
+
+    function panic(bytes memory callData, uint256 code) internal {
+        expectPanic(address(l), callData, code);
+    }
+
+    function test_ledgerRecord() public {
+        ret(abi.encodeCall(l.count, ()), abi.encode(uint256(3)));
+        ret(abi.encodeCall(l.bestAmount, ()), abi.encode(uint64(9)));
+        ret(abi.encodeCall(l.bestWho, ()), abi.encode(bob));
+        ret(abi.encodeCall(l.amountOf, (2)), abi.encode(uint64(7)));
+    }
+
+    function test_ledgerTotal() public {
+        ret(abi.encodeCall(l.total, ()), abi.encode(uint256(21)));
+    }
+
+    function test_ledgerBoosted() public {
+        ret(abi.encodeCall(l.boosted, (0, 10)), abi.encode(uint64(15)));
+        ret(abi.encodeCall(l.amountOf, (0)), abi.encode(uint64(5)));
+        panic(abi.encodeCall(l.boosted, (3, 1)), 0x32);
+        panic(abi.encodeCall(l.boosted, (1, type(uint64).max)), 0x11);
+    }
+
+    function test_ledgerTagSum() public {
+        ret(abi.encodeCall(l.tagSum, (5)), abi.encode(uint256(6)));
+        ret(abi.encodeCall(l.tagSum, (2)), abi.encode(uint256(3)));
+        ret(abi.encodeCall(l.tagSum, (0)), abi.encode(uint256(0)));
+        panic(abi.encodeCall(l.tagSum, (2 ** 64)), 0x41);
+    }
+
+    function test_ledgerAliasing() public {
+        ret(abi.encodeCall(l.aliasing, (4)), abi.encode(uint64(14)));
+        panic(abi.encodeCall(l.aliasing, (type(uint64).max)), 0x11);
+    }
+
+    function test_ledgerResetBest() public {
+        l.resetBest();
+        ret(abi.encodeCall(l.bestAmount, ()), abi.encode(uint64(0)));
+        ret(abi.encodeCall(l.bestWho, ()), abi.encode(address(0)));
+        ret(abi.encodeCall(l.total, ()), abi.encode(uint256(21)));
     }
 }

@@ -6,7 +6,13 @@
     [Stuck]. Os resultados preservam a boa formação. O teorema final,
     [interp_tx_safe], vale para transações a partir de qualquer estado bem
     formado; os lemas intermediários valem para expressões, lugares, listas,
-    chamadas internas e comandos. *)
+    chamadas internas e comandos.
+
+    Com a memória (ADR 0012), o invariante inclui o heap: cada objeto tem
+    componentes do tipo certo ([heap_ok]), e toda referência aponta para um
+    objeto do tipo esperado. Os tipos dos objetos nunca mudam e o heap só
+    cresce ([hext]), então uma avaliação preserva a boa tipagem das
+    referências guardadas pelo chamador. *)
 
 From Stdlib Require Import ZArith String List Bool Lia.
 From SolPbt Require Import Maps Syntax Values State Interp Typing.
@@ -67,23 +73,65 @@ Definition store_ok (C : contract) (st : storage) : Prop :=
   forall s vd, find_var (c_vars C) s = Some vd ->
   exists sv, SMap.get st s = Some sv /\ sval_ok sv (vd_type vd).
 
-(** Valores de expressões: tipos valor, ou caminhos de storage bem tipados
-    para tipos referência (mapeamentos, structs e arrays). *)
-Definition val_ok (C : contract) (v : value) (t : ty) : Prop :=
+(** Valores de expressões: tipos valor, caminhos de storage bem tipados para
+    tipos referência em storage (mapeamentos, structs e arrays), e referências
+    para objetos do tipo certo para tipos em memória. *)
+Definition val_ok (C : contract) (h : heap) (v : value) (t : ty) : Prop :=
   match t with
   | TMapping _ _ | TStruct _ _ | TArray _ _ | TDArray _ =>
       exists s ks, v = VPtr s ks /\ path_ty C s ks = Some t
+  | TMem t1 => exists r vs, v = VRef r /\ h_get h r = Some (HObj t1 vs)
   | _ => vtype_ok t v = true
   end.
 
-(** As locais (inclusive ponteiros de storage) têm valores dos tipos de Γ. *)
-Definition env_ok (C : contract) (G : tenv) (rho : locals) : Prop :=
-  forall x t, SMap.get G x = Some t -> exists v, SMap.get rho x = Some v /\ val_ok C v t.
+(** As locais (inclusive ponteiros de storage e referências de memória) têm
+    valores dos tipos de Γ. *)
+Definition env_ok (C : contract) (h : heap) (G : tenv) (rho : locals) : Prop :=
+  forall x t, SMap.get G x = Some t -> exists v, SMap.get rho x = Some v /\ val_ok C h v t.
 
-Definition place_ok (C : contract) (G : tenv) (l : place) (t : ty) : Prop :=
+(** O tipo do componente [i] de um objeto em memória de tipo [t]. *)
+Definition comp_ty (t : ty) (i : Z) : option ty :=
+  match t with
+  | TStruct _ fs => option_map mem_of (nth_error fs (Z.to_nat i))
+  | TArray et _ | TDArray et => Some (mem_of et)
+  | _ => None
+  end.
+
+(** Um objeto em memória bem formado: tipo que pode estar em memória,
+    componentes dos tipos [mem_of τ_i], e o comprimento de um array fixo é o
+    do tipo. *)
+Definition obj_ok (C : contract) (h : heap) (t : ty) (vs : list value) : Prop :=
+  mem_ok t = true /\
+  match t with
+  | TStruct _ fs => Forall2 (fun v ft => val_ok C h v (mem_of ft)) vs fs
+  | TArray et n => Z.of_nat (length vs) = n /\ Forall (fun v => val_ok C h v (mem_of et)) vs
+  | TDArray et =>
+      Z.of_nat (length vs) <= 2 ^ 64 /\ Forall (fun v => val_ok C h v (mem_of et)) vs
+  | _ => False
+  end.
+
+(** O heap é bem formado: objetos bem formados, e nada a partir de
+    [h_next]. *)
+Definition heap_ok (C : contract) (h : heap) : Prop :=
+  (forall r t vs, h_get h r = Some (HObj t vs) -> obj_ok C h t vs) /\
+  (forall r, h_next h <= r -> h_get h r = None).
+
+(** [h'] estende [h]: os objetos de [h] continuam em [h'], com os mesmos
+    tipos (os componentes podem ter mudado). *)
+Definition hext (h h' : heap) : Prop :=
+  forall r t vs, h_get h r = Some (HObj t vs) -> exists vs', h_get h' r = Some (HObj t vs').
+
+(** Alocação: os objetos de [h] continuam em [h'], inalterados. *)
+Definition hpres (h h' : heap) : Prop :=
+  forall r o, h_get h r = Some o -> h_get h' r = Some o.
+
+Definition place_ok (C : contract) (h : heap) (G : tenv) (l : place) (t : ty) : Prop :=
   match l with
   | PVar x => SMap.get G x = Some t
   | PSt s ks => path_ty C s ks = Some t
+  | PMem r i =>
+      exists t1 vs, h_get h r = Some (HObj t1 vs) /\ 0 <= i < Z.of_nat (length vs) /\
+        comp_ty t1 i = Some t
   end.
 
 (** ** Busca de declarações *)
@@ -148,19 +196,69 @@ Proof.
   now repeat rewrite andb_true_iff in Hw.
 Qed.
 
-Lemma val_ok_vtype : forall C t v, vtype_ok t v = true -> val_ok C v t.
+Lemma val_ok_vtype : forall C h t v, vtype_ok t v = true -> val_ok C h v t.
 Proof.
-  intros C t v H. pose proof (vtype_ok_value_type t v H).
+  intros C h t v H. pose proof (vtype_ok_value_type t v H).
   destruct t; simpl in *; auto; discriminate.
 Qed.
 
-Lemma val_ok_value_type : forall C t v, is_value_type t = true ->
-  val_ok C v t -> vtype_ok t v = true.
-Proof. intros C t v Ht H. destruct t; simpl in *; auto; discriminate. Qed.
+Lemma val_ok_value_type : forall C h t v, is_value_type t = true ->
+  val_ok C h v t -> vtype_ok t v = true.
+Proof. intros C h t v Ht H. destruct t; simpl in *; auto; discriminate. Qed.
 
-Lemma val_ok_ref : forall C t v, is_value_type t = false ->
-  val_ok C v t -> exists s ks, v = VPtr s ks /\ path_ty C s ks = Some t.
-Proof. intros C t v Ht H. destruct t; simpl in *; auto; discriminate. Qed.
+Lemma val_ok_ref : forall C h t v, is_value_type t = false -> is_mem t = false ->
+  val_ok C h v t -> exists s ks, v = VPtr s ks /\ path_ty C s ks = Some t.
+Proof. intros C h t v Ht Hm H. destruct t; simpl in *; auto; discriminate. Qed.
+
+(** ** O heap cresce *)
+
+Lemma hext_refl : forall h, hext h h.
+Proof. intros h r t vs H. eauto. Qed.
+
+Lemma hext_trans : forall h1 h2 h3, hext h1 h2 -> hext h2 h3 -> hext h1 h3.
+Proof.
+  intros h1 h2 h3 H12 H23 r t vs H. destruct (H12 r t vs H) as [vs' H']. eauto.
+Qed.
+
+Lemma hpres_refl : forall h, hpres h h.
+Proof. intros h r o H. exact H. Qed.
+
+Lemma hpres_trans : forall h1 h2 h3, hpres h1 h2 -> hpres h2 h3 -> hpres h1 h3.
+Proof. intros h1 h2 h3 H12 H23 r o H. auto. Qed.
+
+Lemma hpres_hext : forall h h', hpres h h' -> hext h h'.
+Proof. intros h h' H r t vs Hg. exists vs. auto. Qed.
+
+#[local] Hint Resolve hext_refl hpres_refl hpres_hext : core.
+
+Lemma val_ok_hext : forall C h h' v t, hext h h' -> val_ok C h v t -> val_ok C h' v t.
+Proof.
+  intros C h h' v t Hx Hv. destruct t; simpl in *; auto.
+  destruct Hv as [r [vs [-> Hg]]]. destruct (Hx r t vs Hg) as [vs' Hg']. eauto.
+Qed.
+
+Lemma env_ok_hext : forall C h h' G rho, hext h h' -> env_ok C h G rho -> env_ok C h' G rho.
+Proof.
+  intros C h h' G rho Hx He x t Hg. destruct (He x t Hg) as [v [Hv Hok]].
+  eauto using val_ok_hext.
+Qed.
+
+Lemma Forall2_val_hext : forall C h h' vs ts, hext h h' ->
+  Forall2 (fun v t => val_ok C h v t) vs ts -> Forall2 (fun v t => val_ok C h' v t) vs ts.
+Proof.
+  intros C h h' vs ts Hx H. induction H; constructor; eauto using val_ok_hext.
+Qed.
+
+Lemma obj_ok_hext : forall C h h' t vs, hext h h' -> obj_ok C h t vs -> obj_ok C h' t vs.
+Proof.
+  intros C h h' t vs Hx [Hm Ho]. split; [exact Hm|]. clear Hm.
+  destruct t; auto.
+  - induction Ho; constructor; eauto using val_ok_hext.
+  - destruct Ho as [Hl Ho]. split; [exact Hl|]. clear Hl.
+    induction Ho; constructor; eauto using val_ok_hext.
+  - destruct Ho as [Hl Ho]. split; [exact Hl|]. clear Hl.
+    induction Ho; constructor; eauto using val_ok_hext.
+Qed.
 
 Lemma vtype_bool : forall v, vtype_ok TBool v = true -> exists b, v = VBool b.
 Proof. intros v H. destruct v; simpl in H; try discriminate; eauto. Qed.
@@ -338,6 +436,7 @@ Proof.
   - destruct t; simpl in Hv; try discriminate. reflexivity.
   - destruct t; try discriminate; exact (fits_zero _ z Hv).
   - destruct t; discriminate.
+  - destruct t; discriminate.
 Qed.
 
 Lemma elems_mapi : forall et (P' : sval -> Prop) m g,
@@ -492,6 +591,644 @@ Proof.
     assert (2 ^ 64 < 2 ^ 256) by (apply Z.pow_lt_mono_r; lia). lia.
 Qed.
 
+(** ** Objetos e operações do heap *)
+
+Lemma Forall_nth_some : forall {A} (Q : A -> Prop) l i a,
+  Forall Q l -> nth_error l i = Some a -> Q a.
+Proof.
+  intros A Q l i a H. revert i. induction H as [|x l Hx H IH]; intros [|i] Hn;
+    simpl in Hn; try discriminate; [injection Hn as <-; exact Hx | eauto].
+Qed.
+
+Lemma Forall_replace : forall {A} (Q : A -> Prop) l i a,
+  Forall Q l -> Q a -> Forall Q (replace_nth l i a).
+Proof.
+  intros A Q l i a H. revert i. induction H as [|x l Hx H IH]; intros [|i] Ha; simpl;
+    constructor; auto.
+Qed.
+
+Lemma replace_nth_length : forall {A} (l : list A) i a, length (replace_nth l i a) = length l.
+Proof. intros A l. induction l as [|x l IH]; intros [|i] a; simpl; auto. Qed.
+
+Lemma Forall2_map_r : forall {A B C} (R : A -> C -> Prop) (f : B -> C) l1 l2,
+  Forall2 R l1 (map f l2) -> Forall2 (fun a b => R a (f b)) l1 l2.
+Proof.
+  intros A B C R f l1 l2. revert l1. induction l2 as [|b l2 IH]; intros l1 H; simpl in H;
+    inversion H; subst; constructor; auto.
+Qed.
+
+Lemma mem_of_kind : forall t, is_value_type (mem_of t) = true \/ is_mem (mem_of t) = true.
+Proof. intro t. unfold mem_of. destruct (is_value_type t) eqn:E; auto. Qed.
+
+Lemma mem_of_ref : forall t, is_value_type t = false -> mem_of t = TMem t.
+Proof. intros t H. unfold mem_of. now rewrite H. Qed.
+
+Lemma mem_of_val : forall t, is_value_type t = true -> mem_of t = t.
+Proof. intros t H. unfold mem_of. now rewrite H. Qed.
+
+Lemma comp_ty_kind : forall t i ct, comp_ty t i = Some ct ->
+  is_value_type ct = true \/ is_mem ct = true.
+Proof.
+  intros t i ct H. destruct t; simpl in H; try discriminate.
+  - destruct (nth_error fs (Z.to_nat i)); simpl in H; [|discriminate].
+    injection H as <-. apply mem_of_kind.
+  - injection H as <-. apply mem_of_kind.
+  - injection H as <-. apply mem_of_kind.
+Qed.
+
+Lemma mem_ok_inv : forall t, mem_ok t = true ->
+  wf_ty t = true /\ is_value_type t = false /\ has_map t = false.
+Proof.
+  intros t H. unfold mem_ok in H. repeat rewrite andb_true_iff in H.
+  destruct H as [[H1 H2] H3]. apply negb_true_iff in H2, H3. auto.
+Qed.
+
+Lemma mem_ok_not_mem : forall t, mem_ok t = true -> is_mem t = false.
+Proof. intros t H. apply mem_ok_inv in H as [Hw _]. destruct t; auto; simpl in Hw; discriminate. Qed.
+
+Lemma has_map_struct : forall s fs, has_map (TStruct s fs) = false ->
+  Forall (fun t => has_map t = false) fs.
+Proof.
+  intros s fs H. simpl in H. induction fs as [|t fs IH]; constructor;
+    apply orb_false_iff in H as [H1 H2]; auto.
+Qed.
+
+Lemma obj_comp_ok : forall C h t vs i ct,
+  obj_ok C h t vs -> comp_ty t i = Some ct -> 0 <= i < Z.of_nat (length vs) ->
+  exists v, nth_error vs (Z.to_nat i) = Some v /\ val_ok C h v ct.
+Proof.
+  intros C h t vs i ct [_ Ho] Hc Hi.
+  destruct (nth_error vs (Z.to_nat i)) as [v|] eqn:En.
+  2: { apply nth_error_None in En. lia. }
+  exists v. split; [reflexivity|].
+  destruct t; simpl in Hc; try discriminate.
+  - destruct (nth_error fs (Z.to_nat i)) as [ft|] eqn:Ef; simpl in Hc; [|discriminate].
+    injection Hc as <-. destruct (Forall2_nth _ _ _ _ _ Ho Ef) as [v' [Hv' Hok]].
+    rewrite En in Hv'. injection Hv' as <-. exact Hok.
+  - injection Hc as <-. destruct Ho as [_ Ho]. exact (Forall_nth_some _ _ _ _ Ho En).
+  - injection Hc as <-. destruct Ho as [_ Ho]. exact (Forall_nth_some _ _ _ _ Ho En).
+Qed.
+
+Lemma obj_replace_ok : forall C h t vs i ct v,
+  obj_ok C h t vs -> comp_ty t i = Some ct -> val_ok C h v ct ->
+  obj_ok C h t (replace_nth vs (Z.to_nat i) v).
+Proof.
+  intros C h t vs i ct v [Hm Ho] Hc Hv. split; [exact Hm|].
+  destruct t; simpl in Hc; try discriminate.
+  - destruct (nth_error fs (Z.to_nat i)) as [ft|] eqn:Ef; simpl in Hc; [|discriminate].
+    injection Hc as <-. eapply Forall2_replace; eauto.
+  - injection Hc as <-. destruct Ho as [Hl Ho]. rewrite replace_nth_length.
+    split; [exact Hl|]. now apply Forall_replace.
+  - injection Hc as <-. destruct Ho as [Hl Ho]. rewrite replace_nth_length.
+    split; [exact Hl|]. now apply Forall_replace.
+Qed.
+
+Lemma heap_ok_empty : forall C, heap_ok C empty_heap.
+Proof.
+  intro C. split.
+  - intros r t vs H. unfold h_get in H. simpl in H. discriminate.
+  - intros r _. reflexivity.
+Qed.
+
+Lemma val_ok_mem_obj : forall C h v t, heap_ok C h -> val_ok C h v (TMem t) ->
+  exists r vs, v = VRef r /\ h_get h r = Some (HObj t vs) /\ obj_ok C h t vs.
+Proof.
+  intros C h v t [Ho _] [r [vs [-> Hg]]]. exists r, vs. split; [reflexivity|]. split; eauto.
+Qed.
+
+Lemma val_ok_mem_ok : forall C h v t, heap_ok C h -> val_ok C h v (TMem t) -> mem_ok t = true.
+Proof.
+  intros C h v t Hh Hv. destruct (val_ok_mem_obj C h v t Hh Hv) as [r [vs [_ [_ [Hm _]]]]].
+  exact Hm.
+Qed.
+
+Lemma h_alloc_ok : forall C h t vs r h',
+  heap_ok C h -> obj_ok C h t vs -> h_alloc (HObj t vs) h = (r, h') ->
+  heap_ok C h' /\ hpres h h' /\ h_get h' r = Some (HObj t vs).
+Proof.
+  intros C h t vs r h' [Ho Hf] Hobj Ha. unfold h_alloc in Ha. injection Ha as <- <-.
+  assert (Hp : hpres h (mkHeap (h_next h + 1)
+                         (ZMap.set (h_objs h) (h_next h) (HObj t vs)))).
+  { intros r o Hg. unfold h_get in *. simpl. rewrite ?ZMap.get_set.
+    destruct (Z.eqb_spec r (h_next h)) as [->|]; [|exact Hg].
+    rewrite (Hf (h_next h)) in Hg; [discriminate | lia]. }
+  split; [split|split; [exact Hp|]].
+  - intros r t' vs' Hg. unfold h_get in Hg. simpl in Hg. rewrite ?ZMap.get_set in Hg.
+    destruct (Z.eqb_spec r (h_next h)).
+    + injection Hg as <- <-. eapply obj_ok_hext; [apply hpres_hext; exact Hp | exact Hobj].
+    + eapply obj_ok_hext; [apply hpres_hext; exact Hp|]. apply (Ho r). exact Hg.
+  - intros r Hr. unfold h_get. simpl in *. rewrite ?ZMap.get_set.
+    destruct (Z.eqb_spec r (h_next h)); [lia|]. apply Hf. lia.
+  - unfold h_get. simpl. rewrite Z.eqb_refl. reflexivity.
+Qed.
+
+(** Daqui em diante, [simpl] não expande [h_alloc]: as provas usam [h_alloc_ok]. *)
+#[local] Opaque h_alloc.
+
+Lemma h_write_ok : forall C h r t vs i ct v,
+  heap_ok C h -> h_get h r = Some (HObj t vs) -> comp_ty t i = Some ct -> val_ok C h v ct ->
+  exists h', h_write h r i v = Some h' /\ heap_ok C h' /\ hext h h' /\
+    h_get h' r = Some (HObj t (replace_nth vs (Z.to_nat i) v)).
+Proof.
+  intros C h r t vs i ct v [Ho Hf] Hg Hc Hv. unfold h_write. rewrite Hg.
+  eexists. split; [reflexivity|].
+  set (h' := h_set h r (HObj t (replace_nth vs (Z.to_nat i) v))).
+  assert (Hg' : forall r', h_get h' r' =
+            if Z.eqb r' r then Some (HObj t (replace_nth vs (Z.to_nat i) v)) else h_get h r').
+  { intro r'. unfold h', h_get, h_set. simpl. reflexivity. }
+  assert (Hx : hext h h').
+  { intros r' t' vs' Hr'. rewrite Hg'. destruct (Z.eqb_spec r' r).
+    - subst. rewrite Hg in Hr'. injection Hr' as <- <-. eauto.
+    - eauto. }
+  split; [split|split; [exact Hx|]].
+  - intros r' t' vs' Hr'. rewrite Hg' in Hr'. destruct (Z.eqb_spec r' r).
+    + injection Hr' as <- <-. eapply obj_ok_hext; [exact Hx|].
+      eapply obj_replace_ok; eauto.
+    + eapply obj_ok_hext; [exact Hx|]. eauto.
+  - intros r' Hr'. rewrite Hg'. unfold h', h_set in Hr'. simpl in Hr'.
+    destruct (Z.eqb_spec r' r).
+    + subst. rewrite Hf in Hg; [discriminate | exact Hr'].
+    + apply Hf. exact Hr'.
+  - rewrite Hg', Z.eqb_refl. reflexivity.
+Qed.
+
+(** *** Alocação de objetos zerados *)
+
+Fixpoint alloc_fields (fs : list ty) (h : heap) : list value * heap :=
+  match fs with
+  | [] => ([], h)
+  | t1 :: l' =>
+      let '(v, h1) := alloc_zero t1 h in
+      let '(vs, h2) := alloc_fields l' h1 in (v :: vs, h2)
+  end.
+
+Lemma alloc_zero_struct : forall s fs h, alloc_zero (TStruct s fs) h =
+  let '(vs, h1) := alloc_fields fs h in
+  let '(r, h2) := h_alloc (HObj (TStruct s fs) vs) h1 in (VRef r, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_zero_array : forall et n h, alloc_zero (TArray et n) h =
+  let '(vs, h1) := alloc_zeros et (Z.to_nat n) h in
+  let '(r, h2) := h_alloc (HObj (TArray et n) vs) h1 in (VRef r, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_zeros_S : forall et k h, alloc_zeros et (S k) h =
+  let '(v, h1) := alloc_zero et h in
+  let '(vs, h2) := alloc_zeros et k h1 in (v :: vs, h2).
+Proof. reflexivity. Qed.
+
+Lemma alloc_zeros_ok : forall et C,
+  (forall h v h', heap_ok C h -> alloc_zero et h = (v, h') ->
+     heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of et)) ->
+  forall k h vs h', heap_ok C h -> alloc_zeros et k h = (vs, h') ->
+  heap_ok C h' /\ hpres h h' /\ length vs = k /\
+  Forall (fun v => val_ok C h' v (mem_of et)) vs.
+Proof.
+  intros et C Hz k. induction k as [|k IH]; intros h vs h' Hh Ha.
+  - simpl in Ha. injection Ha as <- <-. auto.
+  - rewrite alloc_zeros_S in Ha. revert Ha. destruct (alloc_zero et h) as [v h1] eqn:E1.
+    destruct (alloc_zeros et k h1) as [vs1 h2] eqn:E2. intro Ha. injection Ha as <- <-.
+    destruct (Hz h v h1 Hh E1) as [Hh1 [Hp1 Hv]].
+    destruct (IH h1 vs1 h2 Hh1 E2) as [Hh2 [Hp2 [Hl Hf]]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. split; [simpl; auto|].
+    constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hp2 | exact Hv].
+Qed.
+
+Lemma alloc_zero_ok : forall t C h v h', wf_ty t = true -> has_map t = false ->
+  heap_ok C h -> alloc_zero t h = (v, h') ->
+  heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of t).
+Proof.
+  induction t using ty_ind'; intros C h v h' Hw Hm Hh Ha;
+    try (simpl in Ha; injection Ha as <- <-; refine (conj Hh (conj (hpres_refl _) _));
+         rewrite mem_of_val by reflexivity; apply val_ok_vtype;
+         change (vtype_ok t (zero_value t) = true) || apply zero_value_ok;
+         unfold wf_vty; simpl in *; first [exact Hw | reflexivity]).
+  - simpl in Hm. discriminate.
+  - rewrite alloc_zero_struct in Ha. revert Ha.
+    destruct (alloc_fields fs h) as [vs h1] eqn:E1.
+    destruct (h_alloc (HObj (TStruct s fs) vs) h1) as [r h2] eqn:E2.
+    intro Ha. injection Ha as <- <-.
+    pose proof (wf_struct_inv _ _ Hw) as Hwf. pose proof (has_map_struct _ _ Hm) as Hmf.
+    assert (Aux : forall l h0 vs0 h1',
+      Forall (fun t => forall C h v h', wf_ty t = true -> has_map t = false -> heap_ok C h ->
+                alloc_zero t h = (v, h') ->
+                heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of t)) l ->
+      Forall (fun t => wf_ty t = true) l -> Forall (fun t => has_map t = false) l ->
+      heap_ok C h0 -> alloc_fields l h0 = (vs0, h1') ->
+      heap_ok C h1' /\ hpres h0 h1' /\ Forall2 (fun v ft => val_ok C h1' v (mem_of ft)) vs0 l).
+    { induction l as [|t1 l IHl]; intros h0 vs0 h1' HF HW HM Hh0 Ha0; simpl in Ha0.
+      - injection Ha0 as <- <-. auto.
+      - inversion HF as [|? ? Ht1 HF']; subst. inversion HW; subst. inversion HM; subst.
+        revert Ha0. destruct (alloc_zero t1 h0) as [v1 ha] eqn:Ea.
+        destruct (alloc_fields l ha) as [vs1 hb] eqn:Eb. intro Ha0. injection Ha0 as <- <-.
+        destruct (Ht1 C h0 v1 ha ltac:(assumption) ltac:(assumption) Hh0 Ea)
+          as [Hha [Hpa Hva]].
+        destruct (IHl ha vs1 hb HF' ltac:(assumption) ltac:(assumption) Hha Eb)
+          as [Hhb [Hpb Hfb]].
+        split; [exact Hhb|]. split; [eapply hpres_trans; eauto|].
+        constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hpb | exact Hva]. }
+    destruct (Aux fs h vs h1 H Hwf Hmf Hh E1) as [Hh1 [Hp1 Hf1]].
+    assert (Hobj : obj_ok C h1 (TStruct s fs) vs).
+    { split; [unfold mem_ok; rewrite Hw, Hm; reflexivity | exact Hf1]. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|].
+    simpl. eauto.
+  - rewrite alloc_zero_array in Ha. revert Ha.
+    destruct (alloc_zeros t (Z.to_nat n) h) as [vs h1] eqn:E1.
+    destruct (h_alloc (HObj (TArray t n) vs) h1) as [r h2] eqn:E2.
+    intro Ha. injection Ha as <- <-.
+    assert (Hwt : wf_ty t = true) by (eapply wf_elem; [exact Hw | reflexivity]).
+    simpl in Hm.
+    destruct (alloc_zeros_ok t C (fun h0 v0 h0' Hh0 Ha0 => IHt C h0 v0 h0' Hwt Hm Hh0 Ha0)
+                (Z.to_nat n) h vs h1 Hh E1) as [Hh1 [Hp1 [Hl Hf1]]].
+    assert (Hobj : obj_ok C h1 (TArray t n) vs).
+    { split; [unfold mem_ok; rewrite Hw; simpl; rewrite Hm; reflexivity|].
+      split; [|exact Hf1]. rewrite Hl. simpl in Hw. repeat rewrite andb_true_iff in Hw.
+      rewrite Z.leb_le in Hw. lia. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. simpl. eauto.
+  - simpl in Ha. revert Ha.
+    destruct (h_alloc (HObj (TDArray t) []) h) as [r h2] eqn:E2. intro Ha.
+    injection Ha as <- <-.
+    assert (Hobj : obj_ok C h (TDArray t) []).
+    { split; [unfold mem_ok; simpl; simpl in Hw, Hm; rewrite Hw, Hm; reflexivity|].
+      simpl. split; [lia | constructor]. }
+    destruct (h_alloc_ok C h _ [] r h2 Hh Hobj E2) as [Hh2 [Hp2 Hg2]].
+    split; [exact Hh2|]. split; [exact Hp2|]. simpl. eauto.
+  - simpl in Hw. discriminate.
+Qed.
+
+Lemma alloc_new_ok : forall et n C h v h', wf_ty et = true -> has_map et = false ->
+  alloc_ok n = true -> heap_ok C h -> alloc_new et n h = (v, h') ->
+  heap_ok C h' /\ hpres h h' /\ val_ok C h' v (TMem (TDArray et)).
+Proof.
+  intros et n C h v h' Hw Hm Hok Hh Ha. unfold alloc_new in Ha. revert Ha.
+  destruct (alloc_zeros et (Z.to_nat n) h) as [vs h1] eqn:E1.
+  destruct (h_alloc (HObj (TDArray et) vs) h1) as [r h2] eqn:E2.
+  intro Ha. injection Ha as <- <-.
+  destruct (alloc_zeros_ok et C (fun h0 v0 h0' Hh0 Ha0 => alloc_zero_ok et C h0 v0 h0' Hw Hm Hh0 Ha0)
+              (Z.to_nat n) h vs h1 Hh E1) as [Hh1 [Hp1 [Hl Hf1]]].
+  assert (Hobj : obj_ok C h1 (TDArray et) vs).
+  { split; [unfold mem_ok; simpl; rewrite Hw, Hm; reflexivity|].
+    split; [|exact Hf1]. rewrite Hl. unfold alloc_ok in Hok. apply Z.ltb_lt in Hok. lia. }
+  destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+  split; [exact Hh2|]. split; [eapply hpres_trans; eauto|]. simpl. eauto.
+Qed.
+
+Lemma local_zero_ok : forall t C h v h', decl0_ok t = true -> heap_ok C h ->
+  local_zero t h = (v, h') -> heap_ok C h' /\ hpres h h' /\ val_ok C h' v t.
+Proof.
+  intros t C h v h' Hd Hh Ha. unfold local_zero in Ha. unfold decl0_ok in Hd.
+  destruct t; try (injection Ha as <- <-; refine (conj Hh (conj (hpres_refl _) _));
+    apply val_ok_vtype; apply zero_value_ok; rewrite orb_false_r in Hd; exact Hd).
+  simpl in Hd. apply mem_ok_inv in Hd as (Hw & Hv & Hm).
+  destruct (alloc_zero_ok t C h v h' Hw Hm Hh Ha) as [Hh' [Hp Hok]].
+  rewrite mem_of_ref in Hok by exact Hv. auto.
+Qed.
+
+(** *** Cópia de storage para memória *)
+
+Fixpoint alloc_svs (fs : list ty) (svs : list sval) (h : heap) : option (list value * heap) :=
+  match fs, svs with
+  | [], [] => Some ([], h)
+  | t1 :: l', sv1 :: svs' =>
+      match alloc_sv t1 sv1 h with
+      | Some (v, h1) =>
+          match alloc_svs l' svs' h1 with
+          | Some (vs, h2) => Some (v :: vs, h2)
+          | None => None
+          end
+      | None => None
+      end
+  | _, _ => None
+  end.
+
+Definition alloc_elems (et : ty) (m : ZMap.t sval)
+    : nat -> Z -> heap -> option (list value * heap) :=
+  fix go (k : nat) (i : Z) (h : heap) : option (list value * heap) :=
+    match k with
+    | O => Some ([], h)
+    | S k' =>
+        match alloc_sv et (get_or_zero et m i) h with
+        | Some (v, h1) =>
+            match go k' (i + 1) h1 with
+            | Some (vs, h2) => Some (v :: vs, h2)
+            | None => None
+            end
+        | None => None
+        end
+    end.
+
+Lemma alloc_elems_S : forall et m k i h, alloc_elems et m (S k) i h =
+  match alloc_sv et (get_or_zero et m i) h with
+  | Some (v, h1) =>
+      match alloc_elems et m k (i + 1) h1 with
+      | Some (vs, h2) => Some (v :: vs, h2)
+      | None => None
+      end
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma alloc_sv_struct : forall s fs svs h, alloc_sv (TStruct s fs) (SStruct svs) h =
+  match alloc_svs fs svs h with
+  | Some (vs, h1) =>
+      let '(r, h2) := h_alloc (HObj (TStruct s fs) vs) h1 in Some (VRef r, h2)
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma alloc_sv_fix : forall et n0 et' n m h, alloc_sv (TArray et n0) (SFix et' n m) h =
+  match alloc_elems et m (Z.to_nat n) 0 h with
+  | Some (vs, h1) =>
+      let '(r, h2) := h_alloc (HObj (TArray et n0) vs) h1 in Some (VRef r, h2)
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma alloc_sv_dyn : forall et et' n m h, alloc_sv (TDArray et) (SDyn et' n m) h =
+  match alloc_elems et m (Z.to_nat n) 0 h with
+  | Some (vs, h1) =>
+      let '(r, h2) := h_alloc (HObj (TDArray et) vs) h1 in Some (VRef r, h2)
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma alloc_elems_ok : forall et C m, wf_ty et = true ->
+  (forall z sv, ZMap.get m z = Some sv -> sval_ok sv et) ->
+  (forall h sv, sval_ok sv et -> heap_ok C h -> exists v h', alloc_sv et sv h = Some (v, h') /\
+     heap_ok C h' /\ hpres h h' /\ val_ok C h' v (mem_of et)) ->
+  forall k i h, heap_ok C h -> exists vs h', alloc_elems et m k i h = Some (vs, h') /\
+    heap_ok C h' /\ hpres h h' /\ length vs = k /\
+    Forall (fun v => val_ok C h' v (mem_of et)) vs.
+Proof.
+  intros et C m Hw Hm Ha k. induction k as [|k IH]; intros i h Hh.
+  - exists [], h. auto.
+  - rewrite alloc_elems_S. destruct (Ha h (get_or_zero et m i) (get_or_zero_ok et m i Hw Hm) Hh)
+      as [v [h1 [E1 [Hh1 [Hp1 Hv]]]]].
+    rewrite E1. destruct (IH (i + 1) h1 Hh1) as [vs [h2 [E2 [Hh2 [Hp2 [Hl Hf]]]]]].
+    rewrite E2. exists (v :: vs), h2. split; [reflexivity|]. split; [exact Hh2|].
+    split; [eapply hpres_trans; eauto|]. split; [simpl; auto|].
+    constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hp2 | exact Hv].
+Qed.
+
+Lemma alloc_sv_ok : forall t C h sv, sval_ok sv t -> has_map t = false -> heap_ok C h ->
+  exists v h', alloc_sv t sv h = Some (v, h') /\ heap_ok C h' /\ hpres h h' /\
+    val_ok C h' v (mem_of t).
+Proof.
+  induction t using ty_ind'; intros C h sv Hs Hm Hh; inversion Hs; subst;
+    try (match goal with H : wf_vty _ = true |- _ =>
+           unfold wf_vty in H; simpl in H; discriminate H end);
+    try (simpl in Hm; discriminate);
+    try (exists v, h; split; [reflexivity|]; refine (conj Hh (conj (hpres_refl _) _));
+         rewrite mem_of_val by reflexivity; apply val_ok_vtype; assumption).
+  - (* struct *)
+    rewrite alloc_sv_struct.
+    pose proof (has_map_struct _ _ Hm) as Hmf.
+    match goal with Hf : Forall2 sval_ok _ fs |- _ => rename Hf into Hf2 end.
+    assert (Aux : forall l svs0 h0,
+      Forall (fun t => forall C h sv, sval_ok sv t -> has_map t = false -> heap_ok C h ->
+                exists v h', alloc_sv t sv h = Some (v, h') /\ heap_ok C h' /\ hpres h h' /\
+                  val_ok C h' v (mem_of t)) l ->
+      Forall (fun t => has_map t = false) l -> Forall2 sval_ok svs0 l -> heap_ok C h0 ->
+      exists vs h1, alloc_svs l svs0 h0 = Some (vs, h1) /\ heap_ok C h1 /\ hpres h0 h1 /\
+        Forall2 (fun v ft => val_ok C h1 v (mem_of ft)) vs l).
+    { intros l svs0 h0 HF HM H2. revert h0.
+      induction H2 as [|sv1 t1 svs1 l1 Hs1 H2 IH2]; intros h0 Hh0; simpl.
+      - exists [], h0. auto.
+      - inversion HF as [|? ? Ht1 HF']; subst. inversion HM; subst.
+        destruct (Ht1 C h0 sv1 Hs1 ltac:(assumption) Hh0) as [v1 [ha [Ea [Hha [Hpa Hva]]]]].
+        rewrite Ea. destruct (IH2 HF' ltac:(assumption) ha Hha) as [vs1 [hb [Eb [Hhb [Hpb Hfb]]]]].
+        rewrite Eb. exists (v1 :: vs1), hb. split; [reflexivity|]. split; [exact Hhb|].
+        split; [eapply hpres_trans; eauto|].
+        constructor; auto. eapply val_ok_hext; [apply hpres_hext; exact Hpb | exact Hva]. }
+    destruct (Aux fs svs h H Hmf Hf2 Hh) as [vs [h1 [E1 [Hh1 [Hp1 Hf1]]]]].
+    rewrite E1.
+    destruct (h_alloc (HObj (TStruct s fs) vs) h1) as [r h2] eqn:E2.
+    assert (Hobj : obj_ok C h1 (TStruct s fs) vs).
+    { split; [unfold mem_ok; match goal with Hw : wf_ty (TStruct _ _) = true |- _ =>
+                rewrite Hw end; rewrite Hm; reflexivity | exact Hf1]. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    exists (VRef r), h2. split; [reflexivity|]. split; [exact Hh2|].
+    split; [eapply hpres_trans; eauto|]. simpl. eauto.
+  - (* array fixo *)
+    rewrite alloc_sv_fix. simpl in Hm.
+    match goal with Hw : wf_ty (TArray _ _) = true |- _ => rename Hw into Hwa end.
+    assert (Hwt : wf_ty t = true) by (eapply wf_elem; [exact Hwa | reflexivity]).
+    match goal with He : forall z sv, ZMap.get m z = Some sv -> sval_ok sv t |- _ =>
+      rename He into Hel end.
+    destruct (alloc_elems_ok t C m Hwt Hel (fun h0 sv0 Hs0 Hh0 => IHt C h0 sv0 Hs0 Hm Hh0)
+                (Z.to_nat n) 0 h Hh) as [vs [h1 [E1 [Hh1 [Hp1 [Hl Hf1]]]]]].
+    rewrite E1.
+    destruct (h_alloc (HObj (TArray t n) vs) h1) as [r h2] eqn:E2.
+    assert (Hobj : obj_ok C h1 (TArray t n) vs).
+    { split; [unfold mem_ok; rewrite Hwa; simpl; rewrite Hm; reflexivity|].
+      split; [|exact Hf1]. rewrite Hl. simpl in Hwa. repeat rewrite andb_true_iff in Hwa.
+      rewrite Z.leb_le in Hwa. lia. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    exists (VRef r), h2. split; [reflexivity|]. split; [exact Hh2|].
+    split; [eapply hpres_trans; eauto|]. simpl. eauto.
+  - (* array dinâmico *)
+    rewrite alloc_sv_dyn. simpl in Hm.
+    match goal with Hw : wf_ty (TDArray _) = true |- _ => rename Hw into Hwa end.
+    assert (Hwt : wf_ty t = true) by exact Hwa.
+    match goal with He : forall z sv, ZMap.get m z = Some sv -> sval_ok sv t |- _ =>
+      rename He into Hel end.
+    destruct (alloc_elems_ok t C m Hwt Hel (fun h0 sv0 Hs0 Hh0 => IHt C h0 sv0 Hs0 Hm Hh0)
+                (Z.to_nat n) 0 h Hh) as [vs [h1 [E1 [Hh1 [Hp1 [Hl Hf1]]]]]].
+    rewrite E1.
+    destruct (h_alloc (HObj (TDArray t) vs) h1) as [r h2] eqn:E2.
+    assert (Hobj : obj_ok C h1 (TDArray t) vs).
+    { split; [unfold mem_ok; simpl; rewrite Hwt, Hm; reflexivity|].
+      split; [|exact Hf1]. rewrite Hl. lia. }
+    destruct (h_alloc_ok C h1 _ vs r h2 Hh1 Hobj E2) as [Hh2 [Hp2 Hg2]].
+    exists (VRef r), h2. split; [reflexivity|]. split; [exact Hh2|].
+    split; [eapply hpres_trans; eauto|]. simpl. eauto.
+Qed.
+
+(** *** Cópia de memória para storage *)
+
+Definition mem_svs (h : heap) : list ty -> list value -> option (list sval) :=
+  fix go (l : list ty) (vs : list value) : option (list sval) :=
+    match l, vs with
+    | [], [] => Some []
+    | t1 :: l', v1 :: vs' =>
+        match mem_sv h t1 v1, go l' vs' with
+        | Some sv1, Some svs => Some (sv1 :: svs)
+        | _, _ => None
+        end
+    | _, _ => None
+    end.
+
+Lemma mem_svs_cons : forall h t1 l v1 vs, mem_svs h (t1 :: l) (v1 :: vs) =
+  match mem_sv h t1 v1, mem_svs h l vs with
+  | Some sv1, Some svs => Some (sv1 :: svs)
+  | _, _ => None
+  end.
+Proof. reflexivity. Qed.
+
+Definition mem_elems (h : heap) (et : ty) : list value -> option (list sval) :=
+  fix go (vs : list value) : option (list sval) :=
+    match vs with
+    | [] => Some []
+    | v1 :: vs' =>
+        match mem_sv h et v1, go vs' with
+        | Some sv1, Some svs => Some (sv1 :: svs)
+        | _, _ => None
+        end
+    end.
+
+Lemma mem_elems_cons : forall h et v1 vs, mem_elems h et (v1 :: vs) =
+  match mem_sv h et v1, mem_elems h et vs with
+  | Some sv1, Some svs => Some (sv1 :: svs)
+  | _, _ => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma mem_sv_struct : forall h s fs r, mem_sv h (TStruct s fs) (VRef r) =
+  match h_get h r with
+  | Some (HObj _ vs) =>
+      match mem_svs h fs vs with Some svs => Some (SStruct svs) | None => None end
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma mem_sv_fix : forall h et n r, mem_sv h (TArray et n) (VRef r) =
+  match h_get h r with
+  | Some (HObj _ vs) =>
+      match mem_elems h et vs with
+      | Some svs => Some (SFix et (Z.of_nat (length vs)) (zmap_of_list 0 svs))
+      | None => None
+      end
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma mem_sv_dyn : forall h et r, mem_sv h (TDArray et) (VRef r) =
+  match h_get h r with
+  | Some (HObj _ vs) =>
+      match mem_elems h et vs with
+      | Some svs => Some (SDyn et (Z.of_nat (length vs)) (zmap_of_list 0 svs))
+      | None => None
+      end
+  | None => None
+  end.
+Proof. reflexivity. Qed.
+
+Lemma zmap_of_list_in : forall {A} (l : list A) i z x,
+  ZMap.get (zmap_of_list i l) z = Some x -> In x l.
+Proof.
+  intros A l. induction l as [|y l IH]; intros i z x H; simpl in H.
+  - discriminate.
+  - destruct (z =? i).
+    + injection H as <-. left. reflexivity.
+    + right. eauto.
+Qed.
+
+Lemma mem_elems_ok : forall C h et vs,
+  (forall v, val_ok C h v (mem_of et) -> exists sv, mem_sv h et v = Some sv /\ sval_ok sv et) ->
+  Forall (fun v => val_ok C h v (mem_of et)) vs ->
+  exists svs, mem_elems h et vs = Some svs /\ Forall (fun sv => sval_ok sv et) svs /\
+    length svs = length vs.
+Proof.
+  intros C h et vs Hm Hf. induction Hf as [|v vs Hv Hf IH].
+  - exists []. auto.
+  - rewrite mem_elems_cons. destruct (Hm v Hv) as [sv [E1 Hs]]. rewrite E1.
+    destruct IH as [svs [E2 [Hf2 Hl]]]. rewrite E2. exists (sv :: svs). simpl. auto.
+Qed.
+
+Lemma mem_sv_ok : forall t C h v, heap_ok C h -> wf_ty t = true -> has_map t = false ->
+  val_ok C h v (mem_of t) -> exists sv, mem_sv h t v = Some sv /\ sval_ok sv t.
+Proof.
+  induction t using ty_ind'; intros C h v Hh Hw Hm Hv;
+    try (unfold mem_of in Hv; simpl in Hv; eexists; split; [reflexivity|];
+         constructor; [unfold wf_vty; simpl in *; rewrite ?Hw; reflexivity | exact Hv]).
+  - simpl in Hm. discriminate.
+  - rewrite mem_of_ref in Hv by reflexivity.
+    destruct (val_ok_mem_obj C h v _ Hh Hv) as [r [vs [-> [Hg [_ Ho]]]]].
+    rewrite mem_sv_struct, Hg.
+    pose proof (wf_struct_inv _ _ Hw) as Hwf. pose proof (has_map_struct _ _ Hm) as Hmf.
+    assert (Aux : forall l vs0,
+      Forall (fun t => forall C h v, heap_ok C h -> wf_ty t = true -> has_map t = false ->
+                val_ok C h v (mem_of t) -> exists sv, mem_sv h t v = Some sv /\ sval_ok sv t) l ->
+      Forall (fun t => wf_ty t = true) l -> Forall (fun t => has_map t = false) l ->
+      Forall2 (fun v ft => val_ok C h v (mem_of ft)) vs0 l ->
+      exists svs, mem_svs h l vs0 = Some svs /\ Forall2 sval_ok svs l).
+    { intros l vs0 HF HW HM H2. induction H2 as [|v1 t1 vs1 l1 Hv1 H2 IH2].
+      - exists []. auto.
+      - rewrite mem_svs_cons.
+        inversion HF as [|? ? Ht1 HF']; subst. inversion HW; subst. inversion HM; subst.
+        destruct (Ht1 C h v1 Hh ltac:(assumption) ltac:(assumption) Hv1) as [sv1 [E1 Hs1]].
+        rewrite E1. destruct (IH2 HF' ltac:(assumption) ltac:(assumption)) as [svs [E2 Hs2]].
+        rewrite E2. eauto. }
+    destruct (Aux fs vs H Hwf Hmf Ho) as [svs [E Hs]]. rewrite E.
+    eexists. split; [reflexivity|]. constructor; auto.
+  - rewrite mem_of_ref in Hv by reflexivity.
+    destruct (val_ok_mem_obj C h v _ Hh Hv) as [r [vs [-> [Hg [_ [Hl Ho]]]]]].
+    rewrite mem_sv_fix, Hg. simpl in Hm.
+    assert (Hwt : wf_ty t = true) by (eapply wf_elem; [exact Hw | reflexivity]).
+    destruct (mem_elems_ok C h t vs (fun v0 Hv0 => IHt C h v0 Hh Hwt Hm Hv0) Ho)
+      as [svs [E [Hs Hls]]].
+    rewrite E. eexists. split; [reflexivity|]. rewrite Hl. constructor; auto.
+    intros z sv Hz. apply zmap_of_list_in in Hz. rewrite Forall_forall in Hs. auto.
+  - rewrite mem_of_ref in Hv by reflexivity.
+    destruct (val_ok_mem_obj C h v _ Hh Hv) as [r [vs [-> [Hg [_ [Hl Ho]]]]]].
+    rewrite mem_sv_dyn, Hg. simpl in Hm. simpl in Hw.
+    destruct (mem_elems_ok C h t vs (fun v0 Hv0 => IHt C h v0 Hh Hw Hm Hv0) Ho)
+      as [svs [E [Hs Hls]]].
+    rewrite E. eexists. split; [reflexivity|]. constructor; auto; [lia|].
+    intros z sv Hz. apply zmap_of_list_in in Hz. rewrite Forall_forall in Hs. auto.
+  - simpl in Hw. discriminate.
+Qed.
+
+(** O comprimento de um array em memória cabe em [uint256]. *)
+Lemma obj_len_ok : forall C h t vs et, obj_ok C h t vs -> elem_ty (TMem t) = Some et ->
+  vtype_ok (TUint 256) (VInt (Z.of_nat (length vs))) = true.
+Proof.
+  intros C h t vs et [Hm Ho] He. apply mem_ok_inv in Hm as [Hw _].
+  apply fits_u256. destruct t; simpl in He; try discriminate.
+  - destruct Ho as [Hl _]. rewrite Hl. simpl in Hw. repeat rewrite andb_true_iff in Hw.
+    rewrite Z.leb_le, Z.ltb_lt in Hw. lia.
+  - destruct Ho as [Hl _]. assert (2 ^ 64 < 2 ^ 256) by (apply Z.pow_lt_mono_r; lia). lia.
+Qed.
+
+(** ** Ambientes locais *)
+
+Lemma env_ok_mono : forall C h G G' rho,
+  (forall x t, SMap.get G x = Some t -> SMap.get G' x = Some t) ->
+  env_ok C h G' rho -> env_ok C h G rho.
+Proof. intros C h G G' rho Hext H x t Hx. eauto. Qed.
+
+Lemma env_ok_set_fresh : forall C h G rho x t v,
+  SMap.get G x = None -> val_ok C h v t -> env_ok C h G rho ->
+  env_ok C h (SMap.set G x t) (SMap.set rho x v) /\ env_ok C h G (SMap.set rho x v).
+Proof.
+  intros C h G rho x t v Hx Hv He. split; intros y ty Hy.
+  - rewrite SMap.get_set in Hy |- *. destruct (String.eqb_spec y x).
+    + injection Hy as <-. eauto.
+    + eauto.
+  - rewrite SMap.get_set. destruct (String.eqb_spec y x).
+    + subst. congruence.
+    + eauto.
+Qed.
+
+Lemma env_ok_set_typed : forall C h G rho x t v,
+  SMap.get G x = Some t -> val_ok C h v t -> env_ok C h G rho ->
+  env_ok C h G (SMap.set rho x v).
+Proof.
+  intros C h G rho x t v Hx Hv He y ty Hy. rewrite SMap.get_set.
+  destruct (String.eqb_spec y x).
+  - subst. rewrite Hx in Hy. injection Hy as <-. eauto.
+  - eauto.
+Qed.
+
+Lemma env_ok_restrict : forall C h G rho rho',
+  env_ok C h G rho -> env_ok C h G rho' -> env_ok C h G (SMap.restrict rho' rho).
+Proof.
+  intros C h G rho rho' H H' x t Hx. rewrite SMap.get_restrict.
+  destruct (H x t Hx) as [v [Hv _]]. rewrite Hv. eauto.
+Qed.
+
 (** ** Invariantes do estado *)
 
 Section Invariants.
@@ -509,6 +1246,10 @@ Section Invariants.
       (forall cn, acc_code acc = Some cn -> find_contract P cn = Some (fr_contract F)).
 
   Definition inv (F : frame) (sg : state) : Prop := frame_ok F sg /\ state_ok sg.
+
+  (** O invariante dos juízos de uma transação: estado global e heap. *)
+  Definition minv (F : frame) (ms : mstate) : Prop :=
+    inv F (ms_st ms) /\ heap_ok (fr_contract F) (ms_heap ms).
 
   (** O contrato do quadro é bem tipado e os valores do ambiente cabem nos
       seus tipos. *)
@@ -571,106 +1312,143 @@ Section Invariants.
     unfold wf_vty. rewrite Hv. eapply sval_ok_wf; eauto.
   Qed.
 
-  Lemma load_ok : forall F rho sg G l t,
-    frame_ok F sg -> env_ok (fr_contract F) G rho -> place_ok (fr_contract F) G l t ->
-    exists v, load F rho sg l = Some v /\ val_ok (fr_contract F) v t.
+  Lemma load_ok : forall F rho ms G l t,
+    minv F ms -> env_ok (fr_contract F) (ms_heap ms) G rho ->
+    place_ok (fr_contract F) (ms_heap ms) G l t ->
+    exists v, load F rho ms l = Some v /\ val_ok (fr_contract F) (ms_heap ms) v t.
   Proof.
-    intros F rho sg G l t Hf He Hp. destruct l as [x|s ks]; simpl in *.
+    intros F rho ms G l t [[Hf _] [Ho _]] He Hp. destruct l as [x|s ks|r i]; simpl in *.
     - destruct (He x t Hp) as [v [Hg Hv]]. eauto.
-    - destruct (read_storage_ok F sg s ks t Hf Hp) as [sv [Hr Hs]]. rewrite Hr.
+    - destruct (read_storage_ok F (ms_st ms) s ks t Hf Hp) as [sv [Hr Hs]]. rewrite Hr.
       inversion Hs; subst;
         try (exists (VPtr s ks); split; [reflexivity|]; unfold val_ok; simpl; eauto; fail).
       exists v. split; auto. now apply val_ok_vtype.
+    - destruct Hp as [t1 [vs [Hg [Hi Hc]]]]. unfold h_comp. rewrite Hg.
+      eapply obj_comp_ok; eauto.
   Qed.
 
-  Lemma src_sval_ok : forall F sg v t,
-    frame_ok F sg -> wf_ty t = true -> val_ok (fr_contract F) v t ->
-    exists y, src_sval F sg v = Some y /\ sval_ok y t.
+  (** O valor de storage que uma origem de tipo [t] (em storage) ou [TMem t]
+      (em memória) grava. *)
+  Lemma src_sval_ok : forall F ms v t te,
+    minv F ms -> wf_ty t = true -> (te = t \/ te = TMem t) ->
+    val_ok (fr_contract F) (ms_heap ms) v te ->
+    exists y, src_sval F ms v = Some y /\ sval_ok y t.
   Proof.
-    intros F sg v t Hf Hw Hv. destruct (is_value_type t) eqn:Ht.
-    - apply val_ok_value_type in Hv; auto. destruct v; try (destruct t; discriminate);
-        simpl; eexists; (split; [reflexivity|]); constructor; auto;
-        unfold wf_vty; now rewrite Ht, Hw.
-    - apply val_ok_ref in Hv as [s [ks [-> Hp]]]; auto. simpl.
-      eapply read_storage_ok; eauto.
+    intros F ms v t te [[Hf _] Hh] Hw [->| ->] Hv.
+    - destruct (is_value_type t) eqn:Ht.
+      + apply val_ok_value_type in Hv; auto. destruct v; try (destruct t; discriminate);
+          simpl; eexists; (split; [reflexivity|]); constructor; auto;
+          unfold wf_vty; now rewrite Ht, Hw.
+      + assert (Hm : is_mem t = false) by (destruct t; auto; discriminate).
+        apply val_ok_ref in Hv as [s [ks [-> Hp]]]; auto. simpl.
+        eapply read_storage_ok; eauto.
+    - destruct (val_ok_mem_obj _ _ v t Hh Hv) as [r [vs [-> [Hg [Hm _]]]]].
+      simpl. rewrite Hg. apply mem_ok_inv in Hm as (Hw' & Hvt & Hmp).
+      apply (mem_sv_ok t (fr_contract F) (ms_heap ms)); auto.
+      rewrite mem_of_ref by exact Hvt. exact Hv.
   Qed.
 
-  Lemma store_place_ok : forall F rho sg G l t v,
-    frame_wf F -> inv F sg -> env_ok (fr_contract F) G rho ->
-    place_ok (fr_contract F) G l t -> val_ok (fr_contract F) v t ->
-    match l with PSt _ _ => copyable t = true | PVar _ => True end ->
-    exists rho' sg', store F rho sg l v = Some (rho', sg') /\
-      env_ok (fr_contract F) G rho' /\ inv F sg'.
+  (** A origem de uma gravação no lugar [l], de tipo [t]: o próprio tipo, ou,
+      num alvo de storage, o tipo em memória (cópia de memória para
+      storage). *)
+  Definition src_place_ok (l : place) (t te : ty) : Prop :=
+    match l with PSt _ _ => assign_ok KStore t te = true | _ => te = t end.
+
+  Lemma store_place_ok : forall F rho ms G l t te v,
+    frame_wf F -> minv F ms -> env_ok (fr_contract F) (ms_heap ms) G rho ->
+    place_ok (fr_contract F) (ms_heap ms) G l t ->
+    val_ok (fr_contract F) (ms_heap ms) v te -> src_place_ok l t te ->
+    exists rho' ms', store F rho ms l v = Some (rho', ms') /\
+      env_ok (fr_contract F) (ms_heap ms') G rho' /\ minv F ms' /\
+      hext (ms_heap ms) (ms_heap ms').
   Proof.
-    intros F rho sg G l t v Hwf Hi He Hp Hv Hc. destruct l as [x|s ks]; simpl in *.
-    - exists (SMap.set rho x v), sg. split; [reflexivity|]. split; auto.
+    intros F rho ms G l t te v Hwf Hi He Hp Hv Hc.
+    destruct l as [x|s ks|r i]; simpl in *.
+    - subst te. exists (SMap.set rho x v), ms. split; [reflexivity|].
+      split; [|split; [exact Hi | apply hext_refl]].
       intros y ty Hy. rewrite SMap.get_set. destruct (String.eqb_spec y x).
       + subst. rewrite Hp in Hy. injection Hy as <-. eauto.
       + eauto.
     - assert (Hw : wf_ty t = true) by (eapply path_ty_wf; eauto).
-      destruct (src_sval_ok F sg v t (proj1 Hi) Hw Hv) as [y [Hsrc Hy]]. rewrite Hsrc.
-      destruct (update_storage_ok F sg s ks t (store_into y) Hi Hp) as [sg' [Hu Hi']].
-      + intros old Hold. now apply store_into_ok.
-      + rewrite Hu. eauto.
+      unfold assign_ok in Hc. apply orb_true_iff in Hc as [Hc|Hc];
+        apply andb_true_iff in Hc as [Heq Hc];
+        apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Heq; subst te.
+      + destruct (src_sval_ok F ms v t t Hi Hw (or_introl eq_refl) Hv) as [y [Hsrc Hy]].
+        rewrite Hsrc.
+        destruct (update_storage_ok F (ms_st ms) s ks t (store_into y) (proj1 Hi) Hp)
+          as [sg' [Hu Hi']].
+        * intros old Hold. now apply store_into_ok.
+        * rewrite Hu. eexists _, _. split; [reflexivity|]. simpl.
+          split; [exact He|]. split; [split; [exact Hi' | exact (proj2 Hi)] | apply hext_refl].
+      + destruct (src_sval_ok F ms v t (TMem t) Hi Hw (or_intror eq_refl) Hv) as [y [Hsrc Hy]].
+        rewrite Hsrc.
+        pose proof (val_ok_mem_ok _ _ _ _ (proj2 Hi) Hv) as Hmo.
+        apply mem_ok_inv in Hmo as (_ & _ & Hmp).
+        destruct (update_storage_ok F (ms_st ms) s ks t (store_into y) (proj1 Hi) Hp)
+          as [sg' [Hu Hi']].
+        * intros old Hold. apply store_into_ok; auto. unfold copyable. rewrite Hmp.
+          apply orb_true_r.
+        * rewrite Hu. eexists _, _. split; [reflexivity|]. simpl.
+          split; [exact He|]. split; [split; [exact Hi' | exact (proj2 Hi)] | apply hext_refl].
+    - subst te. destruct Hp as [t1 [vs [Hg [Hb Hct]]]].
+      destruct (h_write_ok _ _ r t1 vs i t v (proj2 Hi) Hg Hct Hv) as [h' [Hw [Hh' [Hx _]]]].
+      rewrite Hw. eexists _, _. split; [reflexivity|]. simpl.
+      split; [eapply env_ok_hext; eauto|]. split; [split; [exact (proj1 Hi) | exact Hh'] | exact Hx].
   Qed.
 
-  Lemma delete_ok : forall F rho sg G l t,
-    inv F sg -> env_ok (fr_contract F) G rho -> place_ok (fr_contract F) G l t ->
-    match l with PVar _ => is_value_type t = true | PSt _ _ => True end ->
-    exists rho' sg', delete F rho sg l = Some (rho', sg') /\
-      env_ok (fr_contract F) G rho' /\ inv F sg'.
+  (** O valor que [delete] grava. *)
+  Lemma cleared_ok : forall C h v t, heap_ok C h -> val_ok C h v t ->
+    is_value_type t = true \/ is_mem t = true ->
+    exists v' h', cleared h v = Some (v', h') /\ heap_ok C h' /\ hpres h h' /\ val_ok C h' v' t.
   Proof.
-    intros F rho sg G l t Hi He Hp Hvt. destruct l as [x|s ks]; simpl in *.
+    intros C h v t Hh Hv [Ht|Ht].
+    - apply val_ok_value_type in Hv; auto.
+      assert (Hnr : forall r, v <> VRef r)
+        by (intros r ->; destruct t; discriminate).
+      exists (clear_value v), h. split.
+      + destruct v; auto. exfalso. eapply Hnr; reflexivity.
+      + split; [exact Hh|]. split; [apply hpres_refl|]. apply val_ok_vtype.
+        now apply clear_value_ok.
+    - destruct t as [| | | | | | | | | |t1]; try discriminate.
+      destruct (val_ok_mem_obj C h v t1 Hh Hv) as [r [vs [-> [Hg [Hm _]]]]].
+      apply mem_ok_inv in Hm as (Hw & Hvt & Hmp).
+      destruct (alloc_zero t1 h) as [v' h'] eqn:Ha.
+      destruct (alloc_zero_ok t1 C h v' h' Hw Hmp Hh Ha) as [Hh' [Hp Hok]].
+      exists v', h'. simpl. rewrite Hg, Ha. split; [reflexivity|].
+      rewrite mem_of_ref in Hok by exact Hvt. auto.
+  Qed.
+
+  Lemma delete_ok : forall F rho ms G l t,
+    minv F ms -> env_ok (fr_contract F) (ms_heap ms) G rho ->
+    place_ok (fr_contract F) (ms_heap ms) G l t ->
+    match l with PVar _ => is_value_type t = true \/ is_mem t = true | _ => True end ->
+    exists rho' ms', delete F rho ms l = Some (rho', ms') /\
+      env_ok (fr_contract F) (ms_heap ms') G rho' /\ minv F ms' /\
+      hext (ms_heap ms) (ms_heap ms').
+  Proof.
+    intros F rho ms G l t Hi He Hp Hvt. destruct l as [x|s ks|r i]; simpl in *.
     - destruct (He x t Hp) as [v [Hg Hv]]. rewrite Hg.
-      apply val_ok_value_type in Hv; auto.
-      exists (SMap.set rho x (clear_value v)), sg. split; [reflexivity|]. split; auto.
-      intros y ty Hy. rewrite SMap.get_set. destruct (String.eqb_spec y x).
-      + subst. rewrite Hp in Hy. injection Hy as <-. eexists. split; [reflexivity|].
-        apply val_ok_vtype. now apply clear_value_ok.
-      + eauto.
-    - destruct (update_storage_ok F sg s ks t (fun old => Some (clear_sv old)) Hi Hp)
-        as [sg' [Hu Hi']].
+      destruct (cleared_ok _ _ v t (proj2 Hi) Hv Hvt) as [v' [h' [Hc [Hh' [Hpr Hv']]]]].
+      rewrite Hc. eexists _, _. split; [reflexivity|]. simpl.
+      split; [|split; [split; [exact (proj1 Hi) | exact Hh'] | apply hpres_hext; exact Hpr]].
+      eapply env_ok_set_typed; eauto. eapply env_ok_hext; [apply hpres_hext; exact Hpr | exact He].
+    - destruct (update_storage_ok F (ms_st ms) s ks t (fun old => Some (clear_sv old))
+                  (proj1 Hi) Hp) as [sg' [Hu Hi']].
       + intros old Hold. eexists. split; [reflexivity|]. now apply clear_sv_ok.
-      + rewrite Hu. eauto.
+      + rewrite Hu. eexists _, _. split; [reflexivity|]. simpl.
+        split; [exact He|]. split; [split; [exact Hi' | exact (proj2 Hi)] | apply hext_refl].
+    - destruct Hp as [t1 [vs [Hg [Hb Hct]]]].
+      destruct (obj_comp_ok _ _ t1 vs i t (proj1 (proj2 Hi) r t1 vs Hg) Hct Hb) as [v [Hn Hv]].
+      unfold h_comp. rewrite Hg, Hn.
+      destruct (cleared_ok _ _ v t (proj2 Hi) Hv (comp_ty_kind _ _ _ Hct))
+        as [v' [h1 [Hc [Hh1 [Hpr Hv']]]]].
+      rewrite Hc.
+      destruct (h_write_ok _ h1 r t1 vs i t v' Hh1 (Hpr _ _ Hg) Hct Hv') as [h2 [Hw [Hh2 [Hx _]]]].
+      rewrite Hw. eexists _, _. split; [reflexivity|]. simpl.
+      assert (Hx2 : hext (ms_heap ms) h2) by (eapply hext_trans; [apply hpres_hext; exact Hpr | exact Hx]).
+      split; [eapply env_ok_hext; eauto|]. split; [split; [exact (proj1 Hi) | exact Hh2] | exact Hx2].
   Qed.
 End Invariants.
-
-(** ** Ambientes locais *)
-
-Lemma env_ok_mono : forall C G G' rho,
-  (forall x t, SMap.get G x = Some t -> SMap.get G' x = Some t) ->
-  env_ok C G' rho -> env_ok C G rho.
-Proof. intros C G G' rho Hext H x t Hx. eauto. Qed.
-
-Lemma env_ok_set_fresh : forall C G rho x t v,
-  SMap.get G x = None -> val_ok C v t -> env_ok C G rho ->
-  env_ok C (SMap.set G x t) (SMap.set rho x v) /\ env_ok C G (SMap.set rho x v).
-Proof.
-  intros C G rho x t v Hx Hv He. split; intros y ty Hy.
-  - rewrite SMap.get_set in Hy |- *. destruct (String.eqb_spec y x).
-    + injection Hy as <-. eauto.
-    + eauto.
-  - rewrite SMap.get_set. destruct (String.eqb_spec y x).
-    + subst. congruence.
-    + eauto.
-Qed.
-
-Lemma env_ok_set_typed : forall C G rho x t v,
-  SMap.get G x = Some t -> val_ok C v t -> env_ok C G rho ->
-  env_ok C G (SMap.set rho x v).
-Proof.
-  intros C G rho x t v Hx Hv He y ty Hy. rewrite SMap.get_set.
-  destruct (String.eqb_spec y x).
-  - subst. rewrite Hx in Hy. injection Hy as <-. eauto.
-  - eauto.
-Qed.
-
-Lemma env_ok_restrict : forall C G rho rho',
-  env_ok C G rho -> env_ok C G rho' -> env_ok C G (SMap.restrict rho' rho).
-Proof.
-  intros C G rho rho' H H' x t Hx. rewrite SMap.get_restrict.
-  destruct (H x t Hx) as [v [Hv _]]. rewrite Hv. eauto.
-Qed.
 
 Lemma NoDup_app_disj : forall (l1 l2 : list ident) x,
   NoDup (l1 ++ l2) -> In x l1 -> ~ In x l2.
@@ -705,11 +1483,11 @@ Proof.
   - eauto.
 Qed.
 
-Lemma bind_params_spec : forall C ps vs rho,
-  Forall2 (fun v t => val_ok C v t) vs (map snd ps) -> NoDup (map fst ps) ->
+Lemma bind_params_spec : forall C h ps vs rho,
+  Forall2 (fun v t => val_ok C h v t) vs (map snd ps) -> NoDup (map fst ps) ->
   exists rho', bind_params rho ps vs = Some rho' /\
     (forall x, ~ In x (map fst ps) -> SMap.get rho' x = SMap.get rho x) /\
-    (forall x t, In (x, t) ps -> exists v, SMap.get rho' x = Some v /\ val_ok C v t).
+    (forall x t, In (x, t) ps -> exists v, SMap.get rho' x = Some v /\ val_ok C h v t).
 Proof.
   induction ps as [|[y ty] ps IH]; intros vs rho Hf Hn; simpl in *.
   - inversion Hf; subst. exists rho. repeat split; auto. intros x t [].
@@ -722,48 +1500,56 @@ Proof.
       * eauto.
 Qed.
 
-Lemma bind_zero_spec : forall C rs rho,
-  NoDup (map fst rs) -> Forall (fun p => wf_vty (snd p) = true) rs ->
-  (forall x, ~ In x (map fst rs) -> SMap.get (bind_zero rho rs) x = SMap.get rho x) /\
-  (forall x t, In (x, t) rs ->
-     exists v, SMap.get (bind_zero rho rs) x = Some v /\ val_ok C v t).
+Lemma bind_zero_spec : forall C rs rho h rho' h',
+  NoDup (map fst rs) -> Forall (fun p => decl0_ok (snd p) = true) rs -> heap_ok C h ->
+  bind_zero rho rs h = (rho', h') ->
+  heap_ok C h' /\ hpres h h' /\
+  (forall x, ~ In x (map fst rs) -> SMap.get rho' x = SMap.get rho x) /\
+  (forall x t, In (x, t) rs -> exists v, SMap.get rho' x = Some v /\ val_ok C h' v t).
 Proof.
-  induction rs as [|[y ty] rs IH]; intros rho Hn Hw; simpl in *.
-  - split; auto. intros x t [].
-  - inversion Hn; subst. inversion Hw; subst.
-    destruct (IH (SMap.set rho y (zero_value ty)) H2 H4) as [Hout Hin]. split.
+  induction rs as [|[y ty] rs IH]; intros rho h rho' h' Hn Hw Hh Hb; simpl in *.
+  - injection Hb as <- <-. split; [exact Hh|]. split; [apply hpres_refl|].
+    split; auto. intros x t [].
+  - inversion Hn; subst. inversion Hw; subst. revert Hb.
+    destruct (local_zero ty h) as [v h1] eqn:Hz. intro Hb.
+    destruct (local_zero_ok ty C h v h1 ltac:(assumption) Hh Hz) as [Hh1 [Hp1 Hv]].
+    destruct (IH (SMap.set rho y v) h1 rho' h' H2 H4 Hh1 Hb) as [Hh' [Hp' [Hout Hin]]].
+    split; [exact Hh'|]. split; [eapply hpres_trans; eauto|]. split.
     + intros x Hx. rewrite Hout by tauto. apply SMap.get_set_neq. intro; subst; tauto.
     + intros x t [Heq|Hx].
       * injection Heq as <- <-. rewrite Hout by auto. rewrite SMap.get_set_eq.
-        eexists; split; [reflexivity|]. apply val_ok_vtype. now apply zero_value_ok.
+        eexists; split; [reflexivity|]. eapply val_ok_hext; [apply hpres_hext; exact Hp' | exact Hv].
       * eauto.
 Qed.
 
-Lemma init_locals_ok : forall P C ps rs vs,
-  names_ok P C (ps ++ rs) -> Forall (fun p => wf_vty (snd p) = true) rs ->
-  Forall2 (fun v t => val_ok C v t) vs (map snd ps) ->
-  exists rho0, init_locals ps rs vs = Some rho0 /\
-    env_ok C (tenv_of SMap.empty (ps ++ rs)) rho0.
+Lemma init_locals_ok : forall P C ps rs vs h,
+  names_ok P C (ps ++ rs) -> Forall (fun p => decl0_ok (snd p) = true) rs ->
+  Forall2 (fun v t => val_ok C h v t) vs (map snd ps) -> heap_ok C h ->
+  exists rho0 h0, init_locals ps rs vs h = Some (rho0, h0) /\
+    env_ok C h0 (tenv_of SMap.empty (ps ++ rs)) rho0 /\ heap_ok C h0 /\ hpres h h0.
 Proof.
-  intros P C ps rs vs [Hn _] Hwr Hf. rewrite map_app in Hn.
+  intros P C ps rs vs h [Hn _] Hwr Hf Hh. rewrite map_app in Hn.
   assert (Hnp : NoDup (map fst ps)) by (eapply NoDup_app_remove_r; eauto).
   assert (Hnr : NoDup (map fst rs)) by (eapply NoDup_app_remove_l; eauto).
-  destruct (bind_params_spec C ps vs SMap.empty Hf Hnp) as [rho1 [Hb [_ Hin1]]].
-  destruct (bind_zero_spec C rs rho1 Hnr Hwr) as [Hout Hin2].
-  exists (bind_zero rho1 rs). unfold init_locals. rewrite Hb. split; [reflexivity|].
+  destruct (bind_params_spec C h ps vs SMap.empty Hf Hnp) as [rho1 [Hb [_ Hin1]]].
+  destruct (bind_zero rho1 rs h) as [rho0 h0] eqn:Hz.
+  destruct (bind_zero_spec C rs rho1 h rho0 h0 Hnr Hwr Hh Hz) as [Hh0 [Hp0 [Hout Hin2]]].
+  exists rho0, h0. unfold init_locals. rewrite Hb, Hz. split; [reflexivity|].
+  split; [|split; [exact Hh0 | exact Hp0]].
   intros x t Hx. apply tenv_of_inv in Hx as [Hx|Hx];
     [|rewrite SMap.get_empty in Hx; discriminate].
   apply in_app_or in Hx as [Hx|Hx].
   - rewrite Hout.
-    + eauto.
+    + destruct (Hin1 x t Hx) as [v [Hg Hv]]. exists v. split; [exact Hg|].
+      eapply val_ok_hext; [apply hpres_hext; exact Hp0 | exact Hv].
     + eapply NoDup_app_disj; eauto. change x with (fst (x, t)). now apply in_map.
   - eauto.
 Qed.
 
-Lemma get_rets_ok : forall C rs G rho,
-  env_ok C G rho -> (forall y t, In (y, t) rs -> SMap.get G y = Some t) ->
+Lemma get_rets_ok : forall C h rs G rho,
+  env_ok C h G rho -> (forall y t, In (y, t) rs -> SMap.get G y = Some t) ->
   exists vals, get_rets rho rs = Some vals /\
-    Forall2 (fun v t => val_ok C v t) vals (map snd rs).
+    Forall2 (fun v t => val_ok C h v t) vals (map snd rs).
 Proof.
   induction rs as [|[y t] rs IH]; intros G rho He Hr; simpl.
   - eauto.
@@ -811,60 +1597,99 @@ Proof.
             end).
 Qed.
 
-(** Uma local é alvo [KLocal]; todo outro alvo é [KStore]. *)
+(** Uma local é alvo [KLocal]; todo outro alvo é [KStore] ou [KMem]. *)
 Lemma lv_local : forall C u G lv t k mu,
   lv_type C u G lv t k mu -> k = KLocal -> exists x, lv = EVar x.
-Proof. intros C u G lv t k mu H Hk. inversion H; subst; try discriminate; eauto. Qed.
+Proof.
+  intros C u G lv t k mu H Hk. subst k. inversion H; subst; eauto;
+    match goal with Hk : kind_of _ = KLocal |- _ =>
+      unfold kind_of in Hk; destruct (is_mem _); discriminate end.
+Qed.
+
+(** Um alvo em memória tem tipo valor ou é uma referência de memória. *)
+Lemma lv_mem_kind : forall C u G lv t mu,
+  lv_type C u G lv t KMem mu -> is_value_type t = true \/ is_mem t = true.
+Proof.
+  intros C u G lv t mu H. inversion H; subst; unfold kind_of in *.
+  - match goal with Hk : (if is_mem ?t1 then KMem else KStore) = KMem,
+                    He : elem_ty ?t1 = Some t |- _ =>
+      destruct t1 as [| | | | | | | | | |[| | | | | | | | | | ]]; simpl in Hk, He;
+      try discriminate; injection He as <-; apply mem_of_kind end.
+  - match goal with Hk : (if is_mem ?t1 then KMem else KStore) = KMem,
+                    He : field_ty ?t1 _ = Some t |- _ =>
+      destruct t1 as [| | | | | | | | | |[| | | | | | | | | | ]]; simpl in Hk, He;
+      try discriminate end.
+    match goal with He : option_map mem_of ?x = Some t |- _ =>
+      destruct x; simpl in He; [injection He as <-; apply mem_of_kind | discriminate] end.
+Qed.
 
 (** ** Operadores *)
 
-Lemma res_vt_ok : forall C t r, res_vt t r ->
-  match r with XOk v => val_ok C v t | XRev _ => True end.
+Lemma res_vt_ok : forall C h t r, res_vt t r ->
+  match r with XOk v => val_ok C h v t | XRev _ => True end.
 Proof.
-  intros C t [v|e] H; [|exact I]. apply val_ok_vtype. now apply H.
+  intros C h t [v|e] H; [|exact I]. apply val_ok_vtype. now apply H.
 Qed.
 
-(** ** O lema principal *)
+Lemma ret_ty_decl0 : forall vis t, ret_ty_ok vis t = true -> decl0_ok t = true.
+Proof.
+  intros vis t H. unfold ret_ty_ok in H. destruct (is_external vis); auto.
+  unfold decl0_ok. now rewrite H.
+Qed.
+
+Ltac hx := solve [eauto using hext_trans, hpres_hext, hext_refl].
+
+(** ** O lema principal
+
+    As expressões, os lugares e as listas são avaliados com as locais
+    tipadas num heap [h0] anterior ao atual ([hext h0 (ms_heap sg)]); o heap
+    resultante ainda estende [h0]. *)
 
 Section Safety.
   Variable P : program.
 
-  Definition res_ok (C : contract) (r : xres value) (t : ty) : Prop :=
-    match r with XOk v => val_ok C v t | XRev _ => True end.
+  Definition res_ok (C : contract) (h : heap) (r : xres value) (t : ty) : Prop :=
+    match r with XOk v => val_ok C h v t | XRev _ => True end.
 
   Definition out_ok (k : kctx) (o : outcome) : Prop :=
     k_loop k = false -> o <> OBrk /\ o <> OCont.
 
   Definition rets_ok (k : kctx) (ys : list ident) (G : tenv) : Prop :=
-    ys = map fst (k_rets k) /\ (forall y t, In (y, t) (k_rets k) -> SMap.get G y = Some t) /\
-    Forall (fun p => is_value_type (snd p) = true) (k_rets k).
+    ys = map fst (k_rets k) /\ (forall y t, In (y, t) (k_rets k) -> SMap.get G y = Some t).
 
   Definition safe_e (n : nat) : Prop :=
-    forall F rho sg u G e t mu,
-    frame_wf P F -> has_type (fr_contract F) u G e t mu -> env_ok (fr_contract F) G rho -> inv P F sg ->
+    forall F rho sg u G e t mu h0,
+    frame_wf P F -> has_type (fr_contract F) u G e t mu -> env_ok (fr_contract F) h0 G rho ->
+    hext h0 (ms_heap sg) -> minv P F sg ->
     match eval_e n F rho sg e with
-    | Ok (r, sg') => res_ok (fr_contract F) r t /\ inv P F sg'
+    | Ok (r, sg') =>
+        res_ok (fr_contract F) (ms_heap sg') r t /\ minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
     | OutOfFuel => True
     | Stuck => False
     end.
 
   Definition safe_p (n : nat) : Prop :=
-    forall F rho sg u G e t mu,
+    forall F rho sg u G e t mu h0,
     frame_wf P F -> has_type (fr_contract F) u G e t mu -> is_place e = true ->
-    env_ok (fr_contract F) G rho -> inv P F sg ->
+    env_ok (fr_contract F) h0 G rho -> hext h0 (ms_heap sg) -> minv P F sg ->
     match eval_p n F rho sg e with
-    | Ok (XOk l, sg') => place_ok (fr_contract F) G l t /\ inv P F sg'
-    | Ok (XRev _, sg') => inv P F sg'
+    | Ok (XOk l, sg') =>
+        place_ok (fr_contract F) (ms_heap sg') G l t /\ minv P F sg' /\
+        hext (ms_heap sg) (ms_heap sg')
+    | Ok (XRev _, sg') => minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
     | OutOfFuel => True
     | Stuck => False
     end.
 
   Definition safe_l (n : nat) : Prop :=
-    forall F rho sg u G es ts mu,
-    frame_wf P F -> args_typed (fr_contract F) u G es ts mu -> env_ok (fr_contract F) G rho -> inv P F sg ->
+    forall F rho sg u G es ts mu h0,
+    frame_wf P F -> args_typed (fr_contract F) u G es ts mu ->
+    env_ok (fr_contract F) h0 G rho -> hext h0 (ms_heap sg) -> minv P F sg ->
     match eval_l n F rho sg es with
-    | Ok (XOk vs, sg') => Forall2 (fun v t => val_ok (fr_contract F) v t) vs ts /\ inv P F sg'
-    | Ok (XRev _, sg') => inv P F sg'
+    | Ok (XOk vs, sg') =>
+        Forall2 (fun v t => val_ok (fr_contract F) (ms_heap sg') v t) vs ts /\
+        minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
+    | Ok (XRev _, sg') => minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
     | OutOfFuel => True
     | Stuck => False
     end.
@@ -872,33 +1697,39 @@ Section Safety.
   Definition safe_c (n : nat) : Prop :=
     forall F sg f vs fd,
     frame_wf P F -> find_fun (c_funs (fr_contract F)) f = Some fd ->
-    Forall2 (fun v t => val_ok (fr_contract F) v t) vs (map snd (fd_params fd)) -> inv P F sg ->
+    Forall2 (fun v t => val_ok (fr_contract F) (ms_heap sg) v t) vs (map snd (fd_params fd)) ->
+    minv P F sg ->
     match call n F sg f vs with
     | Ok (XOk rets, sg') =>
-        Forall2 (fun v t => vtype_ok t v = true) rets (map snd (fd_rets fd)) /\ inv P F sg'
-    | Ok (XRev _, sg') => inv P F sg'
+        Forall2 (fun v t => val_ok (fr_contract F) (ms_heap sg') v t) rets (map snd (fd_rets fd))
+        /\ minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
+    | Ok (XRev _, sg') => minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
     | OutOfFuel => True
     | Stuck => False
     end.
 
   Definition safe_s (n : nat) : Prop :=
     forall F ys rho sg k G s G' mu,
-    frame_wf P F -> wt_stmt P (fr_contract F) k G s G' mu -> env_ok (fr_contract F) G rho ->
-    rets_ok k ys G -> inv P F sg ->
+    frame_wf P F -> wt_stmt P (fr_contract F) k G s G' mu ->
+    env_ok (fr_contract F) (ms_heap sg) G rho -> rets_ok k ys G -> minv P F sg ->
     match exec_s n F ys rho sg s with
     | Ok (o, rho', sg') =>
-        env_ok (fr_contract F) G rho' /\ (o = ONorm -> env_ok (fr_contract F) G' rho') /\ out_ok k o /\ inv P F sg'
+        env_ok (fr_contract F) (ms_heap sg') G rho' /\
+        (o = ONorm -> env_ok (fr_contract F) (ms_heap sg') G' rho') /\ out_ok k o /\
+        minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
     | OutOfFuel => True
     | Stuck => False
     end.
 
   Definition safe_ss (n : nat) : Prop :=
     forall F ys rho sg k G ss G' mu,
-    frame_wf P F -> wt_stmts P (fr_contract F) k G ss G' mu -> env_ok (fr_contract F) G rho ->
-    rets_ok k ys G -> inv P F sg ->
+    frame_wf P F -> wt_stmts P (fr_contract F) k G ss G' mu ->
+    env_ok (fr_contract F) (ms_heap sg) G rho -> rets_ok k ys G -> minv P F sg ->
     match exec_ss n F ys rho sg ss with
     | Ok (o, rho', sg') =>
-        env_ok (fr_contract F) G rho' /\ (o = ONorm -> env_ok (fr_contract F) G' rho') /\ out_ok k o /\ inv P F sg'
+        env_ok (fr_contract F) (ms_heap sg') G rho' /\
+        (o = ONorm -> env_ok (fr_contract F) (ms_heap sg') G' rho') /\ out_ok k o /\
+        minv P F sg' /\ hext (ms_heap sg) (ms_heap sg')
     | OutOfFuel => True
     | Stuck => False
     end.
@@ -911,18 +1742,44 @@ Section Safety.
     rewrite Forall_forall in Hf. auto.
   Qed.
 
-  Lemma forall2_val_vtype : forall C vs ts,
-    Forall (fun t => is_value_type t = true) ts ->
-    Forall2 (fun v t => val_ok C v t) vs ts -> Forall2 (fun v t => vtype_ok t v = true) vs ts.
-  Proof.
-    intros C vs ts Hts H. induction H; constructor; inversion Hts; subst; auto.
-    now apply val_ok_value_type with C.
-  Qed.
-
   Lemma rets_ok_ext : forall k ys G G',
     (forall x t, SMap.get G x = Some t -> SMap.get G' x = Some t) ->
     rets_ok k ys G -> rets_ok k ys G'.
-  Proof. intros k ys G G' Hext [Hys [Hr Hv]]. split; auto. Qed.
+  Proof. intros k ys G G' Hext [Hys Hr]. split; auto. Qed.
+
+  (** A origem de uma atribuição tem o tipo que o lugar avaliado aceita. *)
+  Lemma assign_place : forall F rho sg n C u G lv t te kd mu l sg' v,
+    frame_wf P F -> fr_contract F = C -> minv P F sg' ->
+    lv_type C u G lv t kd mu -> assign_ok kd t te = true ->
+    eval_p n F rho sg lv = Ok (XOk l, sg') -> place_ok C (ms_heap sg') G l t ->
+    val_ok C (ms_heap sg') v te -> src_place_ok l t te.
+  Proof.
+    intros F rho sg n C u G lv t te kd mu l sg' v Hwf HC Hi Hlv Ha Ep Hpo Hv. subst C.
+    destruct l as [x|s ks|r i]; simpl.
+    - apply eval_p_pvar in Ep. subst lv. inversion Hlv; subst.
+      unfold assign_ok in Ha. now apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Ha.
+    - destruct kd.
+      + destruct (lv_local _ _ _ _ _ _ _ Hlv eq_refl) as [x ->].
+        destruct n; simpl in Ep; congruence.
+      + exact Ha.
+      + unfold assign_ok in Ha |- *. apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Ha. subst te.
+        destruct (lv_mem_kind _ _ _ _ _ _ Hlv) as [Hvt|Hm].
+        * rewrite ty_eqb_refl. unfold copyable. now rewrite Hvt.
+        * simpl in Hpo. pose proof (path_ty_wf P F s ks t Hwf Hpo) as Hw.
+          destruct t; discriminate.
+    - destruct kd.
+      + destruct (lv_local _ _ _ _ _ _ _ Hlv eq_refl) as [x ->].
+        destruct n; simpl in Ep; congruence.
+      + unfold assign_ok in Ha. apply orb_true_iff in Ha as [Ha|Ha];
+          apply andb_true_iff in Ha as [Heq _];
+          apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Heq; [exact Heq|].
+        subst te. exfalso. destruct Hpo as [t1 [vs [_ [_ Hct]]]].
+        pose proof (val_ok_mem_ok _ _ _ _ (proj2 Hi) Hv) as Hmo.
+        apply mem_ok_inv in Hmo as (Hw & Hvt & _).
+        destruct (comp_ty_kind _ _ _ Hct) as [Hk|Hk]; [congruence|].
+        destruct t; discriminate.
+      + unfold assign_ok in Ha. now apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Ha.
+  Qed.
 
   Ltac out_tac :=
     match goal with
@@ -930,12 +1787,26 @@ Section Safety.
         apply H; discriminate
     end.
 
+  Ltac env_hx :=
+    match goal with
+    | He : env_ok ?C ?h ?G ?rho |- env_ok ?C ?h' ?G ?rho =>
+        apply (env_ok_hext C h h' G rho); [hx | exact He]
+    end.
+
   Ltac fin :=
-    refine (conj _ (conj _ (conj _ _)));
-    [ first [ assumption | tauto | auto ]
-    | first [ let H := fresh in intro H; discriminate H | intros _; first [assumption | auto] ]
+    refine (conj _ (conj _ (conj _ (conj _ _))));
+    [ first [ assumption | env_hx | tauto | auto ]
+    | first [ let H := fresh in intro H; discriminate H
+            | intros _; first [assumption | env_hx | auto] ]
     | first [ out_tac | intro; congruence ]
-    | first [ assumption | tauto ] ].
+    | first [ assumption | tauto ]
+    | first [ assumption | hx ] ].
+
+  (** Fecha os casos de revert de uma subexpressão: o heap ainda estende o
+      inicial. *)
+  Ltac rev_close :=
+    repeat match goal with H : _ /\ _ |- _ => destruct H end;
+    first [ split; [exact I | split; [assumption | hx]] | split; [assumption | hx] ].
 
   Lemma safety : forall n,
     safe_e n /\ safe_p n /\ safe_l n /\ safe_c n /\ safe_s n /\ safe_ss n.
@@ -945,127 +1816,186 @@ Section Safety.
       repeat split; intros; simpl; exact I. }
     destruct IH as (IHe & IHp & IHl & IHc & IHs & IHss).
     (* Avaliação de uma expressão-lugar a partir de [eval_p]. *)
-    assert (Hplace : forall F rho sg u G e t mu,
+    assert (Hplace : forall F rho sg u G e t mu h0,
       frame_wf P F -> has_type (fr_contract F) u G e t mu -> is_place e = true ->
-      env_ok (fr_contract F) G rho -> inv P F sg ->
+      env_ok (fr_contract F) h0 G rho -> hext h0 (ms_heap sg) -> minv P F sg ->
       match (let! r := eval_p n F rho sg e in
              match r with
              | (XOk l, sg') => opt! v := load F rho sg' l in Ok (XOk v, sg')
              | (XRev err, sg') => Ok (XRev err, sg')
              end) with
-      | Ok (r, sg') => res_ok (fr_contract F) r t /\ inv P F sg'
+      | Ok (r, sg') =>
+          res_ok (fr_contract F) (ms_heap sg') r t /\ minv P F sg' /\
+          hext (ms_heap sg) (ms_heap sg')
       | OutOfFuel => True
       | Stuck => False
       end).
-    { intros F rho sg u G e t mu Hwf Ht Hp He Hi.
-      specialize (IHp F rho sg u G e t mu Hwf Ht Hp He Hi).
-      destruct (eval_p n F rho sg e) as [[[l|err] sg1]| |]; simpl in *; try tauto.
-      destruct IHp as [Hpl Hi1]. destruct Hi1 as [Hf1 Hs1].
-      destruct (load_ok P F rho sg1 G l t Hf1 He Hpl) as [v [Hl Hv]].
-      rewrite Hl. simpl. split; auto. split; auto. }
+    { intros F rho sg u G e t mu h0 Hwf Ht Hp He Hx Hi.
+      specialize (IHp F rho sg u G e t mu h0 Hwf Ht Hp He Hx Hi).
+      destruct (eval_p n F rho sg e) as [[[l|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+      destruct IHp as [Hpl [Hi1 Hx1]].
+      destruct (load_ok P F rho sg1 G l t Hi1
+                  (env_ok_hext _ h0 (ms_heap sg1) G rho (hext_trans _ _ _ Hx Hx1) He) Hpl)
+        as [v [Hl Hv]].
+      rewrite Hl. simpl. auto. }
     split; [|split; [|split; [|split; [|split]]]].
     (* expressões *)
-    - intros F rho sg u G e t mu Hwf Ht He Hi.
-      destruct Ht as [t0 v Hw Hv|x t0 Hx|s vd Hs|a
+    - intros F rho sg u G e t mu h0 Hwf Ht He Hx Hi.
+      destruct Ht as [t0 v Hw Hv|x t0 Hx0|s vd Hs|a
                      |op t0 tr e1 mu1 Hu Hw H1
                      |op t0 t2 tr e1 e2 mu1 mu2 Hb Hw Hw2 H1 H2
                      |t1 t2 e1 mu1 Hc Hw1 Hw2 H1
                      |m e1 e2 mu1 mu2 Hw Hl H1 H2
                      |e0 e1 e2 t0 mu0 mu1 mu2 Hw H0 H1 H2
                      |e1 e2 mu1 mu2 H1 H2|e1 e2 mu1 mu2 H1 H2|e1 e2 kt vt mu1 mu2 H1 H2
-                     |e1 e2 t0 et mu1 mu2 Hel H1 H2|e1 i s0 fs t0 mu1 Hn H1
+                     |e1 e2 t0 et mu1 mu2 Hel H1 H2|e1 i t0 ft mu1 Hft H1
                      |e1 t0 et mu1 Hel H1
-                     |f args fd y t0 mu0 Hf Hx Hr Ha]; simpl.
-      + split; auto. now apply val_ok_vtype.
-      + apply (Hplace F rho sg u G (EVar x) t0 MPure); auto. now constructor.
-      + apply (Hplace F rho sg u G (EState s) (vd_type vd) MView); auto. now constructor.
-      + split; auto. apply val_ok_vtype. apply Hwf.
+                     |f args fd y t0 mu0 Hf Hx1 Hr Ha
+                     |e1 t0 mu1 Hmo H1|s fs args mu1 Hmo Ha|et e1 mu1 Hmo H1]; simpl.
+      + split; [now apply val_ok_vtype | split; [assumption | hx]].
+      + apply (Hplace F rho sg u G (EVar x) t0 MPure h0); auto. now constructor.
+      + apply (Hplace F rho sg u G (EState s) (vd_type vd) MView h0); auto. now constructor.
+      + split; [apply val_ok_vtype; apply Hwf | split; [assumption | hx]].
       + (* T-Un *)
-        specialize (IHe F rho sg u G e1 t0 mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1].
+        specialize (IHe F rho sg u G e1 t0 mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
         apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
         destruct (unop_safe op t0 tr (mode_of u) v1 Hu Hw Hv1) as [r [Hr Hrok]].
-        rewrite Hr. simpl. split; auto. now apply res_vt_ok.
+        rewrite Hr. simpl. split; [now apply res_vt_ok | split; [assumption | hx]].
       + (* T-Bin *)
-        specialize (IHe F rho sg u G e1 t0 mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1].
-        specialize (IHe F rho sg1 u G e2 t2 mu2 Hwf H2 He Hi1) as IH2.
-        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-        destruct IH2 as [Hv2 Hi2].
+        specialize (IHe F rho sg u G e1 t0 mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
+        specialize (IHe F rho sg1 u G e2 t2 mu2 h0 Hwf H2 He ltac:(hx) Hi1) as IH2.
+        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH2 as [Hv2 [Hi2 Hx2]].
         apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
         apply val_ok_value_type in Hv2; [|now apply wf_vty_value].
         destruct (binop_safe op t0 t2 tr (mode_of u) v1 v2 Hb Hw Hw2 Hv1 Hv2)
           as [r [Hr Hrok]].
-        rewrite Hr. simpl. split; auto. now apply res_vt_ok.
+        rewrite Hr. simpl. split; [now apply res_vt_ok | split; [assumption | hx]].
       + (* T-Conv *)
-        specialize (IHe F rho sg u G e1 t1 mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1].
+        specialize (IHe F rho sg u G e1 t1 mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
         apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
         destruct (conv_safe t1 t2 v1 Hc Hw1 Hw2 Hv1) as [r [Hr Hrok]].
-        rewrite Hr. simpl. split; auto. now apply res_vt_ok.
+        rewrite Hr. simpl. split; [now apply res_vt_ok | split; [assumption | hx]].
       + (* T-IdxB *)
-        specialize (IHe F rho sg u G e1 (TBytes m) mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1]. simpl in Hv1.
-        destruct v1 as [|z|]; try discriminate. simpl.
-        specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 Hwf H2 He Hi1) as IH2.
-        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-        destruct IH2 as [Hv2 Hi2]. simpl in Hv2.
-        destruct v2 as [|i|]; try discriminate. simpl.
-        split; auto. apply res_vt_ok, byte_at_vt.
+        specialize (IHe F rho sg u G e1 (TBytes m) mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]]. simpl in Hv1.
+        destruct v1 as [|z| |]; try discriminate. simpl.
+        specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 h0 Hwf H2 He ltac:(hx) Hi1) as IH2.
+        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH2 as [Hv2 [Hi2 Hx2]]. simpl in Hv2.
+        destruct v2 as [|i| |]; try discriminate. simpl.
+        split; [apply res_vt_ok, byte_at_vt | split; [assumption | hx]].
       + (* T-Cond *)
-        specialize (IHe F rho sg u G e0 TBool mu0 Hwf H0 He Hi) as IH0.
-        destruct (eval_e n F rho sg e0) as [[[v0|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH0 as [Hv0 Hi1]. simpl in Hv0. apply vtype_bool in Hv0 as [[|] ->].
-        * exact (IHe F rho sg1 u G e1 t0 mu1 Hwf H1 He Hi1).
-        * exact (IHe F rho sg1 u G e2 t0 mu2 Hwf H2 He Hi1).
-      + specialize (IHe F rho sg u G e1 TBool mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1]. simpl in Hv1. apply vtype_bool in Hv1 as [[|] ->]; simpl.
-        * specialize (IHe F rho sg1 u G e2 TBool mu2 Hwf H2 He Hi1) as IH2.
-          destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-          destruct IH2 as [Hv2 Hi2]. simpl in Hv2. apply vtype_bool in Hv2 as [b ->]. simpl. auto.
-        * simpl. auto.
-      + specialize (IHe F rho sg u G e1 TBool mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1]. simpl in Hv1. apply vtype_bool in Hv1 as [[|] ->]; simpl.
-        * simpl. auto.
-        * specialize (IHe F rho sg1 u G e2 TBool mu2 Hwf H2 He Hi1) as IH2.
-          destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-          destruct IH2 as [Hv2 Hi2]. simpl in Hv2. apply vtype_bool in Hv2 as [b ->]. simpl. auto.
-      + apply (Hplace F rho sg u G (EIndex e1 e2) vt (mut_join (mut_join mu1 mu2) MView));
+        specialize (IHe F rho sg u G e0 TBool mu0 h0 Hwf H0 He Hx Hi) as IH0.
+        destruct (eval_e n F rho sg e0) as [[[v0|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH0 as [Hv0 [Hi1 Hx1]]. simpl in Hv0. apply vtype_bool in Hv0 as [[|] ->].
+        * specialize (IHe F rho sg1 u G e1 t0 mu1 h0 Hwf H1 He ltac:(hx) Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e1) as [[r sg2]| |]; auto.
+          destruct IH2 as [Hv2 [Hi2 Hx2]]. split; [exact Hv2 | split; [assumption | hx]].
+        * specialize (IHe F rho sg1 u G e2 t0 mu2 h0 Hwf H2 He ltac:(hx) Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e2) as [[r sg2]| |]; auto.
+          destruct IH2 as [Hv2 [Hi2 Hx2]]. split; [exact Hv2 | split; [assumption | hx]].
+      + specialize (IHe F rho sg u G e1 TBool mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]]. simpl in Hv1.
+        apply vtype_bool in Hv1 as [[|] ->]; simpl.
+        * specialize (IHe F rho sg1 u G e2 TBool mu2 h0 Hwf H2 He ltac:(hx) Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          destruct IH2 as [Hv2 [Hi2 Hx2]]. simpl in Hv2. apply vtype_bool in Hv2 as [b ->].
+          simpl. split; [reflexivity | split; [assumption | hx]].
+        * simpl. split; [reflexivity | split; [assumption | hx]].
+      + specialize (IHe F rho sg u G e1 TBool mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]]. simpl in Hv1.
+        apply vtype_bool in Hv1 as [[|] ->]; simpl.
+        * simpl. split; [reflexivity | split; [assumption | hx]].
+        * specialize (IHe F rho sg1 u G e2 TBool mu2 h0 Hwf H2 He ltac:(hx) Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          destruct IH2 as [Hv2 [Hi2 Hx2]]. simpl in Hv2. apply vtype_bool in Hv2 as [b ->].
+          simpl. split; [reflexivity | split; [assumption | hx]].
+      + apply (Hplace F rho sg u G (EIndex e1 e2) vt (mut_join (mut_join mu1 mu2) MView) h0);
           auto. econstructor; eauto.
-      + apply (Hplace F rho sg u G (EArrIdx e1 e2) et (mut_join (mut_join mu1 mu2) MView));
-          auto. eapply T_ArrIdx; eauto.
-      + apply (Hplace F rho sg u G (EField e1 i) t0 (mut_join mu1 MView)); auto.
+      + apply (Hplace F rho sg u G (EArrIdx e1 e2) et
+                 (mut_join (mut_join mu1 mu2) (loc_mut t0)) h0); auto.
+        eapply T_ArrIdx; eauto.
+      + apply (Hplace F rho sg u G (EField e1 i) ft (mut_join mu1 (loc_mut t0)) h0); auto.
         eapply T_Field; eauto.
       + (* T-Length *)
-        specialize (IHe F rho sg u G e1 t0 mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1].
-        assert (Hnv : is_value_type t0 = false) by (destruct t0; simpl in Hel; try discriminate;
-                                                    reflexivity).
-        apply val_ok_ref in Hv1 as [s [ks [-> Hp]]]; auto. simpl.
-        destruct (read_storage_ok P F sg1 s ks t0 (proj1 Hi1) Hp) as [sv [Hr Hsv]].
-        rewrite Hr. simpl.
-        destruct (sv_length_ok sv t0 et Hsv Hel) as [len [Hl Hlen]]. rewrite Hl. simpl.
-        split; [exact Hlen | exact Hi1].
-      + specialize (IHl F rho sg u G args _ mu0 Hwf Ha He Hi) as IHa.
-        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto.
-        destruct IHa as [Hvs Hi1].
+        specialize (IHe F rho sg u G e1 t0 mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
+        destruct (is_mem t0) eqn:Hmem.
+        * destruct t0 as [| | | | | | | | | |t1]; try discriminate.
+          destruct (val_ok_mem_obj _ _ v1 t1 (proj2 Hi1) Hv1) as [r [vs [-> [Hg Ho]]]].
+          simpl. unfold h_length. rewrite Hg. simpl.
+          split; [exact (obj_len_ok _ _ _ _ _ Ho Hel) | split; [assumption | hx]].
+        * assert (Hnv : is_value_type t0 = false)
+            by (destruct t0; simpl in Hel; try discriminate; reflexivity).
+          apply val_ok_ref in Hv1 as [s [ks [-> Hp]]]; auto. simpl.
+          destruct (read_storage_ok P F (ms_st sg1) s ks t0 (proj1 (proj1 Hi1)) Hp)
+            as [sv [Hrd Hsv]].
+          rewrite Hrd. simpl.
+          destruct (sv_length_ok sv t0 et Hsv Hel) as [len [Hl Hlen]]. rewrite Hl. simpl.
+          split; [exact Hlen | split; [assumption | hx]].
+      + (* T-Call *)
+        specialize (IHl F rho sg u G args _ mu0 h0 Hwf Ha He Hx Hi) as IHa.
+        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IHa as [Hvs [Hi1 Hx1']].
         specialize (IHc F sg1 f vs fd Hwf Hf Hvs Hi1) as IHf.
-        destruct (call n F sg1 f vs) as [[[rets|err] sg2]| |]; simpl in *; try tauto.
-        destruct IHf as [Hrets Hi2]. rewrite Hr in Hrets. simpl in Hrets.
+        destruct (call n F sg1 f vs) as [[[rets|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IHf as [Hrets [Hi2 Hx2]]. rewrite Hr in Hrets. simpl in Hrets.
         inversion Hrets as [|v t' vs' ts' Hv Hnil]; subst. inversion Hnil; subst. simpl.
-        split; auto. now apply val_ok_vtype.
+        split; [exact Hv|]. split; [exact Hi2 | hx].
+      + (* T-ToMem: cópia de storage para memória *)
+        specialize (IHe F rho sg u G e1 t0 mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
+        apply mem_ok_inv in Hmo as (Hw & Hvt & Hmp).
+        assert (Hmem : is_mem t0 = false) by (destruct t0; auto; discriminate).
+        apply val_ok_ref in Hv1 as [s [ks [-> Hp]]]; auto. simpl.
+        destruct (read_storage_ok P F (ms_st sg1) s ks t0 (proj1 (proj1 Hi1)) Hp)
+          as [sv [Hrd Hsv]].
+        rewrite Hrd. simpl.
+        destruct (afford n (sv_cost t0 sv)); [|exact I].
+        destruct (alloc_sv_ok t0 _ (ms_heap sg1) sv Hsv Hmp (proj2 Hi1))
+          as [v [h' [Ha [Hh' [Hp' Hv]]]]].
+        rewrite Ha. simpl. rewrite mem_of_ref in Hv by exact Hvt.
+        split; [exact Hv|]. split; [split; [exact (proj1 Hi1) | exact Hh'] | hx].
+      + (* T-Struct *)
+        specialize (IHl F rho sg u G args _ mu1 h0 Hwf Ha He Hx Hi) as IHa.
+        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IHa as [Hvs [Hi1 Hx1]].
+        destruct (h_alloc (HObj (TStruct s fs) vs) (ms_heap sg1)) as [r h'] eqn:Ha'.
+        assert (Hobj : obj_ok (fr_contract F) (ms_heap sg1) (TStruct s fs) vs).
+        { split; [exact Hmo|]. simpl. now apply Forall2_map_r. }
+        destruct (h_alloc_ok _ _ _ vs r h' (proj2 Hi1) Hobj Ha') as [Hh' [Hp' Hg']].
+        simpl. split; [eauto|]. split; [split; [exact (proj1 Hi1) | exact Hh'] | hx].
+      + (* T-New *)
+        specialize (IHe F rho sg u G e1 (TUint 256) mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]]. simpl in Hv1.
+        destruct v1 as [|k| |]; try discriminate. simpl.
+        apply mem_ok_inv in Hmo as (Hw & _ & Hmp). simpl in Hw, Hmp.
+        destruct (alloc_ok k) eqn:Hok; simpl.
+        * destruct (afford n (new_cost et k)); [|exact I].
+          destruct (alloc_new et k (ms_heap sg1)) as [v h'] eqn:Ha.
+          destruct (alloc_new_ok et k _ (ms_heap sg1) v h' Hw Hmp Hok (proj2 Hi1) Ha)
+            as [Hh' [Hp' Hv]].
+          split; [exact Hv|]. split; [split; [exact (proj1 Hi1) | exact Hh'] | hx].
+        * split; [exact I|]. split; [exact Hi1 | exact Hx1].
     (* lugares *)
-    - intros F rho sg u G e t mu Hwf Ht Hp He Hi.
+    - intros F rho sg u G e t mu h0 Hwf Ht Hp He Hx Hi.
       destruct e; try discriminate; simpl.
-      + inversion Ht; subst. split; auto.
-      + inversion Ht; subst. split; auto. unfold place_ok, path_ty.
+      + inversion Ht; subst. split; [assumption|]. split; [assumption | apply hext_refl].
+      + inversion Ht; subst. split; [|split; [assumption | apply hext_refl]].
+        unfold place_ok, path_ty.
         match goal with H : find_var _ _ = Some _ |- _ => rewrite H end. reflexivity.
       + inversion Ht; subst.
         match goal with
@@ -1073,19 +2003,19 @@ Section Safety.
           H4 : has_type _ _ _ e2 ?kt ?m2 |- _ =>
             rename H3 into Hty1; rename H4 into Hty2; rename m1 into mu1; rename m2 into mu2
         end.
-        specialize (IHe F rho sg u G e1 _ mu1 Hwf Hty1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1]. simpl in Hv1. destruct Hv1 as [s [ks [-> Hpt]]].
+        specialize (IHe F rho sg u G e1 _ mu1 h0 Hwf Hty1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]]. simpl in Hv1. destruct Hv1 as [s [ks [-> Hpt]]].
         assert (Hwm : wf_ty (TMapping kt t) = true) by (eapply path_ty_wf; eauto).
         apply wf_map_inv in Hwm as (Hkv & _ & _).
-        specialize (IHe F rho sg1 u G e2 kt mu2 Hwf Hty2 He Hi1) as IH2.
-        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-        destruct IH2 as [Hv2 Hi2]. apply val_ok_value_type in Hv2; auto.
+        specialize (IHe F rho sg1 u G e2 kt mu2 h0 Hwf Hty2 He ltac:(hx) Hi1) as IH2.
+        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH2 as [Hv2 [Hi2 Hx2]]. apply val_ok_value_type in Hv2; auto.
         destruct (key_of_value_type kt v2 Hv2) as [z Hz]. rewrite Hz. simpl.
-        split; auto. unfold path_ty in Hpt |- *.
+        split; [|split; [assumption | hx]]. unfold path_ty in Hpt |- *.
         destruct (find_var (c_vars (fr_contract F)) s); [|discriminate].
         rewrite path_ty_from_app, Hpt. reflexivity.
-      + (* L-IdxS *)
+      + (* L-IdxS e L-IdxM *)
         inversion Ht; subst.
         match goal with
         | Hel : elem_ty ?t1 = Some t, H3 : has_type _ _ _ e1 ?t1 ?m1,
@@ -1093,81 +2023,117 @@ Section Safety.
             rename Hel into Hel'; rename H3 into Hty1; rename H4 into Hty2;
             rename m1 into mu1; rename m2 into mu2; rename t1 into ta
         end.
-        specialize (IHe F rho sg u G e1 _ mu1 Hwf Hty1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1].
-        assert (Hnv : is_value_type ta = false)
-          by (destruct ta; simpl in Hel'; try discriminate; reflexivity).
-        apply val_ok_ref in Hv1 as [s [ks [-> Hpt]]]; auto. simpl.
-        specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 Hwf Hty2 He Hi1) as IH2.
-        destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-        destruct IH2 as [Hv2 Hi2]. simpl in Hv2. destruct v2 as [|i|]; try discriminate.
-        simpl.
-        destruct (read_storage_ok P F sg2 s ks ta (proj1 Hi2) Hpt) as [sv [Hr Hsv]].
-        rewrite Hr. simpl.
-        destruct (sv_length_ok sv ta t Hsv Hel') as [len [Hl _]]. rewrite Hl. simpl.
-        destruct ((0 <=? i) && (i <? len)); [|exact Hi2].
-        split; auto. unfold place_ok, path_ty in Hpt |- *.
-        destruct (find_var (c_vars (fr_contract F)) s); [|discriminate].
-        rewrite path_ty_from_app, Hpt. destruct ta; simpl in Hel'; try discriminate;
-          injection Hel' as <-; reflexivity.
-      + (* L-CampoS *)
+        specialize (IHe F rho sg u G e1 _ mu1 h0 Hwf Hty1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
+        destruct (is_mem ta) eqn:Hmem.
+        * (* memória *)
+          destruct ta as [| | | | | | | | | |t1]; try discriminate.
+          destruct (val_ok_mem_obj _ _ v1 t1 (proj2 Hi1) Hv1) as [r [vs [-> [Hg Ho]]]].
+          simpl.
+          specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 h0 Hwf Hty2 He ltac:(hx) Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          destruct IH2 as [Hv2 [Hi2 Hx2]]. simpl in Hv2.
+             destruct v2 as [|i| |]; try discriminate. simpl.
+             destruct (Hx2 r t1 vs Hg) as [vs2 Hg2].
+             unfold h_length. rewrite Hg2. simpl.
+             destruct ((0 <=? i) && (i <? Z.of_nat (length vs2))) eqn:Hb;
+               [|split; [assumption | hx]].
+             apply andb_true_iff in Hb as [Hb1 Hb2]. rewrite Z.leb_le in Hb1.
+             rewrite Z.ltb_lt in Hb2.
+             split; [|split; [assumption | hx]].
+             exists t1, vs2. split; [exact Hg2|]. split; [lia|].
+             destruct t1; simpl in Hel'; try discriminate; injection Hel' as <-; reflexivity.
+        * assert (Hnv : is_value_type ta = false)
+            by (destruct ta; simpl in Hel'; try discriminate; reflexivity).
+          apply val_ok_ref in Hv1 as [s [ks [-> Hpt]]]; auto. simpl.
+          specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 h0 Hwf Hty2 He ltac:(hx) Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e2) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          destruct IH2 as [Hv2 [Hi2 Hx2]]. simpl in Hv2.
+             destruct v2 as [|i| |]; try discriminate. simpl.
+             destruct (read_storage_ok P F (ms_st sg2) s ks ta (proj1 (proj1 Hi2)) Hpt)
+               as [sv [Hrd Hsv]].
+             rewrite Hrd. simpl.
+             destruct (sv_length_ok sv ta t Hsv Hel') as [len [Hl _]]. rewrite Hl. simpl.
+             destruct ((0 <=? i) && (i <? len)); [|split; [assumption | hx]].
+             split; [|split; [assumption | hx]]. unfold place_ok, path_ty in Hpt |- *.
+             destruct (find_var (c_vars (fr_contract F)) s); [|discriminate].
+             rewrite path_ty_from_app, Hpt. destruct ta; simpl in Hel'; try discriminate;
+               injection Hel' as <-; reflexivity.
+      + (* L-CampoS e L-CampoM *)
         inversion Ht; subst.
         match goal with
-        | Hn : nth_error ?fs0 _ = Some t, H3 : has_type _ _ _ e (TStruct ?s0 ?fs0) ?m1 |- _ =>
-            rename Hn into Hn'; rename H3 into Hty1; rename m1 into mu1
+        | Hn : field_ty ?t1 _ = Some t, H3 : has_type _ _ _ e ?t1 ?m1 |- _ =>
+            rename Hn into Hn'; rename H3 into Hty1; rename m1 into mu1; rename t1 into ta
         end.
-        specialize (IHe F rho sg u G e _ mu1 Hwf Hty1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v1|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv1 Hi1]. simpl in Hv1. destruct Hv1 as [sv0 [ks [-> Hpt]]]. simpl.
-        split; auto. unfold place_ok, path_ty in Hpt |- *.
-        destruct (find_var (c_vars (fr_contract F)) sv0); [|discriminate].
-        rewrite path_ty_from_app, Hpt. exact Hn'.
+        specialize (IHe F rho sg u G e _ mu1 h0 Hwf Hty1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]].
+        destruct (is_mem ta) eqn:Hmem.
+        * destruct ta as [| | | | | | | | | |t1]; try discriminate.
+          destruct (val_ok_mem_obj _ _ v1 t1 (proj2 Hi1) Hv1) as [r [vs [-> [Hg [Hmo Ho]]]]].
+          simpl. split; [|split; assumption].
+          destruct t1 as [| | | | | | |s0 fs| | | ]; simpl in Hn'; try discriminate.
+          destruct (nth_error fs i) as [ft|] eqn:Ef; simpl in Hn'; [|discriminate].
+          injection Hn' as <-. exists (TStruct s0 fs), vs. split; [exact Hg|].
+          pose proof (Forall2_length Ho) as Hlen.
+          assert (Hi' : (i < length fs)%nat) by (apply nth_error_Some; congruence).
+          split; [lia|]. simpl. rewrite Nat2Z.id, Ef. reflexivity.
+        * assert (Hnv : is_value_type ta = false)
+            by (destruct ta; simpl in Hn'; try discriminate; reflexivity).
+          apply val_ok_ref in Hv1 as [sv0 [ks [-> Hpt]]]; auto. simpl.
+          split; [|split; assumption]. unfold place_ok, path_ty in Hpt |- *.
+          destruct (find_var (c_vars (fr_contract F)) sv0); [|discriminate].
+          rewrite path_ty_from_app, Hpt.
+          destruct ta; simpl in Hn'; try discriminate. exact Hn'.
     (* listas *)
-    - intros F rho sg u G es ts mu Hwf Ha He Hi.
+    - intros F rho sg u G es ts mu h0 Hwf Ha He Hx Hi.
       destruct Ha as [|e es t ts mu1 mu2 H1 H2]; simpl.
       + auto.
-      + specialize (IHe F rho sg u G e t mu1 Hwf H1 He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [Hv Hi1].
-        specialize (IHl F rho sg1 u G es ts mu2 Hwf H2 He Hi1) as IH2.
-        destruct (eval_l n F rho sg1 es) as [[[vs|err] sg2]| |]; simpl in *; try tauto.
-        destruct IH2 as [Hvs Hi2]. auto.
+      + specialize (IHe F rho sg u G e t mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv [Hi1 Hx1]].
+        specialize (IHl F rho sg1 u G es ts mu2 h0 Hwf H2 He ltac:(hx) Hi1) as IH2.
+        destruct (eval_l n F rho sg1 es) as [[[vs|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH2 as [Hvs [Hi2 Hx2]]. split; [|split; [assumption | hx]].
+        constructor; [eapply val_ok_hext; eauto | exact Hvs].
     (* chamadas internas *)
     - intros F sg f vs fd Hwf Hf Hvs Hi. simpl. rewrite Hf.
       destruct (frame_fun_wt F f fd Hwf Hf) as [Hn [Hpt [Hrt [Hlen [G' [mu [Hb Hm]]]]]]].
-      destruct (init_locals_ok P (fr_contract F) (fd_params fd) (fd_rets fd) vs Hn Hrt Hvs)
-        as [rho0 [Hinit He0]].
+      destruct (afford n (rets_cost (fd_rets fd))); [|exact I].
+      assert (Hrt' : Forall (fun p => decl0_ok (snd p) = true) (fd_rets fd)).
+      { rewrite Forall_forall in Hrt |- *. intros p Hp. eapply ret_ty_decl0. apply Hrt, Hp. }
+      destruct (init_locals_ok P (fr_contract F) (fd_params fd) (fd_rets fd) vs (ms_heap sg)
+                  Hn Hrt' Hvs (proj2 Hi)) as [rho0 [h1 [Hinit [He0 [Hh1 Hp1]]]]].
       rewrite Hinit.
-      assert (Hrv : Forall (fun p => is_value_type (snd p) = true) (fd_rets fd)).
-      { rewrite Forall_forall in Hrt |- *. intros p Hp. apply wf_vty_value. auto. }
       assert (Hrets : rets_ok (mkK (fd_rets fd) false false) (map fst (fd_rets fd))
                         (tenv_of SMap.empty (fd_params fd ++ fd_rets fd))).
-      { split; [reflexivity|]. split; [|exact Hrv]. intros y t Hin. simpl in Hin.
+      { split; [reflexivity|]. intros y t Hin. simpl in Hin.
         apply tenv_of_in.
         - destruct Hn as [Hn _]. exact Hn.
         - apply in_or_app. auto. }
-      specialize (IHs F (map fst (fd_rets fd)) rho0 sg (mkK (fd_rets fd) false false) _
-                    (SBlock (fd_body fd)) _ mu Hwf (W_Block _ _ _ _ _ _ _ Hb) He0 Hrets Hi)
+      assert (Hi0 : minv P F (mkMS h1 (ms_st sg))) by (split; [exact (proj1 Hi) | exact Hh1]).
+      specialize (IHs F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg))
+                    (mkK (fd_rets fd) false false) _
+                    (SBlock (fd_body fd)) _ mu Hwf (W_Block _ _ _ _ _ _ _ Hb) He0 Hrets Hi0)
         as IHb.
-      destruct (exec_s n F (map fst (fd_rets fd)) rho0 sg (SBlock (fd_body fd)))
+      destruct (exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg)) (SBlock (fd_body fd)))
         as [[[o rhof] sg']| |]; auto.
-      destruct IHb as [Hef [_ [Hout Hi']]].
-      assert (Hmv : Forall (fun t => is_value_type t = true) (map snd (fd_rets fd))).
-      { rewrite Forall_forall in Hrv |- *. intros t Ht.
-        apply in_map_iff in Ht as [p [<- Hp]]. auto. }
+      destruct IHb as [Hef [_ [Hout [Hi' Hx']]]]. simpl in Hx'.
+      assert (Hx'' : hext (ms_heap sg) (ms_heap sg'))
+        by (eapply hext_trans; [apply hpres_hext; exact Hp1 | exact Hx']).
       destruct o; simpl; auto.
-      + destruct (get_rets_ok _ (fd_rets fd) _ rhof Hef (proj1 (proj2 Hrets))) as [vals [Hg Hv]].
-        rewrite Hg. simpl. split; auto. eapply forall2_val_vtype; eauto.
+      + destruct (get_rets_ok _ _ (fd_rets fd) _ rhof Hef (proj2 Hrets)) as [vals [Hg Hv]].
+        rewrite Hg. simpl. auto.
       + destruct (Hout eq_refl); congruence.
       + destruct (Hout eq_refl); congruence.
-      + destruct (get_rets_ok _ (fd_rets fd) _ rhof Hef (proj1 (proj2 Hrets))) as [vals [Hg Hv]].
-        rewrite Hg. simpl. split; auto. eapply forall2_val_vtype; eauto.
+      + destruct (get_rets_ok _ _ (fd_rets fd) _ rhof Hef (proj2 Hrets)) as [vals [Hg Hv]].
+        rewrite Hg. simpl. auto.
     (* comandos *)
     - intros F ys rho sg k G s G' mu Hwf Hs He Hr Hi.
       assert (Hnb : forall o, o <> OBrk -> o <> OCont -> out_ok k o) by (intros; split; auto).
       destruct Hs as [k G t x Hfr Hw|k G t x e mu0 Hfr Hw Ht Heff
-                     |k G lv e t kd mu1 mu2 Hlv Hvt Ht Heff Hsim
+                     |k G lv e t te kd mu1 mu2 Hlv Hvt Ht Heff Hsim
                      |k G f args fd mu0 Hf Hx Ha Hg Heff
                      |k G ss G1 mu0 Hss|k G ss G1 mu0 Hu Hss
                      |k G e s1 s2 mu0 G1 mu1 G2 mu2 Ht Heff Hd1 Hd2 H1 H2
@@ -1175,180 +2141,219 @@ Section Safety.
                      |k G Hl|k G Hl|k G Hk|k G y t e mu0 Hk Ht Heff
                      |k G e m mu0 Ht Heff|k G m|k G e mu0 Ht Heff
                      |k G lv t kd mu0 Hlv Hdk Hnm|k G lv et kd mu0 Hlv
-                     |k G lv et kd mu0 e mu' Hlv Hcp Ht Heff Hsim|k G lv et kd mu0 Hlv]; simpl.
-      + destruct Hfr as [Hx _].
-        destruct (env_ok_set_fresh _ G rho x t (zero_value t) Hx
-                    (val_ok_vtype _ _ _ (zero_value_ok t Hw)) He) as [He1 He2].
+                     |k G lv et te kd mu0 e mu' Hlv Hcp Ht Heff Hsim|k G lv et kd mu0 Hlv]; simpl.
+      + (* S-Decl0 *)
+        destruct Hfr as [Hx _].
+        destruct (afford n (local_cost t)); [|exact I].
+        destruct (local_zero t (ms_heap sg)) as [v h'] eqn:Hz.
+        destruct (local_zero_ok t _ (ms_heap sg) v h' Hw (proj2 Hi) Hz) as [Hh' [Hp' Hv]].
+        pose proof (env_ok_hext _ _ _ _ _ (hpres_hext _ _ Hp') He) as He'.
+        destruct (env_ok_set_fresh _ _ G rho x t v Hx Hv He') as [He1 He2].
+        assert (Hi' : minv P F (mkMS h' (ms_st sg))) by (split; [exact (proj1 Hi) | exact Hh']).
+        assert (Hx' : hext (ms_heap sg) (ms_heap (mkMS h' (ms_st sg))))
+          by (apply hpres_hext; exact Hp').
         fin.
-      + destruct Hfr as [Hx _].
-        specialize (IHe F rho sg _ G e t mu0 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1].
-          destruct (env_ok_set_fresh _ G rho x t v Hx Hv He) as [He1 He2].
+      + (* S-Decl *)
+        destruct Hfr as [Hx _].
+        specialize (IHe F rho sg _ G e t mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]].
+          pose proof (env_ok_hext _ _ _ _ _ Hx1 He) as He'.
+          destruct (env_ok_set_fresh _ _ G rho x t v Hx Hv He') as [He1 He2].
           fin.
-        * fin.
-      + specialize (IHe F rho sg _ G e t mu2 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1].
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
+      + (* S-Atr *)
+        specialize (IHe F rho sg _ G e te mu2 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]].
           destruct (lv_has_type _ _ _ _ _ _ _ Hlv) as [Hpl [mu' Hlt]].
-          specialize (IHp F rho sg1 _ G lv t mu' Hwf Hlt Hpl He Hi1) as IH2.
-          destruct (eval_p n F rho sg1 lv) as [[[l|err] sg2]| |] eqn:Ep; simpl in *; try tauto.
-          -- destruct IH2 as [Hpo Hi2].
-             assert (Hcp : match l with PSt _ _ => copyable t = true | PVar _ => True end).
-             { destruct l as [x0|s0 ks0]; [exact I|]. destruct Hvt as [Hk|Hc]; [|exact Hc].
-               destruct (lv_local _ _ _ _ _ _ _ Hlv Hk) as [x ->].
-               destruct n; simpl in Ep; congruence. }
-             destruct (store_place_ok P F rho sg2 G l t v Hwf Hi2 He Hpo Hv Hcp)
-               as [rho' [sg3 [Hst [He' Hi3]]]].
+          specialize (IHp F rho sg1 _ G lv t mu' (ms_heap sg) Hwf Hlt Hpl He Hx1 Hi1) as IH2.
+          destruct (eval_p n F rho sg1 lv) as [[[l|err] sg2]| |] eqn:Ep; simpl in *; try tauto; try solve [rev_close].
+          -- destruct IH2 as [Hpo [Hi2 Hx2]].
+             pose proof (val_ok_hext _ _ _ _ _ Hx2 Hv) as Hv2.
+             pose proof (assign_place F rho sg1 n _ _ G lv t te kd mu1 l sg2 v Hwf eq_refl Hi2
+                           Hlv Hvt Ep Hpo Hv2) as Hcp.
+             destruct (store_place_ok P F rho sg2 G l t te v Hwf Hi2
+                         (env_ok_hext _ (ms_heap sg) (ms_heap sg2) G rho
+                            (hext_trans _ _ _ Hx1 Hx2) He) Hpo Hv2 Hcp)
+               as [rho' [sg3 [Hst [He' [Hi3 Hx3]]]]].
              rewrite Hst. fin.
-          -- fin.
-        * fin.
-      + specialize (IHl F rho sg _ G args _ mu0 Hwf Ha He Hi) as IHa.
-        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IHa as [Hvs Hi1].
+          -- destruct IH2 as [Hi2 Hx2]. fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
+      + (* S-Call *)
+        specialize (IHl F rho sg _ G args _ mu0 (ms_heap sg) Hwf Ha He (hext_refl _) Hi) as IHa.
+        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IHa as [Hvs [Hi1 Hx1]].
           specialize (IHc F sg1 f vs fd Hwf Hf Hvs Hi1) as IHf.
-          destruct (call n F sg1 f vs) as [[[rets|err] sg2]| |]; simpl in *; try tauto.
-          -- destruct IHf as [_ Hi2]. fin.
-          -- fin.
-        * fin.
+          destruct (call n F sg1 f vs) as [[[rets|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          -- destruct IHf as [_ [Hi2 Hx2]]. fin.
+          -- destruct IHf as [Hi2 Hx2]. fin.
+        * destruct IHa as [Hi1 Hx1]. fin.
       + specialize (IHss F ys rho sg k G ss G1 mu0 Hwf Hss He Hr Hi) as IHb.
-        destruct (exec_ss n F ys rho sg ss) as [[[o rho'] sg']| |]; simpl in *; try tauto.
-        destruct IHb as [He' [_ [Ho Hi']]].
-        pose proof (env_ok_restrict _ G rho rho' He He').
-        refine (conj _ (conj _ (conj Ho Hi'))); auto.
+        destruct (exec_ss n F ys rho sg ss) as [[[o rho'] sg']| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IHb as [He' [_ [Ho [Hi' Hx']]]].
+        pose proof (env_ok_restrict _ _ G rho rho' (env_ok_hext _ _ _ _ _ Hx' He) He').
+        refine (conj _ (conj _ (conj Ho (conj Hi' Hx')))); auto.
       + assert (Hr' : rets_ok (set_unck k) ys G) by exact Hr.
         specialize (IHss F ys rho sg (set_unck k) G ss G1 mu0 Hwf Hss He Hr' Hi) as IHb.
-        destruct (exec_ss n F ys rho sg ss) as [[[o rho'] sg']| |]; simpl in *; try tauto.
-        destruct IHb as [He' [_ [Ho Hi']]].
-        pose proof (env_ok_restrict _ G rho rho' He He').
-        refine (conj _ (conj _ (conj Ho Hi'))); auto.
-      + specialize (IHe F rho sg _ G e TBool mu0 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. apply vtype_bool in Hv as [b ->]. simpl.
+        destruct (exec_ss n F ys rho sg ss) as [[[o rho'] sg']| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IHb as [He' [_ [Ho [Hi' Hx']]]].
+        pose proof (env_ok_restrict _ _ G rho rho' (env_ok_hext _ _ _ _ _ Hx' He) He').
+        refine (conj _ (conj _ (conj Ho (conj Hi' Hx')))); auto.
+      + specialize (IHe F rho sg _ G e TBool mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. apply vtype_bool in Hv as [b ->]. simpl.
+          pose proof (env_ok_hext _ _ _ _ _ Hx1 He) as He1.
           destruct b.
-          -- specialize (IHs F ys rho sg1 k G s1 G1 mu1 Hwf H1 He Hr Hi1) as IHb.
-             destruct (exec_s n F ys rho sg1 s1) as [[[o rho'] sg']| |]; tauto.
-          -- specialize (IHs F ys rho sg1 k G s2 G2 mu2 Hwf H2 He Hr Hi1) as IHb.
-             destruct (exec_s n F ys rho sg1 s2) as [[[o rho'] sg']| |]; tauto.
-        * fin.
-      + specialize (IHe F rho sg _ G e TBool mu0 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. apply vtype_bool in Hv as [b ->]. simpl.
+          -- specialize (IHs F ys rho sg1 k G s1 G1 mu1 Hwf H1 He1 Hr Hi1) as IHb.
+             destruct (exec_s n F ys rho sg1 s1) as [[[o rho'] sg']| |]; try tauto.
+             destruct IHb as [Ha [_ [Hc [Hd Hx2]]]].
+             refine (conj Ha (conj (fun _ => Ha) (conj Hc (conj Hd _)))). hx.
+          -- specialize (IHs F ys rho sg1 k G s2 G2 mu2 Hwf H2 He1 Hr Hi1) as IHb.
+             destruct (exec_s n F ys rho sg1 s2) as [[[o rho'] sg']| |]; try tauto.
+             destruct IHb as [Ha [_ [Hc [Hd Hx2]]]].
+             refine (conj Ha (conj (fun _ => Ha) (conj Hc (conj Hd _)))). hx.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
+      + specialize (IHe F rho sg _ G e TBool mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. apply vtype_bool in Hv as [b ->]. simpl.
+          pose proof (env_ok_hext _ _ _ _ _ Hx1 He) as He1.
           destruct b.
           -- assert (Hr' : rets_ok (set_loop k) ys G) by exact Hr.
-             specialize (IHs F ys rho sg1 (set_loop k) G s1 G1 mu1 Hwf H1 He Hr' Hi1) as IHb.
+             specialize (IHs F ys rho sg1 (set_loop k) G s1 G1 mu1 Hwf H1 He1 Hr' Hi1) as IHb.
              destruct (exec_s n F ys rho sg1 s1) as [[[o rho1] sg2]| |]; try tauto.
-             destruct IHb as [He1 [_ [_ Hi2]]].
+             destruct IHb as [He2 [_ [_ [Hi2 Hx2]]]].
              destruct (loop_exit o) as [o'|] eqn:Hlx.
-             ++ refine (conj He1 (conj (fun _ => He1) (conj _ Hi2))).
+             ++ refine (conj He2 (conj (fun _ => He2) (conj _ (conj Hi2 _)))); [|hx].
                 intros _. destruct o; simpl in Hlx; try discriminate;
                   injection Hlx as <-; split; discriminate.
              ++ assert (Hw : wt_stmt P (fr_contract F) k G (SWhile e s1) G (mut_join mu0 mu1))
                   by (econstructor; eauto).
-                exact (IHs F ys rho1 sg2 k G (SWhile e s1) G _ Hwf Hw He1 Hr Hi2).
+                specialize (IHs F ys rho1 sg2 k G (SWhile e s1) G _ Hwf Hw He2 Hr Hi2) as IHw.
+                destruct (exec_s n F ys rho1 sg2 (SWhile e s1)) as [[[o2 rho3] sg3]| |]; try tauto.
+                destruct IHw as [Ha [Hb [Hc [Hd' Hx3]]]].
+                refine (conj Ha (conj Hb (conj Hc (conj Hd' _)))). hx.
           -- fin.
-        * fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
       + fin.
       + fin.
       + fin.
-      + specialize (IHe F rho sg _ G e t mu0 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. destruct Hr as [Hys [Hrin _]].
+      + specialize (IHe F rho sg _ G e t mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. destruct Hr as [Hys Hrin].
           rewrite Hk in Hys. simpl in Hys. subst ys.
           assert (Hy : SMap.get G y = Some t) by (apply Hrin; rewrite Hk; simpl; auto).
-          pose proof (env_ok_set_typed _ G rho y t v Hy Hv He).
+          pose proof (env_ok_set_typed _ _ G rho y t v Hy Hv (env_ok_hext _ _ _ _ _ Hx1 He)).
           fin.
-        * fin.
-      + specialize (IHe F rho sg _ G e TBool mu0 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. apply vtype_bool in Hv as [[|] ->]; simpl;
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
+      + specialize (IHe F rho sg _ G e TBool mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. apply vtype_bool in Hv as [[|] ->]; simpl;
             fin.
-        * fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
       + fin.
-      + specialize (IHe F rho sg _ G e TBool mu0 Hwf Ht He Hi) as IH1.
-        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. apply vtype_bool in Hv as [[|] ->]; simpl;
+      + specialize (IHe F rho sg _ G e TBool mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. apply vtype_bool in Hv as [[|] ->]; simpl;
             fin.
-        * fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
       + (* S-Del *)
         destruct (lv_has_type _ _ _ _ _ _ _ Hlv) as [Hpl [mu' Hlt]].
-        specialize (IHp F rho sg _ G lv t mu' Hwf Hlt Hpl He Hi) as IH1.
-        destruct (eval_p n F rho sg lv) as [[[l|err] sg1]| |] eqn:Ep; simpl in *; try tauto.
-        * destruct IH1 as [Hpo Hi1].
-          assert (Hvt : match l with PVar _ => is_value_type t = true | PSt _ _ => True end).
-          { destruct l as [x0|s0 ks0]; [|exact I].
+        specialize (IHp F rho sg _ G lv t mu' (ms_heap sg) Hwf Hlt Hpl He (hext_refl _) Hi) as IH1.
+        destruct (eval_p n F rho sg lv) as [[[l|err] sg1]| |] eqn:Ep; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hpo [Hi1 Hx1]].
+          assert (Hvt : match l with
+                        | PVar _ => is_value_type t = true \/ is_mem t = true
+                        | _ => True end).
+          { destruct l as [x0|s0 ks0|r0 i0]; try exact I.
             apply eval_p_pvar in Ep. subst lv. inversion Hlv; subst.
-            destruct Hdk as [Hk|Hv]; [discriminate | exact Hv]. }
-          destruct (delete_ok P F rho sg1 G l t Hi1 He Hpo Hvt) as [rho' [sg2 [Hd [He' Hi2]]]].
+            simpl in Hdk. apply orb_true_iff in Hdk. exact Hdk. }
+          destruct (afford n (delete_cost rho sg1 l)); [|exact I].
+          destruct (delete_ok P F rho sg1 G l t Hi1 (env_ok_hext _ _ _ _ _ Hx1 He) Hpo Hvt)
+            as [rho' [sg2 [Hd [He' [Hi2 Hx2]]]]].
           rewrite Hd. fin.
-        * fin.
+        * destruct IH1 as [Hi1 Hx1]. fin.
       + (* S-Push sem valor *)
         destruct (lv_has_type _ _ _ _ _ _ _ Hlv) as [Hpl [mu' Hlt]].
-        specialize (IHe F rho sg _ G lv _ mu' Hwf Hlt He Hi) as IH1.
-        destruct (eval_e n F rho sg lv) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. simpl in Hv. destruct Hv as [s0 [ks [-> Hpt]]]. simpl.
-          destruct (read_storage_ok P F sg1 s0 ks _ (proj1 Hi1) Hpt) as [sv [Hrd Hsv]].
+        specialize (IHe F rho sg _ G lv _ mu' (ms_heap sg) Hwf Hlt He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg lv) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. simpl in Hv. destruct Hv as [s0 [ks [-> Hpt]]]. simpl.
+          destruct (read_storage_ok P F (ms_st sg1) s0 ks _ (proj1 (proj1 Hi1)) Hpt)
+            as [sv [Hrd Hsv]].
           rewrite Hrd. simpl.
           destruct (push_sv_ok et sv None Hsv I) as [r [Hpu Hr2]]. rewrite Hpu.
           destruct r as [sv'|]; [|fin].
-          destruct (update_storage_ok P F sg1 s0 ks _ (fun _ => Some sv') Hi1 Hpt)
-            as [sg2 [Hu Hi2]]; [intros; eauto|].
-          rewrite Hu. simpl. fin.
-        * fin.
+          destruct (update_storage_ok P F (ms_st sg1) s0 ks _ (fun _ => Some sv') (proj1 Hi1) Hpt)
+            as [st2 [Hu Hi2]]; [intros; eauto|].
+          rewrite Hu. simpl.
+          assert (Hi2' : minv P F (mkMS (ms_heap sg1) st2)) by (split; [exact Hi2 | exact (proj2 Hi1)]).
+          fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
       + (* S-Push *)
         destruct (lv_has_type _ _ _ _ _ _ _ Hlv) as [Hpl [mu1 Hlt]].
-        specialize (IHe F rho sg _ G lv _ mu1 Hwf Hlt He Hi) as IH1.
-        destruct (eval_e n F rho sg lv) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. simpl in Hv. destruct Hv as [s0 [ks [-> Hpt]]]. simpl.
-          specialize (IHe F rho sg1 _ G e et mu' Hwf Ht He Hi1) as IH2.
-          destruct (eval_e n F rho sg1 e) as [[[v2|err] sg2]| |]; simpl in *; try tauto.
-          -- destruct IH2 as [Hv2 Hi2].
+        specialize (IHe F rho sg _ G lv _ mu1 (ms_heap sg) Hwf Hlt He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg lv) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. simpl in Hv. destruct Hv as [s0 [ks [-> Hpt]]]. simpl.
+          specialize (IHe F rho sg1 _ G e te mu' (ms_heap sg) Hwf Ht He Hx1 Hi1) as IH2.
+          destruct (eval_e n F rho sg1 e) as [[[v2|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          -- destruct IH2 as [Hv2 [Hi2 Hx2]].
              assert (Hwe : wf_ty et = true).
              { pose proof (path_ty_wf P F s0 ks _ Hwf Hpt) as Hw. exact Hw. }
-             destruct (src_sval_ok P F sg2 v2 et (proj1 Hi2) Hwe Hv2) as [y [Hsrc Hy]].
+             assert (Hte : te = et \/ te = TMem et).
+             { unfold assign_ok in Hcp. apply orb_true_iff in Hcp as [Hc|Hc];
+                 apply andb_true_iff in Hc as [Heq _];
+                 apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Heq; auto. }
+             destruct (src_sval_ok P F sg2 v2 et te Hi2 Hwe Hte Hv2) as [y [Hsrc Hy]].
              rewrite Hsrc. simpl.
-             destruct (read_storage_ok P F sg2 s0 ks _ (proj1 Hi2) Hpt) as [sv [Hrd Hsv]].
+             destruct (read_storage_ok P F (ms_st sg2) s0 ks _ (proj1 (proj1 Hi2)) Hpt)
+               as [sv [Hrd Hsv]].
              rewrite Hrd. simpl.
              destruct (push_sv_ok et sv (Some y) Hsv Hy) as [r [Hpu Hr2]]. rewrite Hpu.
              destruct r as [sv'|]; [|fin].
-             destruct (update_storage_ok P F sg2 s0 ks _ (fun _ => Some sv') Hi2 Hpt)
-               as [sg3 [Hu Hi3]]; [intros; eauto|].
-             rewrite Hu. simpl. fin.
-          -- fin.
-        * fin.
+             destruct (update_storage_ok P F (ms_st sg2) s0 ks _ (fun _ => Some sv') (proj1 Hi2) Hpt)
+               as [st3 [Hu Hi3]]; [intros; eauto|].
+             rewrite Hu. simpl.
+             assert (Hi3' : minv P F (mkMS (ms_heap sg2) st3))
+               by (split; [exact Hi3 | exact (proj2 Hi2)]).
+             fin.
+          -- destruct IH2 as [_ [Hi2 Hx2]]. fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
       + (* S-Pop *)
         destruct (lv_has_type _ _ _ _ _ _ _ Hlv) as [Hpl [mu' Hlt]].
-        specialize (IHe F rho sg _ G lv _ mu' Hwf Hlt He Hi) as IH1.
-        destruct (eval_e n F rho sg lv) as [[[v|err] sg1]| |]; simpl in *; try tauto.
-        * destruct IH1 as [Hv Hi1]. simpl in Hv. destruct Hv as [s0 [ks [-> Hpt]]]. simpl.
-          destruct (read_storage_ok P F sg1 s0 ks _ (proj1 Hi1) Hpt) as [sv [Hrd Hsv]].
+        specialize (IHe F rho sg _ G lv _ mu' (ms_heap sg) Hwf Hlt He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg lv) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. simpl in Hv. destruct Hv as [s0 [ks [-> Hpt]]]. simpl.
+          destruct (read_storage_ok P F (ms_st sg1) s0 ks _ (proj1 (proj1 Hi1)) Hpt)
+            as [sv [Hrd Hsv]].
           rewrite Hrd. simpl.
           destruct (pop_sv_ok et sv Hsv) as [r [Hpo Hr2]]. rewrite Hpo.
           destruct r as [sv'|]; [|fin].
-          destruct (update_storage_ok P F sg1 s0 ks _ (fun _ => Some sv') Hi1 Hpt)
-            as [sg2 [Hu Hi2]]; [intros; eauto|].
-          rewrite Hu. simpl. fin.
-        * fin.
+          destruct (update_storage_ok P F (ms_st sg1) s0 ks _ (fun _ => Some sv') (proj1 Hi1) Hpt)
+            as [st2 [Hu Hi2]]; [intros; eauto|].
+          rewrite Hu. simpl.
+          assert (Hi2' : minv P F (mkMS (ms_heap sg1) st2)) by (split; [exact Hi2 | exact (proj2 Hi1)]).
+          fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
     (* sequências *)
     - intros F ys rho sg k G ss G' mu Hwf Hss He Hr Hi.
       assert (Hnb : forall o, o <> OBrk -> o <> OCont -> out_ok k o) by (intros; split; auto).
       destruct Hss as [k G|k G s ss G1 mu1 G2 mu2 H1 H2]; simpl.
       + fin.
       + specialize (IHs F ys rho sg k G s G1 mu1 Hwf H1 He Hr Hi) as IH1.
-        destruct (exec_s n F ys rho sg s) as [[[o rho1] sg1]| |]; simpl in *; try tauto.
-        destruct IH1 as [He1 [He1' [Ho Hi1]]].
+        destruct (exec_s n F ys rho sg s) as [[[o rho1] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [He1 [He1' [Ho [Hi1 Hx1]]]].
         pose proof (proj1 (wt_ext P (fr_contract F)) _ _ _ _ _ H1) as Hext.
         destruct o.
         * specialize (He1' eq_refl).
           specialize (IHss F ys rho1 sg1 k G1 ss G2 mu2 Hwf H2 He1'
                         (rets_ok_ext k ys G G1 Hext Hr) Hi1) as IH2.
           destruct (exec_ss n F ys rho1 sg1 ss) as [[[o2 rho2] sg2]| |]; try tauto.
-          destruct IH2 as [He2 [He2' [Ho2 Hi2]]].
-          refine (conj _ (conj He2' (conj Ho2 Hi2))). eapply env_ok_mono; eauto.
-        * refine (conj He1 (conj _ (conj Ho Hi1))). intro Heq. discriminate Heq.
-        * refine (conj He1 (conj _ (conj Ho Hi1))). intro Heq. discriminate Heq.
-        * refine (conj He1 (conj _ (conj Ho Hi1))). intro Heq. discriminate Heq.
-        * refine (conj He1 (conj _ (conj Ho Hi1))). intro Heq. discriminate Heq.
+          destruct IH2 as [He2 [He2' [Ho2 [Hi2 Hx2]]]].
+          refine (conj _ (conj He2' (conj Ho2 (conj Hi2 _)))); [eapply env_ok_mono; eauto | hx].
+        * refine (conj He1 (conj _ (conj Ho (conj Hi1 Hx1)))). intro Heq. discriminate Heq.
+        * refine (conj He1 (conj _ (conj Ho (conj Hi1 Hx1)))). intro Heq. discriminate Heq.
+        * refine (conj He1 (conj _ (conj Ho (conj Hi1 Hx1)))). intro Heq. discriminate Heq.
+        * refine (conj He1 (conj _ (conj Ho (conj Hi1 Hx1)))). intro Heq. discriminate Heq.
   Qed.
 End Safety.
 
@@ -1360,6 +2365,13 @@ Proof.
   induction ps as [|[x t] ps IH]; intros vs H; destruct vs; simpl in H; try discriminate.
   - constructor.
   - apply andb_true_iff in H as [H1 H2]. constructor; auto.
+Qed.
+
+Lemma args_val_ok : forall C h ps vs, args_ok ps vs = true ->
+  Forall2 (fun v t => val_ok C h v t) vs (map snd ps).
+Proof.
+  intros C h ps vs H. apply args_ok_forall2 in H. induction H; constructor; auto.
+  now apply val_ok_vtype.
 Qed.
 
 Lemma default_storage_get : forall vs s vd,
@@ -1399,11 +2411,11 @@ Proof.
   - (* struct *)
     destruct (struct_getter_ok fs svs H4 Hg) as [vs Hvs]. rewrite Hvs. simpl. eauto.
   - (* array fixo *)
-    destruct a as [|i|]; eauto. destruct (fits_uint 256 i); eauto. simpl.
+    destruct a as [|i| |]; eauto. destruct (fits_uint 256 i); eauto. simpl.
     destruct (i <? n); eauto. simpl. apply IHt; [apply get_or_zero_ok; auto; wfe|].
     destruct (getter_sig t) as [ps rs]. exact Hg.
   - (* array dinâmico *)
-    destruct a as [|i|]; eauto. destruct (fits_uint 256 i); eauto. simpl.
+    destruct a as [|i| |]; eauto. destruct (fits_uint 256 i); eauto. simpl.
     destruct (i <? n); eauto. simpl. apply IHt; [apply get_or_zero_ok; auto; wfe|].
     destruct (getter_sig t) as [ps rs]. exact Hg.
 Qed.
@@ -1443,9 +2455,9 @@ Section TxSafety.
 
   Lemma inits_safe : forall fuel F vds sg,
     frame_wf P F -> (forall vd, In vd vds -> In vd (c_vars (fr_contract F))) ->
-    inv P F sg ->
+    minv P F sg ->
     match exec_inits_i fuel F sg vds with
-    | Ok (XOk _, sg') => inv P F sg'
+    | Ok (XOk _, sg') => minv P F sg'
     | Ok (XRev _, _) | OutOfFuel => True
     | Stuck => False
     end.
@@ -1459,26 +2471,26 @@ Section TxSafety.
       simpl. auto. }
     destruct Hvd as [Hw [_ [_ Hie]]]. rewrite Hinit in Hie.
     destruct Hie as [Hvt [[mu Hty] _]].
-    assert (He0 : env_ok (fr_contract F) SMap.empty SMap.empty)
+    assert (He0 : env_ok (fr_contract F) (ms_heap sg) SMap.empty SMap.empty)
       by (intros x t Hx; rewrite SMap.get_empty in Hx; discriminate).
     pose proof (proj1 (safety P fuel) F SMap.empty sg false SMap.empty e (vd_type vd) mu
-                  Hwf Hty He0 Hi) as Hs.
+                  (ms_heap sg) Hwf Hty He0 (hext_refl _) Hi) as Hs.
     destruct (eval_e fuel F SMap.empty sg e) as [[[v|err] sg1]| |]; auto.
-    destruct Hs as [Hv Hi1]. simpl in Hv. apply val_ok_value_type in Hv; auto.
+    destruct Hs as [Hv [Hi1 _]]. simpl in Hv. apply val_ok_value_type in Hv; auto.
     assert (Hpt : path_ty (fr_contract F) (vd_name vd) [] = Some (vd_type vd)).
     { unfold path_ty. rewrite find_var_nodup; auto.
       - apply vars_nodup. apply Hwf.
       - apply Hin. simpl. auto. }
-    destruct (write_storage_ok P F sg1 (vd_name vd) [] (vd_type vd) v Hi1 Hpt Hvt Hv)
-      as [sg2 [Hws Hi2]].
-    rewrite Hws. apply IH; auto.
+    destruct (write_storage_ok P F (ms_st sg1) (vd_name vd) [] (vd_type vd) v (proj1 Hi1)
+                Hpt Hvt Hv) as [st2 [Hws Hi2]].
+    rewrite Hws. apply IH; auto. split; [exact Hi2 | exact (proj2 Hi1)].
   Qed.
 
   Lemma ctor_safe : forall fuel F sg args,
-    frame_wf P F -> inv P F sg ->
+    frame_wf P F -> minv P F sg ->
     args_ok (ctor_params (fr_contract F)) args = true ->
     match exec_ctor_i fuel F sg (c_ctor (fr_contract F)) args with
-    | Ok (XOk _, sg') => inv P F sg'
+    | Ok (XOk _, sg') => minv P F sg'
     | Ok (XRev _, _) | OutOfFuel => True
     | Stuck => False
     end.
@@ -1488,23 +2500,21 @@ Section TxSafety.
     - assert (Hcd : wt_ctor P (fr_contract F) cd).
       { destruct Hwf as [[_ [_ [_ [_ Hk]]]] _]. rewrite Hc in Hk. exact Hk. }
       destruct Hcd as [[[Hn _] Hpw] [G' [mu Hb]]].
-      apply args_ok_forall2 in Ha.
-      assert (Ha' : Forall2 (fun v t => val_ok (fr_contract F) v t) args (map snd (cd_params cd))).
-      { clear -Ha. induction Ha; constructor; auto. now apply val_ok_vtype. }
-      destruct (bind_params_spec (fr_contract F) (cd_params cd) args SMap.empty Ha' Hn)
-        as [rho0 [Hbind [_ Hin]]].
+      pose proof (args_val_ok (fr_contract F) (ms_heap sg) _ _ Ha) as Ha'.
+      destruct (bind_params_spec (fr_contract F) (ms_heap sg) (cd_params cd) args SMap.empty
+                  Ha' Hn) as [rho0 [Hbind [_ Hin]]].
       rewrite Hbind.
-      assert (He0 : env_ok (fr_contract F) (tenv_of SMap.empty (cd_params cd)) rho0).
+      assert (He0 : env_ok (fr_contract F) (ms_heap sg) (tenv_of SMap.empty (cd_params cd)) rho0).
       { intros x t Hx. apply tenv_of_inv in Hx as [Hx|Hx]; eauto.
         rewrite SMap.get_empty in Hx. discriminate. }
       assert (Hr : rets_ok (mkK [] false false) [] (tenv_of SMap.empty (cd_params cd)))
-        by (split; [reflexivity | split; [intros y t [] | constructor]]).
+        by (split; [reflexivity | intros y t []]).
       pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (safety P fuel))))) F [] rho0 sg
                     (mkK [] false false) _ (SBlock (cd_body cd)) _ mu Hwf
                     (W_Block _ _ _ _ _ _ _ Hb) He0 Hr Hi) as Hs.
       destruct (exec_s fuel F [] rho0 sg (SBlock (cd_body cd))) as [[[o rho'] sg']| |];
         auto.
-      destruct Hs as [_ [_ [Ho Hi']]].
+      destruct Hs as [_ [_ [Ho [Hi' _]]]].
       destruct o; auto; destruct (Ho eq_refl); congruence.
     - destruct args; [exact Hi | discriminate].
   Qed.
@@ -1537,14 +2547,14 @@ Section TxSafety.
       destruct (find_fun (c_funs C) f) as [fd|] eqn:Hf.
       + destruct (is_external (fd_vis fd)); auto.
         destruct (args_ok (fd_params fd) args) eqn:Hargs; auto.
-        apply args_ok_forall2 in Hargs.
-        assert (Hargs' : Forall2 (fun v t => val_ok C v t) args (map snd (fd_params fd))).
-        { clear -Hargs. induction Hargs; constructor; auto. now apply val_ok_vtype. }
+        pose proof (args_val_ok C empty_heap _ _ Hargs) as Hargs'.
+        assert (Hi0 : minv P (mkFrame to C from b) (mkMS empty_heap sg))
+          by (split; [exact Hi | apply heap_ok_empty]).
         pose proof (proj1 (proj2 (proj2 (proj2 (safety P (fuel))))) (mkFrame to C from b)
-                      sg f args fd Hwf Hf Hargs' Hi) as Hs.
-        destruct (call fuel (mkFrame to C from b) sg f args) as [[[rets|err] sg']| |];
-          auto.
-        destruct Hs as [_ [_ Hso']]. exact Hso'.
+                      (mkMS empty_heap sg) f args fd Hwf Hf Hargs' Hi0) as Hs.
+        destruct (call fuel (mkFrame to C from b) (mkMS empty_heap sg) f args)
+          as [[[rets|err] sg']| |]; auto.
+        destruct Hs as [_ [[[_ Hso'] _] _]]. exact Hso'.
       + destruct (find_var (c_vars C) f) as [vd|] eqn:Hvd; auto.
         destruct (vd_vis vd) eqn:Hvis; auto.
         assert (Hp : path_ty C (vd_name vd) [] = Some (vd_type vd)).
@@ -1569,23 +2579,24 @@ Section TxSafety.
       pose proof (contract_wt _ _ HC) as HwC.
       pose proof (frame_wf_tx a C from b HwC Hfrom Hb) as Hwf.
       set (sg0 := ZMap.set sg a (mkAccount None (default_storage (c_vars C)))).
-      assert (Hi0 : inv P (mkFrame a C from b) sg0).
-      { split.
-        - exists (mkAccount None (default_storage (c_vars C))). cbn [fr_this fr_contract].
+      assert (Hi0 : minv P (mkFrame a C from b) (mkMS empty_heap sg0)).
+      { split; [split|apply heap_ok_empty].
+        - exists (mkAccount None (default_storage (c_vars C))). cbn [fr_this fr_contract ms_st].
           unfold sg0. rewrite ZMap.get_set_eq. repeat split; auto.
           + now apply default_storage_ok.
           + intros cn Hcn. discriminate.
-        - intros a' acc cn Ha' Hcn. unfold sg0 in Ha'. rewrite ZMap.get_set in Ha'.
+        - intros a' acc cn Ha' Hcn. cbn [ms_st] in Ha'. unfold sg0 in Ha'.
+          rewrite ZMap.get_set in Ha'.
           destruct (Z.eqb_spec a' a); [injection Ha' as <-; discriminate | eauto]. }
-      pose proof (inits_safe fuel (mkFrame a C from b) (c_vars C) sg0 Hwf
+      pose proof (inits_safe fuel (mkFrame a C from b) (c_vars C) (mkMS empty_heap sg0) Hwf
                     (fun vd H => H) Hi0) as Hin.
-      fold sg0. destruct (exec_inits_i fuel (mkFrame a C from b) sg0 (c_vars C))
+      fold sg0. destruct (exec_inits_i fuel (mkFrame a C from b) (mkMS empty_heap sg0) (c_vars C))
         as [[[u|err] sg1]| |]; auto.
       pose proof (ctor_safe fuel (mkFrame a C from b) sg1 args Hwf Hin Hargs) as Hct.
       simpl in Hct.
       destruct (exec_ctor_i fuel (mkFrame a C from b) sg1 (c_ctor C) args)
         as [[[u'|err] sg2]| |]; auto.
-      destruct Hct as [[acc [Ha2 [Hst2 _]]] Hso2]. simpl in Ha2.
+      destruct Hct as [[[acc [Ha2 [Hst2 _]]] Hso2] _]. simpl in Ha2.
       unfold set_code. rewrite Ha2.
       intros a' acc' cn Ha' Hcn. rewrite ZMap.get_set in Ha'.
       destruct (Z.eqb_spec a' a).

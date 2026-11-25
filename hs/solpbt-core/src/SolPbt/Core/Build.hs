@@ -21,6 +21,7 @@ module SolPbt.Core.Build
   , arrayOf
   , dynArray
   , named
+  , memory
     -- * Expressões
   , lit
   , hex
@@ -62,6 +63,8 @@ module SolPbt.Core.Build
   , field
   , enumVal
   , lengthE
+  , new
+  , structE
     -- * Comandos
   , decl
   , decl0
@@ -123,6 +126,11 @@ dynArray = SyDArray
 -- | Uma struct ou um enum declarado no contrato ('contractT').
 named :: String -> Sty
 named = SyNamed
+
+-- | @T memory@: uma local, um parâmetro ou um retorno em memória. Um tipo
+-- referência sem 'memory' é um ponteiro de storage.
+memory :: Sty -> Sty
+memory = SyMem
 
 -- | Literal decimal.
 lit :: Integer -> Sexpr
@@ -213,6 +221,14 @@ enumVal = SxEnumVal
 -- | @e.length@ de um array.
 lengthE :: Sexpr -> Sexpr
 lengthE = SxLength
+
+-- | @new T[](e)@: um array em memória com @e@ elementos zerados.
+new :: Sty -> Sexpr -> Sexpr
+new = SxNew
+
+-- | O construtor de struct @S(e1, ..., en)@.
+structE :: String -> [Sexpr] -> Sexpr
+structE = SxCall
 
 decl :: Sty -> String -> Sexpr -> Sstmt
 decl t x e = SsDecl t x (Just e)

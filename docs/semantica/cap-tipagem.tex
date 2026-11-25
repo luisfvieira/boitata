@@ -38,7 +38,7 @@ comandos, $\jcmd{\Gamma}{\mathit{st}}{\Gamma'}{\mu}$.
 \and
 \inferrule*[right=T-Str]{ }{\jexp{\Gamma}{s}{\tslit{s}}{\mpure}}
 \\
-\inferrule*[right=T-Local]{\Gamma(x) = \pi \\ \mu = (\mview \text{ se } \pi = \at{\tau}{\lstor};\ \mpure \text{ c.c.})}{\jexp{\Gamma}{x}{\pi}{\mu}}
+\inferrule*[right=T-Local]{\Gamma(x) = \pi}{\jexp{\Gamma}{x}{\pi}{\mpure}}
 \and
 \inferrule*[right=T-Estado]{\mathcal{V}_C(s) = (\tau, \_, \sx{var})}{\jexp{\Gamma}{s}{\locd{\tau}{\lstor}}{\mview}}
 \\
@@ -53,7 +53,11 @@ comandos, $\jcmd{\Gamma}{\mathit{st}}{\Gamma'}{\mu}$.
 desde a 0.8.0), $\mathsf{amb}(\sx{this}) = \tcon{C}$ e $\mathsf{amb}(a) = \tuint{256}$ para
 $a \in \{\sx{value}, \sx{timestamp}, \sx{number}, \sx{prevrandao}\}$. Ler uma imutável é
 $\mpure$, como no \texttt{solc}; \texttt{this} é $\mview$ (\texttt{address(this)} em função
-\kw{pure} é erro no \texttt{solc}).
+\kw{pure} é erro no \texttt{solc}). Ler uma local é $\mpure$, mesmo um ponteiro de storage:
+como no \texttt{solc}, só o acesso a um membro através dele (campo, índice, \texttt{.length})
+lê o storage e exige $\mview$ ($\mu_\ell$ nas regras de acesso). Reapontar o ponteiro,
+passá-lo a uma função interna e copiá-lo para a memória não exigem (casos
+\texttt{accept/29-memory} e \texttt{type/pure-storage-pointer} do corpus).
 
 \paragraph{Operadores e condicional.}
 \begin{mathpar}

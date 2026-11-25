@@ -96,7 +96,7 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
       | Some (t1, mu1), Some (t2, mu2) =>
           match elem_ty t1 with
           | Some et =>
-              if ty_eqb t2 (TUint 256) then Some (et, mut_join (mut_join mu1 mu2) MView)
+              if ty_eqb t2 (TUint 256) then Some (et, mut_join (mut_join mu1 mu2) (loc_mut t1))
               else None
           | None => None
           end
@@ -104,14 +104,20 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
       end
   | EField e1 i =>
       match type_of C u G e1 with
-      | Some (TStruct _ fs, mu) =>
-          match nth_error fs i with Some t => Some (t, mut_join mu MView) | None => None end
-      | _ => None
+      | Some (t1, mu) =>
+          match field_ty t1 i with
+          | Some ft => Some (ft, mut_join mu (loc_mut t1))
+          | None => None
+          end
+      | None => None
       end
   | ELength e1 =>
       match type_of C u G e1 with
       | Some (t1, mu) =>
-          match elem_ty t1 with Some _ => Some (TUint 256, mut_join mu MView) | None => None end
+          match elem_ty t1 with
+          | Some _ => Some (TUint 256, mut_join mu (loc_mut t1))
+          | None => None
+          end
       | None => None
       end
   | ECall f args =>
@@ -127,6 +133,30 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
                 end
             | _ => None
             end
+      | None => None
+      end
+  | EToMem t e1 =>
+      match type_of C u G e1 with
+      | Some (t1, mu) =>
+          if ty_eqb t1 t && mem_ok t then Some (TMem t, mu) else None
+      | None => None
+      end
+  | EStruct t args =>
+      match t with
+      | TStruct _ fs =>
+          if mem_ok t then
+            match check_args (type_of C u G) args (map mem_of fs) with
+            | Some mu => Some (TMem t, mu)
+            | None => None
+            end
+          else None
+      | _ => None
+      end
+  | ENew et e1 =>
+      match type_of C u G e1 with
+      | Some (t1, mu) =>
+          if ty_eqb t1 (TUint 256) && mem_ok (TDArray et) then Some (TMem (TDArray et), mu)
+          else None
       | None => None
       end
   end.
@@ -192,7 +222,7 @@ Proof.
   - destruct (type_of C u G e1) as [[[] mu1]|]; try discriminate.
     destruct (type_of C u G e2) as [[[] mu2]|]; try discriminate.
     injection Hty as <- <-. constructor; auto.
-  - destruct (type_of C u G e1) as [[[|n|n|n| |kt vt| | | |] mu1]|] eqn:E1; try discriminate.
+  - destruct (type_of C u G e1) as [[[|n|n|n| |kt vt| | | | |] mu1]|] eqn:E1; try discriminate.
     destruct (type_of C u G e2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb_spec t2 kt); [|discriminate]. subst.
     injection Hty as <- <-. econstructor; eauto.
@@ -201,8 +231,8 @@ Proof.
     destruct (elem_ty t1) as [et|] eqn:Ee; [|discriminate].
     destruct (ty_eqb_spec t2 (TUint 256)); [|discriminate]. subst.
     injection Hty as <- <-. econstructor; eauto.
-  - destruct (type_of C u G e) as [[[| | | | | | |s fs| |] mu]|] eqn:E1; try discriminate.
-    destruct (nth_error fs i) as [t|] eqn:En; [|discriminate].
+  - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
+    destruct (field_ty t1 i) as [ft|] eqn:En; [|discriminate].
     injection Hty as <- <-. econstructor; eauto.
   - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
     destruct (elem_ty t1) as [et|] eqn:Ee; [|discriminate].
@@ -213,6 +243,17 @@ Proof.
     destruct (check_args (type_of C u G) args (map snd (fd_params fd))) as [mu|] eqn:Ec;
       [|discriminate].
     injection Hty as <- <-. econstructor; eauto using check_args_sound.
+  - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
+    destruct (ty_eqb t1 t && mem_ok t) eqn:Ec; [|discriminate].
+    bool_hyps. injection Hty as <- <-. constructor; auto.
+  - destruct t as [| | | | | | |s fs| | |]; try discriminate.
+    destruct (mem_ok (TStruct s fs)) eqn:Hm; [|discriminate].
+    destruct (check_args (type_of C u G) args (map mem_of fs)) as [mu|] eqn:Ec;
+      [|discriminate].
+    injection Hty as <- <-. constructor; eauto using check_args_sound.
+  - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
+    destruct (ty_eqb t1 (TUint 256) && mem_ok (TDArray t)) eqn:Ec; [|discriminate].
+    bool_hyps. injection Hty as <- <-. constructor; auto.
 Qed.
 
 (** Reescreve as hipóteses de tipagem e de checagem na meta. *)
@@ -222,6 +263,7 @@ Ltac tc_rw :=
           | H : unop_ty _ _ = Some _ |- _ => rewrite H
           | H : binop_ty _ _ _ = Some _ |- _ => rewrite H
           | H : elem_ty _ = Some _ |- _ => rewrite H
+          | H : field_ty _ _ = Some _ |- _ => rewrite H
           | H : nth_error _ _ = Some _ |- _ => rewrite H
           | H : _ = true |- _ => rewrite H
           | |- context [ty_eqb ?t ?t] => rewrite ty_eqb_refl
@@ -253,6 +295,9 @@ Proof.
   - repeat match goal with H : _ = Some _ |- _ => rewrite H; clear H end. reflexivity.
   - repeat match goal with H : _ = Some _ |- _ => rewrite H; clear H end. reflexivity.
   - rewrite e, e0, e1, H. reflexivity.
+  - rewrite H, ty_eqb_refl, e0. reflexivity.
+  - rewrite e, H. reflexivity.
+  - rewrite H, ty_eqb_refl, e0. reflexivity.
   - reflexivity.
   - now rewrite H, H0, ty_eqb_refl.
 Qed.
@@ -297,7 +342,7 @@ Fixpoint lv_type_of (C : contract) (u : bool) (G : tenv) (lv : expr)
           match elem_ty t1 with
           | Some et =>
               if ty_eqb t2 (TUint 256) && negb (eff C e)
-              then Some (et, KStore, mut_join (mut_join mu1 mu2) MView)
+              then Some (et, kind_of t1, mut_join (mut_join mu1 mu2) (loc_mut t1))
               else None
           | None => None
           end
@@ -305,9 +350,12 @@ Fixpoint lv_type_of (C : contract) (u : bool) (G : tenv) (lv : expr)
       end
   | EField lv' i =>
       match lv_type_of C u G lv' with
-      | Some (TStruct _ fs, _, mu) =>
-          match nth_error fs i with Some t => Some (t, KStore, mut_join mu MView) | None => None end
-      | _ => None
+      | Some (t1, _, mu) =>
+          match field_ty t1 i with
+          | Some ft => Some (ft, kind_of t1, mut_join mu (loc_mut t1))
+          | None => None
+          end
+      | None => None
       end
   | _ => None
   end.
@@ -323,7 +371,7 @@ Proof.
   - destruct (find_var (c_vars C) s) eqn:E; [|discriminate]. injection H as <- <- <-.
     now constructor.
   - inversion H; subst. now rewrite H1.
-  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| |kt vt| | | |] k0] mu1]|] eqn:E1;
+  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| |kt vt| | | | |] k0] mu1]|] eqn:E1;
       try discriminate.
     destruct (type_of C u G lv2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb t2 kt && negb (eff C lv2)) eqn:Ec; [|discriminate].
@@ -342,11 +390,10 @@ Proof.
   - inversion H as [| | |lv0 e0 t0 et k0 mu1 mu2 Hel Hlv He Heff|]; subst.
     apply IHlv1 in Hlv. rewrite Hlv, Hel.
     apply (type_of_complete C u G) in He. rewrite He, ty_eqb_refl, Heff. reflexivity.
-  - destruct (lv_type_of C u G lv) as [[[[| | | | | | |s0 fs| |] k0] mu1]|] eqn:E1;
-      try discriminate.
-    destruct (nth_error fs i) as [t|] eqn:En; [|discriminate]. injection H as <- <- <-.
+  - destruct (lv_type_of C u G lv) as [[[t1 k0] mu1]|] eqn:E1; [|discriminate].
+    destruct (field_ty t1 i) as [ft|] eqn:En; [|discriminate]. injection H as <- <- <-.
     eapply LT_Field; [exact En | apply IHlv; reflexivity].
-  - inversion H as [| | | |lv0 i0 s0 fs t0 k0 mu0 Hn Hlv]; subst.
+  - inversion H as [| | | |lv0 i0 t0 ft k0 mu0 Hn Hlv]; subst.
     apply IHlv in Hlv. rewrite Hlv, Hn. reflexivity.
 Qed.
 
@@ -360,29 +407,17 @@ Proof.
   intros. unfold fresh_b, fresh. destruct (SMap.get G x); split; intuition congruence.
 Qed.
 
-(** S-Atr: uma local (inclusive um ponteiro de storage, que é reapontado)
-    aceita qualquer tipo; um alvo de storage, tipos copiáveis. *)
-Definition assignable (kd : lkind) (t : ty) : bool :=
-  match kd with KLocal => true | KStore => copyable t end.
-
-Lemma assignable_spec : forall kd t, assignable kd t = true <-> kd = KLocal \/ copyable t = true.
-Proof. intros [] t; simpl; split; auto; intros [H|H]; auto; discriminate. Qed.
-
 (** S-Del: não apaga ponteiros de storage nem mapeamentos. *)
 Definition deletable (kd : lkind) (t : ty) : bool :=
-  match kd with KStore => true | KLocal => is_value_type t end
-  && match t with TMapping _ _ => false | _ => true end.
+  delete_ok kd t && match t with TMapping _ _ => false | _ => true end.
 
 Lemma deletable_spec : forall kd t, deletable kd t = true <->
-  (kd = KStore \/ is_value_type t = true) /\ (forall kt vt, t <> TMapping kt vt).
+  delete_ok kd t = true /\ (forall kt vt, t <> TMapping kt vt).
 Proof.
   intros kd t. unfold deletable. rewrite andb_true_iff. split.
-  - intros [H1 H2]. split.
-    + destruct kd; auto.
-    + intros kt vt ->. discriminate.
-  - intros [H1 H2]. split.
-    + destruct kd; [destruct H1; [discriminate | exact H] | reflexivity].
-    + destruct t; auto. exfalso. eapply H2; reflexivity.
+  - intros [H1 H2]. split; [exact H1|]. intros kt vt ->. discriminate.
+  - intros [H1 H2]. split; [exact H1|].
+    destruct t; auto. exfalso. eapply H2; reflexivity.
 Qed.
 
 Fixpoint check_seq (cs : kctx -> tenv -> stmt -> option (tenv * mut)) (k : kctx)
@@ -405,9 +440,9 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
   let u := k_unck k in
   match s with
   | SDecl t x None =>
-      if fresh_b P C G x && wf_vty t then Some (SMap.set G x t, MPure) else None
+      if fresh_b P C G x && decl0_ok t then Some (SMap.set G x t, MPure) else None
   | SDecl t x (Some e) =>
-      if fresh_b P C G x && wf_ty t && effects_ok C e then
+      if fresh_b P C G x && wf_lty t && effects_ok C e then
         match type_of C u G e with
         | Some (t', mu) => if ty_eqb t' t then Some (SMap.set G x t, mu) else None
         | None => None
@@ -416,7 +451,7 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
   | SAssign lv e =>
       match lv_type_of C u G lv, type_of C u G e with
       | Some (t, kd, mu1), Some (t2, mu2) =>
-          if ty_eqb t2 t && assignable kd t && effects_ok C e
+          if assign_ok kd t t2 && effects_ok C e
              && (negb (eff C e) || is_simple lv)
           then Some (G, mut_join (mut_join mu1 mu2) (wr kd))
           else None
@@ -497,7 +532,7 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
   | SPush lv (Some e) =>
       match lv_type_of C u G lv, type_of C u G e with
       | Some (TDArray et, _, mu), Some (t2, mu') =>
-          if ty_eqb t2 et && copyable et && effects_ok C e
+          if assign_ok KStore et t2 && effects_ok C e
              && (negb (eff C e) || is_simple lv)
           then Some (G, mut_join (mut_join mu mu') MMut)
           else None
@@ -536,23 +571,22 @@ Proof.
   intros P C s. induction s using stmt_ind'; intros k G G' mu Hc; simpl in Hc.
   - destruct init as [e|].
     + destruct (fresh_b P C G x) eqn:Hf; [|discriminate].
-      destruct (wf_ty t) eqn:Hw; [|discriminate].
+      destruct (wf_lty t) eqn:Hw; [|discriminate].
       destruct (effects_ok C e) eqn:He; [|discriminate]. simpl in Hc.
       apply fresh_b_spec in Hf.
       destruct (type_of C (k_unck k) G e) as [[t' mu1]|] eqn:Et; [|discriminate].
       destruct (ty_eqb_spec t' t); [|discriminate]. subst. some_eq.
       constructor; auto. now apply type_of_sound.
     + destruct (fresh_b P C G x) eqn:Hf; [|discriminate].
-      destruct (wf_vty t) eqn:Hw; [|discriminate]. simpl in Hc.
+      destruct (decl0_ok t) eqn:Hw; [|discriminate]. simpl in Hc.
       apply fresh_b_spec in Hf. some_eq. now constructor.
   - destruct (lv_type_of C (k_unck k) G lv) as [[[t kd] mu1]|] eqn:El; [|discriminate].
     destruct (type_of C (k_unck k) G e) as [[t2 mu2]|] eqn:Et; [|discriminate].
-    destruct (ty_eqb_spec t2 t); [|discriminate]. subst.
-    destruct (assignable kd t) eqn:Hv; [|discriminate].
+    destruct (assign_ok kd t t2) eqn:Hv; [|discriminate].
     destruct (effects_ok C e) eqn:He; [|discriminate].
     destruct (negb (eff C e) || is_simple lv) eqn:Hs; [|discriminate].
     simpl in Hc. some_eq.
-    eapply W_Assign; [apply lv_type_of_correct; exact El | now apply assignable_spec
+    eapply W_Assign; [apply lv_type_of_correct; exact El | exact Hv
                      | now apply type_of_sound | exact He
                      | intro Hef; rewrite Hef in Hs; exact Hs].
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
@@ -601,21 +635,20 @@ Proof.
     apply deletable_spec in Hd as [Hd1 Hd2].
     eapply W_Delete; [apply lv_type_of_correct; exact El | exact Hd1 | exact Hd2].
   - destruct e as [e|].
-    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et] kd] mu1]|] eqn:El;
+    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
       destruct (type_of C (k_unck k) G e) as [[t2 mu2]|] eqn:Et; [|discriminate].
-      destruct (ty_eqb_spec t2 et); [|discriminate]. subst.
-      destruct (copyable et) eqn:Hc1; [|discriminate].
+      destruct (assign_ok KStore et t2) eqn:Hc1; [|discriminate].
       destruct (effects_ok C e) eqn:He; [|discriminate].
       destruct (negb (eff C e) || is_simple lv) eqn:Hs; [|discriminate].
       simpl in Hc. some_eq.
       eapply W_Push; [apply lv_type_of_correct; exact El | exact Hc1
                      | apply type_of_sound; exact Et | exact He
                      | intro Hef; rewrite Hef in Hs; exact Hs].
-    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et] kd] mu1]|] eqn:El;
+    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
       some_eq. eapply W_Push0. apply lv_type_of_correct; exact El.
-  - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et] kd] mu1]|] eqn:El;
+  - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
       try discriminate.
     some_eq. eapply W_Pop. apply lv_type_of_correct; exact El.
 Qed.
@@ -638,8 +671,7 @@ Proof.
     | H : has_type _ _ _ _ _ _ |- _ => apply type_of_correct in H
     | H : lv_type _ _ _ _ _ _ _ |- _ => apply lv_type_of_correct in H
     | H : args_typed _ _ _ _ _ _ |- _ => apply check_args_correct in H
-    | H : ?kd = KLocal \/ copyable ?t = true |- _ => apply (proj2 (assignable_spec kd t)) in H
-    | H1 : ?kd = KStore \/ is_value_type ?t = true, H2 : forall kt vt, ?t <> TMapping kt vt
+    | H1 : delete_ok ?kd ?t = true, H2 : forall kt vt, ?t <> TMapping kt vt
       |- _ => pose proof (proj2 (deletable_spec kd t) (conj H1 H2)); clear H1 H2
     end;
     rw_all;
@@ -706,7 +738,7 @@ Qed.
 Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
   names_ok_b P C (fd_params fd ++ fd_rets fd)
   && forallb (fun p => param_ty_ok (fd_vis fd) (snd p)) (fd_params fd)
-  && forallb (fun p => wf_vty (snd p)) (fd_rets fd)
+  && forallb (fun p => ret_ty_ok (fd_vis fd) (snd p)) (fd_rets fd)
   && Nat.leb (List.length (fd_rets fd)) 1
   && match check_stmts P C (mkK (fd_rets fd) false false)
              (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) with

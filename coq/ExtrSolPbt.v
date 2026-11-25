@@ -37,6 +37,13 @@ Extract Inlined Constant Z.lxor => "Data.Bits.xor".
 Extract Constant Z.quot => "(\n m -> if m Prelude.== 0 then 0 else Prelude.quot n m)".
 Extract Constant Z.rem => "(\n m -> if m Prelude.== 0 then n else Prelude.rem n m)".
 
+(** [nat] e [Z] são [Integer] na extração: [Z.of_nat] é a identidade, e
+    [Z.to_nat] leva os negativos a 0. Sem estes realizadores, as duas
+    conversões percorrem o número em unário (o fuel e os comprimentos de
+    arrays em memória passam por elas, ADR 0012). *)
+Extract Constant Z.of_nat => "(\n -> n)".
+Extract Constant Z.to_nat => "(\z -> if z Prelude.< 0 then 0 else z)".
+
 (** Mapas finitos ([Maps.v]): listas de associação em Coq, [Data.Map.Strict]
     no código extraído. As operações têm a mesma semântica observável por
     [get], que é a única forma de acesso (ver a disciplina em [Maps.v]).
@@ -52,6 +59,8 @@ Extract Inlined Constant ZMap.mapi => "Data.Map.Strict.mapMaybeWithKey".
 Extract Constant ZMap.mapi_aux =>
   "(\_ _ _ -> Prelude.error ""ZMap.mapi_aux: use ZMap.mapi"")".
 Extract Inlined Constant ZMap.union => "Data.Map.Strict.union".
+Extract Constant ZMap.sum =>
+  "(\f m -> Data.Map.Strict.foldrWithKey (\k v acc -> f k v Prelude.+ acc) 0 m)".
 
 Extract Constant SMap.t "a" => "Data.Map.Strict.Map Prelude.String a".
 Extract Inlined Constant SMap.empty => "Data.Map.Strict.empty".

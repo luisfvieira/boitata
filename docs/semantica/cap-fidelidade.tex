@@ -83,12 +83,15 @@ A F3 transcreve esta parte para \texttt{coq/}, por enquanto no fragmento do marc
 transações (ADR~0006). O primeiro incremento da F3b acrescenta $\tint{N}$, $\tbytes{M}$, os
 operadores sobre tipos valor, $\sx{conv}$, o acesso a byte e o condicional (ADR~0009); o
 incremento 3a, arrays, structs e enums em storage, com \kw{delete}, \texttt{push},
-\texttt{pop}, cópia de storage para storage e ponteiros de storage (ADR~0011). A
+\texttt{pop}, cópia de storage para storage e ponteiros de storage (ADR~0011); e o
+incremento 3b, a memória: o heap, locais e parâmetros de funções internas em \kw{memory},
+construtores de struct, $\sx{newarr}$ e cópias entre storage e memória (ADR~0012). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
-nomeado carrega a sua definição, e toda expressão de tipo referência denota storage (a memória
-é o incremento 3b). O restante do MiniSol entra nos próximos incrementos da F3b.
+nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
+a começar pelo 3c: valores profundos na fronteira da ABI (parâmetros e retornos de tipo
+referência em funções públicas e no construtor).
 
 \begin{center}
 \small
@@ -99,6 +102,8 @@ especificação & Rocq \\
 valores, storage, $\Phi$, $\varepsilon$, $o$ & \texttt{Values.v}, \texttt{State.v} \\
 \textsf{lê}, \textsf{escreve}, \textsf{limpa}, \textsf{atrib}, \textsf{push}, \textsf{pop}, $\mathsf{G}$ &
   \texttt{State.v}: \texttt{read\_sv}, \texttt{update\_sv}, \texttt{clear\_sv}, \texttt{assign\_sv}, \texttt{push\_sv}, \texttt{pop\_sv}, \texttt{getter\_sig}, \texttt{getter\_read} \\
+heap, \textsf{novo}, \textsf{aloca}, \textsf{prof}, \textsf{carrega}, \textsf{grava}, \textsf{apaga} &
+  \texttt{State.v}: \texttt{heap}, \texttt{h\_alloc}, \texttt{alloc\_zero}, \texttt{alloc\_new}, \texttt{alloc\_sv}, \texttt{mem\_sv}, \texttt{load}, \texttt{store}, \texttt{delete} \\
 $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
   \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
@@ -124,11 +129,25 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
         \textsf{atrib} são calculadas sobre a árvore, sem o tipo;
   \item os elementos de arrays em storage são esparsos: posições ausentes valem o padrão, e um
         array fixo grande não ocupa nada até ser escrito;
+  \item $\at{\tau}{\lmem}$ é \texttt{TMem}~$\tau$, só no topo de um tipo: os componentes
+        de um objeto em memória têm os tipos \texttt{mem\_of}~$\tau_i$, e um tipo referência
+        sem marcador está em storage. A cópia de storage para memória de $\passa$ é um nó
+        explícito, \texttt{EToMem}, que a elaboração insere; ligar um valor a uma local ou a
+        um lugar em memória só compartilha. A cópia de memória para storage fica em
+        \textsf{grava}, com \textsf{atrib};
+  \item os objetos do heap guardam o seu tipo, como os valores de storage, e a referência
+        nova é dada por um contador (o heap nunca libera objetos dentro de uma transação);
+  \item o interpretador cobra fuel, antes de alocar ou copiar para a memória, proporcional ao
+        tamanho do objeto (\texttt{afford}); o custo de uma cópia do storage é calculado
+        sobre a árvore esparsa;
   \item o esquema de propagação de revert vira uma regra por premissa que pode reverter, e
         \texttt{require}/\texttt{assert} têm uma regra para cada valor da condição;
   \item o corpo de funções e construtores é uma lista de comandos, executada como bloco;
   \item T3 é enunciado sobre o interpretador: para programa bem tipado e estado bem formado,
-        o resultado nunca é \texttt{Stuck}, e o estado final continua bem formado;
+        o resultado nunca é \texttt{Stuck}, e o estado final continua bem formado. O
+        invariante inclui o heap: objetos com componentes do tipo certo e referências para
+        objetos do tipo esperado; como os tipos dos objetos nunca mudam e o heap só cresce,
+        as referências guardadas pelo chamador continuam bem tipadas depois de uma chamada;
   \item T2 sai da completude do interpretador, provada na forma ``o resultado vale para todo
         fuel a partir de um certo $n$''.
 \end{itemize}

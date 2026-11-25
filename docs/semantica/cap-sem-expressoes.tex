@@ -116,7 +116,9 @@ $\sx{rev}(\sx{Panic}(\dots))$ (seção~\ref{sec:aritmetica}).
 \inferrule*[right=E-Tupla]{\Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma_i \rangle}{\Phi \vdash \langle (e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle (v_1, \dots, v_n) \mid \Sigma_n \rangle}
 \end{mathpar}
 
-\noindent Em E-New, $n \geq 2^{64}$ produz $\sx{rev}(\sx{Panic}(\texttt{0x41}))$ [Memory:
-\texttt{test\_panics}]. $\sx{min}(\tau)$ e $\sx{max}(\tau)$ são literais já calculados pela
+\noindent Em E-Struct, os argumentos são avaliados da esquerda para a direita, e $\mathsf{passa}$
+copia um argumento em storage e compartilha um em memory [Memory:
+\texttt{test\_constructorArguments}]. Em E-New, $n \geq 2^{64}$ produz
+$\sx{rev}(\sx{Panic}(\texttt{0x41}))$ [Memory: \texttt{test\_panics}]. $\sx{min}(\tau)$ e $\sx{max}(\tau)$ são literais já calculados pela
 elaboração. As chamadas internas (E-Call) e externas (E-Ext) estão nas
 seções~\ref{sec:sem-modificadores} e~\ref{sec:sem-externas}.
