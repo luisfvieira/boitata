@@ -30,6 +30,8 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "constantes e imutáveis: corpus e fatos de execução" constTests
   , testGroup "Timelock (F3b: modificadores)" timelockTests
   , testGroup "modificadores: corpus e fatos de execução" modTests
+  , testGroup "Crowdfund (F3b: ether e payable)" crowdfundTests
+  , testGroup "ether e payable: corpus e fatos de execução" etherTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -862,6 +864,198 @@ modTests =
     rejects r err = case r of
       Left e -> e @?= err
       Right _ -> assertFailure "esperava erro"
+
+-- * Crowdfund (examples/Crowdfund.sol; confirmados em ExamplesF3bCrowdfundTest)
+
+crowdfundTests :: [TestTree]
+crowdfundTests =
+  [ testCase "implantação com valor: construtor payable e imutáveis" $ do
+      q "seed" [] w0 @?= Success [uint 7]
+      etherBalance a w0 @?= 7
+      etherBalance alice w0 @?= 993
+      q "beneficiary" [] w0 @?= Success [address carol]
+      q "goal" [] w0 @?= Success [uint 100]
+      q "deadline" [] w0 @?= Success [uint 51]
+      q "held" [] w0 @?= Success [uint 7]
+      q "status" [] w0 @?= Success [uint 1]
+  , testCase "contribute: msg.value, evento e saldos" $ do
+      let (o, w1) = callWith 30 bob a "contribute" [] w0
+      o @?= Success [uint 30]
+      lastEvents w1 @?= [Event a "Contributed" [address bob, uint 30, uint 30]]
+      q "contributions" [address bob] w1 @?= Success [uint 30]
+      q "raised" [] w1 @?= Success [uint 30]
+      etherBalance a w1 @?= 37
+      etherBalance bob w1 @?= 970
+      q "balanceOf" [address bob] w1 @?= Success [uint 970]
+      q "balanceOf" [address a] w1 @?= Success [uint 37]
+  , testCase "TooSmall devolve o valor" $ do
+      let (o, w1) = callWith 9 bob a "contribute" [] w0
+      o @?= Reverted (RevertCustom "TooSmall(uint256,uint256)" [uint 9, uint 10])
+      etherBalance bob w1 @?= 1000
+      etherBalance a w1 @?= 7
+  , testCase "contributeFor: a função interna lê msg.value" $ do
+      let (o1, w1) = callWith 60 bob a "contributeFor" [address carol] w0
+      o1 @?= Success []
+      q "contributions" [address carol] w1 @?= Success [uint 60]
+      q "contributions" [address bob] w1 @?= Success [uint 0]
+      let (o2, w2) = callWith 40 alice a "contribute" [] w1
+      o2 @?= Success [uint 100]
+      q "reached" [] w2 @?= Success [bool True]
+      q "status" [] w2 @?= Success [uint 2]
+      etherBalance a w2 @?= 107
+  , testCase "função view e getter não são payable" $ do
+      let (o1, w1) = callWith 1 bob a "reached" [] w0
+      o1 @?= Reverted RevertEmpty
+      queryWith 1 bob a "goal" [] w0 @?= Reverted RevertEmpty
+      etherBalance bob w1 @?= 1000
+  , testCase "Closed depois do prazo" $ do
+      queryWith 30 bob a "contribute" [] (warp 51 w0)
+        @?= Reverted (RevertCustom "Closed(uint256,uint256)" [uint 51, uint 51])
+      q "status" [] (warp 51 w0) @?= Success [uint 0]
+  , testCase "address payable: comparação e payable(msg.sender)" $ do
+      q "isBeneficiary" [address carol] w0 @?= Success [bool True]
+      q "isBeneficiary" [address bob] w0 @?= Success [bool False]
+      query bob a "payee" [] w0 @?= Success [address bob]
+  ]
+  where
+    funded = deal bob 1000 (deal alice 1000 (world [crowdfund]))
+    (a, w0) = case deployWith 7 alice "Crowdfund" [address carol, uint 100, uint 50] funded of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query alice a f args
+
+-- * Ether e payable (tests/semantica/test/Ether.t.sol e corpus)
+
+etherTests :: [TestTree]
+etherTests =
+  [ testCase "Ether.t.sol: construtor payable, msg.value, saldo durante a chamada" $ do
+      let (o, a, w) = deployWith 3 alice "EtherFacts" [] w0
+          q f = query alice a f [] w
+      o @?= Success []
+      etherBalance a w @?= 3
+      q "ctorBalance" @?= Success [uint 3]
+      q "fromInit" @?= Success [uint 3]
+      let (o1, w1) = callWith 5 alice a "pay" [] w
+      o1 @?= Success [uint 5]
+      query alice a "seenValue" [] w1 @?= Success [uint 5]
+      query alice a "seenBalance" [] w1 @?= Success [uint 8]
+      etherBalance alice w1 @?= 92
+      etherBalance a w1 @?= 8
+  , testCase "Ether.t.sol: valor rejeitado e devolvido" $ do
+      let (_, a, w) = deployWith 3 alice "EtherFacts" [] w0
+      let (o1, w1) = callWith 1 alice a "nonPayable" [] w
+      o1 @?= Reverted RevertEmpty
+      etherBalance alice w1 @?= 97
+      etherBalance a w1 @?= 3
+      let (o2, w2) = callWith 7 alice a "payThenRevert" [] w
+      o2 @?= Reverted (RevertError "no")
+      etherBalance alice w2 @?= 97
+      query alice a "seenValue" [] w2 @?= Success [uint 0]
+      queryWith 9 alice a "payViaInternal" [] w @?= Success [uint 9]
+  , testCase "Ether.t.sol: saldos de contas e address(this)" $ do
+      let (_, a, w) = deployWith 3 alice "EtherFacts" [] (deal carol 42 w0)
+          q f args = query alice a f args w
+      q "balanceOf" [address carol] @?= Success [uint 42]
+      q "balanceOf" [address 0xDEAD] @?= Success [uint 0]
+      q "balanceOf" [address a] @?= Success [uint 3]
+      q "self" [] @?= Success [address a]
+  , testCase "Ether.t.sol: construtor que não é payable rejeita valor" $ do
+      let (o1, _, w1) = deployWith 1 alice "NonPayableCtor" [] w0
+          (o2, _, _) = deployWith 1 alice "NoCtor" [] w0
+          (o3, _, _) = deploy alice "NoCtor" [] w0
+      o1 @?= Reverted RevertEmpty
+      o2 @?= Reverted RevertEmpty
+      o3 @?= Success []
+      etherBalance alice w1 @?= 100
+  , testCase "transação inválida: valor acima do saldo do remetente" $ do
+      let (_, a, w) = deployWith 3 alice "EtherFacts" [] w0
+          (o, w1) = callWith 101 alice a "pay" [] w
+      o @?= Invalid
+      etherBalance alice w1 @?= 97
+  , testCase "accept/34-ether" $
+      either (assertFailure . renderTypeError) (const (pure ())) (newWorldFromSource [etherAccept])
+  , testCase "type/msg-value-nonpayable, msg-value-view, msg-value-modifier-arg e internal-payable" $ do
+      src [] [fun "f" [] [("", uint256)] Public Nonpayable [ret msgValue]]
+        `rejects` IllTypedContract "C" ["f"]
+      src [] [fun "f" [] [("", uint256)] External View [ret msgValue]]
+        `rejects` IllTypedContract "C" ["f"]
+      newWorldFromSource [withModifiers [modifier "m" [("v", uint256)] [placeholder]]
+          (contract "C" [] [mods [("m", [msgValue])] (fun "f" [] [] Public Nonpayable [])] Nothing)]
+        `rejects` IllTypedContract "C" ["f"]
+      src [] [fun "g" [] [] Internal Payable []] `rejects` IllTypedContract "C" ["g"]
+  , testCase "type/msg-value-ctor-nonpayable e msg-value-modifier-ctor" $ do
+      newWorldFromSource [contract "C" [stateVar Internal uint256 "x" Nothing] []
+          (Just (ctor [] [var "x" =: msgValue]))]
+        `rejects` IllTypedContract "C" ["constructor"]
+      newWorldFromSource [withModifiers [modifier "m" [] [require (gt msgValue (lit 0)), placeholder]]
+          (contract "C" [] [] (Just (ctorMods [("m", [])] (ctor [] []))))]
+        `rejects` IllTypedContract "C" ["constructor"]
+  , testCase "type/payable-from-uint160, payable-literal, address-to-payable e payable-to-uint160" $ do
+      src [] [fun "f" [("x", uintN 160)] [("", addressPayable)] Public Pure [ret (payableE (var "x"))]]
+        `rejects` ElaborationFailed "C" ["f"]
+      src [] [fun "f" [] [("", addressPayable)] Public Pure [ret (payableE (lit 1))]]
+        `rejects` ElaborationFailed "C" ["f"]
+      src [] [fun "f" [("a", addressT)] [("", addressPayable)] Public Pure [ret (var "a")]]
+        `rejects` ElaborationFailed "C" ["f"]
+      src [] [fun "f" [("a", addressPayable)] [("", uintN 160)] Public Pure [ret (conv (uintN 160) (var "a"))]]
+        `rejects` ElaborationFailed "C" ["f"]
+  , testCase "type/balance-pure, this-pure e payable-mapping-key" $ do
+      src [] [fun "f" [("a", addressT)] [("", uint256)] Public Pure [ret (balanceE (var "a"))]]
+        `rejects` IllTypedContract "C" ["f"]
+      src [] [fun "f" [] [("", addressT)] Public Pure [ret self]]
+        `rejects` IllTypedContract "C" ["f"]
+      newWorldFromSource [contract "C" [stateVar Internal (mapping addressPayable uint256) "m" Nothing] [] Nothing]
+        `rejects` ElaborationFailed "C" ["tipos"]
+  ]
+  where
+    w0 = deal alice 100 (worldS [etherFacts, nonPayableCtor, noCtor])
+    src vs fs = newWorldFromSource [contract "C" vs fs Nothing]
+    rejects r err = case r of
+      Left e -> e @?= err
+      Right _ -> assertFailure "esperava erro"
+
+-- | @tests/semantica/test/Ether.t.sol@, contratos @EtherFacts@, @NonPayableCtor@ e @NoCtor@.
+etherFacts, nonPayableCtor, noCtor :: Scontract
+etherFacts = contract "EtherFacts"
+  [ stateVar Public uint256 "seenValue" Nothing
+  , stateVar Public uint256 "seenBalance" Nothing
+  , stateVar Public uint256 "fromInit" (Just msgValue)
+  , stateVar Public uint256 "ctorBalance" Nothing
+  ]
+  [ fun "pay" [] [("", uint256)] External Payable
+      [ st "seenValue" =: msgValue, st "seenBalance" =: balanceE self, ret msgValue ]
+  , fun "nonPayable" [] [("", uint256)] External Nonpayable [ret (lit 1)]
+  , fun "payThenRevert" [] [] External Payable [st "seenValue" =: msgValue, revertMsg "no"]
+  , fun "readValue" [] [("", uint256)] Internal View [ret msgValue]
+  , fun "payViaInternal" [] [("", uint256)] External Payable [ret (callE "readValue" [])]
+  , fun "balanceOf" [("a", addressT)] [("", uint256)] External View [ret (balanceE (var "a"))]
+  , fun "self" [] [("", addressT)] External View [ret self]
+  ]
+  (Just (payableCtor (ctor [] [st "ctorBalance" =: balanceE self])))
+nonPayableCtor = contract "NonPayableCtor" [stateVar Public uint256 "x" Nothing] []
+  (Just (ctor [] [st "x" =: lit 1]))
+noCtor = contract "NoCtor" [stateVar Public uint256 "x" Nothing] [] Nothing
+
+-- | @tests/minisol/accept/34-ether.sol@.
+etherAccept :: Scontract
+etherAccept = withModifiers [modifier "paid" [] [require (gt msgValue (lit 0)), placeholder]]
+  $ contract "Ether"
+  [ stateVar Public addressPayable "owner" (Just (payableE sender))
+  , stateVar Public (dynArray addressPayable) "payees" Nothing
+  , stateVar Public uint256 "total" Nothing
+  ]
+  [ mods [("paid", [])] $ fun "deposit" [] [] External Payable
+      [ st "total" +=: msgValue, push (st "payees") (payableE sender) ]
+  , fun "seen" [] [("", uint256)] Internal View [ret msgValue]
+  , fun "both" [("a", addressPayable), ("b", addressT)] [("", boolT)] Public Pure
+      [ ret (orE (eq (var "a") (var "b")) (eq (conv addressT (var "a")) (payableE (var "b")))) ]
+  , fun "zero" [] [("", addressPayable)] Public Pure [ret (payableE (lit 0))]
+  , fun "funds" [] [("", uint256)] External View
+      [ ret (add (balanceE self) (balanceE (st "owner"))) ]
+  , fun "pick" [("c", boolT), ("b", addressT)] [("", addressT)] External View
+      [ ret (cond (var "c") (st "owner") (var "b")) ]
+  ]
+  (Just (payableCtor (ctor [] [st "total" =: msgValue])))
 
 -- | @tests/minisol/accept/33-modifiers.sol@.
 modifiersAccept :: Scontract

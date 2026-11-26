@@ -57,6 +57,10 @@ module SolPbt.Core.World
   , deploy
   , call
   , query
+  , deployAtWith
+  , deployWith
+  , callWith
+  , queryWith
   , TxSpec (..)
   , runTx
   , runSequence
@@ -68,6 +72,9 @@ module SolPbt.Core.World
   , Selector (..)
   , mappingEntries
   , codeAt
+    -- * Ether (ADR 0017)
+  , etherBalance
+  , deal
     -- * Interface externa
   , EntryKind (..)
   , EntrySig (..)
@@ -336,8 +343,8 @@ execute t w = case interpTx (worldFuel w) (worldProgram w) (worldState w) t of
   Interp.OutOfFuel -> (OutOfFuel, w {lastEvents = []})
   Interp.Stuck -> throw (InterpreterStuck (describe t))
   where
-    describe (TxCall f a fn _ _) = "chamada " <> fn <> " de " <> show f <> " para " <> show a
-    describe (TxDeploy f a c _ _) = "implantação de " <> c <> " por " <> show f <> " em " <> show a
+    describe (TxCall f a fn _ _ _) = "chamada " <> fn <> " de " <> show f <> " para " <> show a
+    describe (TxDeploy f a c _ _ _) = "implantação de " <> c <> " por " <> show f <> " em " <> show a
 
 toOutcome :: Tx_result -> Outcome
 toOutcome (TxSuccess vs _) = Success vs
@@ -348,34 +355,54 @@ toOutcome (TxReverted e) = Reverted (case e of
   RCustom sig ds -> RevertCustom sig ds)
 toOutcome TxInvalid = Invalid
 
--- | Implanta o contrato @c@ em @addr@, com remetente @from@.
+-- | Implanta o contrato @c@ em @addr@, com remetente @from@, sem valor.
 deployAt :: Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
-deployAt from addr c args w = execute (TxDeploy from addr c args (worldBlock w)) w
+deployAt = deployAtWith 0
+
+-- | Como 'deployAt', enviando @v@ wei ao construtor (ADR 0017).
+deployAtWith :: Integer -> Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
+deployAtWith v from addr c args w = execute (TxDeploy from addr c args v (worldBlock w)) w
 
 -- | Implanta no próximo endereço livre e devolve esse endereço.
 deploy :: Address -> String -> [Dval] -> World -> (Outcome, Address, World)
-deploy from c args w =
+deploy = deployWith 0
+
+deployWith :: Integer -> Address -> String -> [Dval] -> World -> (Outcome, Address, World)
+deployWith v from c args w =
   let free a = not (hasCode (worldState w) a) && a /= from
       addr = until free (+ 1) (worldNextAddress w)
-      (o, w') = deployAt from addr c args w
+      (o, w') = deployAtWith v from addr c args w
       w'' = if isSuccess o then w' {worldNextAddress = addr + 1} else w'
   in (o, addr, w'')
 
--- | Chama a função (ou getter) @f@ do contrato em @to@, com remetente @from@.
+-- | Chama a função (ou getter) @f@ do contrato em @to@, com remetente @from@,
+-- sem valor.
 call :: Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
-call from to f args w = execute (TxCall from to f args (worldBlock w)) w
+call = callWith 0
+
+-- | Como 'call', enviando @v@ wei (ADR 0017). Valor para uma função que não é
+-- @payable@ reverte; valor acima do saldo do remetente torna a transação
+-- inválida.
+callWith :: Integer -> Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
+callWith v from to f args w = execute (TxCall from to f args v (worldBlock w)) w
 
 -- | Como 'call', mas descarta o novo estado (consulta sem efeito).
 query :: Address -> Address -> String -> [Dval] -> World -> Outcome
 query from to f args = fst . call from to f args
 
+queryWith :: Integer -> Address -> Address -> String -> [Dval] -> World -> Outcome
+queryWith v from to f args = fst . callWith v from to f args
+
 data TxSpec
   = CallTx Address Address String [Dval]        -- ^ remetente, destino, função, argumentos
+  | CallValueTx Address Address String [Dval] Integer
+    -- ^ chamada com valor em wei (ADR 0017)
   | DeployTx Address Address String [Dval]      -- ^ remetente, endereço, contrato, argumentos
   deriving (Eq, Show)
 
 runTx :: TxSpec -> World -> (Outcome, World)
 runTx (CallTx f a fn args) = call f a fn args
+runTx (CallValueTx f a fn args v) = callWith v f a fn args
 runTx (DeployTx f a c args) = deployAt f a c args
 
 -- | Executa uma sequência, cada transação a partir do estado deixado pela
@@ -448,6 +475,21 @@ mappingEntries addr s keys w = do
 -- | Nome do contrato implantado em @addr@.
 codeAt :: Address -> World -> Maybe String
 codeAt addr w = codeOf (worldState w) addr
+
+-- * Ether
+
+-- | Saldo em wei da conta @addr@ (0 para uma conta inexistente).
+etherBalance :: Address -> World -> Integer
+etherBalance addr w = balanceOf (worldState w) addr
+
+-- | Define o saldo da conta @addr@, como a alocação inicial de uma rede de
+-- testes (o @vm.deal@ do Foundry). É a única alteração de estado fora de uma
+-- transação: ela preserva o invariante de T3 ([set_balance_ok] em
+-- @coq/TypeSafety.v@), desde que o saldo caiba em @uint256@.
+deal :: Address -> Integer -> World -> World
+deal addr n w
+  | n < 0 || n >= 2 ^ (256 :: Int) = error ("deal: saldo fora de uint256: " <> show n)
+  | otherwise = w {worldState = setBalance (worldState w) addr n}
 
 -- * Interface externa
 

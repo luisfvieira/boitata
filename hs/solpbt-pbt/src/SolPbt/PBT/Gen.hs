@@ -51,7 +51,14 @@ genCall env entries = do
   e <- elements entries
   from <- elements (envActors env)
   args <- traverse (genValue env) (entryParams (entrySig e))
-  pure (Call from e args)
+  v <- if entryMutability (entrySig e) == Payable then genWei (envUints env) else pure 0
+  pure (Call from e args v)
+
+-- | Valor enviado a uma função @payable@: às vezes zero, quase sempre pequeno
+-- (cabe no saldo dos atores), às vezes um inteiro de 64 bits com viés de
+-- borda, que pode passar do saldo e tornar a transação inválida.
+genWei :: [Integer] -> Gen Integer
+genWei dict = frequency [(1, pure 0), (4, choose (1, 1000)), (1, genUint dict 64)]
 
 -- | Um valor profundo do tipo dado (ADR 0013): structs campo a campo, arrays
 -- fixos com o comprimento do tipo e arrays dinâmicos curtos (quase sempre
@@ -64,6 +71,7 @@ genValue env (TUint n) = DVal . VInt <$> genUint (envUints env) n
 genValue env (TInt n) = DVal . VInt <$> genInt (envUints env) n
 genValue env (TBytes m) = DVal . VInt <$> genUint (envUints env) (8 * m)
 genValue env TAddress = DVal . VInt <$> genAddress env
+genValue env TAddrPay = genValue env TAddress
 genValue _ (TEnum _ n) =
   DVal . VInt <$> frequency [(1, elements [0, n - 1]), (2, choose (0, n - 1))]
 genValue env (TMem t) = genValue env t

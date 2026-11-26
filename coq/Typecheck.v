@@ -159,6 +159,11 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
           else None
       | None => None
       end
+  | EBalance e1 =>
+      match type_of C u G e1 with
+      | Some (t1, mu) => if ty_eqb t1 TAddress then Some (TUint 256, mut_join mu MView) else None
+      | None => None
+      end
   end.
 
 Ltac bool_hyps :=
@@ -222,7 +227,7 @@ Proof.
   - destruct (type_of C u G e1) as [[[] mu1]|]; try discriminate.
     destruct (type_of C u G e2) as [[[] mu2]|]; try discriminate.
     injection Hty as <- <-. constructor; auto.
-  - destruct (type_of C u G e1) as [[[|n|n|n| |kt vt| | | | |] mu1]|] eqn:E1; try discriminate.
+  - destruct (type_of C u G e1) as [[[|n|n|n| | |kt vt| | | | |] mu1]|] eqn:E1; try discriminate.
     destruct (type_of C u G e2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb_spec t2 kt); [|discriminate]. subst.
     injection Hty as <- <-. econstructor; eauto.
@@ -246,7 +251,7 @@ Proof.
   - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
     destruct (ty_eqb t1 t && mem_ok t) eqn:Ec; [|discriminate].
     bool_hyps. injection Hty as <- <-. constructor; auto.
-  - destruct t as [| | | | | | |s fs| | |]; try discriminate.
+  - destruct t as [| | | | | | | |s fs| | |]; try discriminate.
     destruct (mem_ok (TStruct s fs)) eqn:Hm; [|discriminate].
     destruct (check_args (type_of C u G) args (map mem_of fs)) as [mu|] eqn:Ec;
       [|discriminate].
@@ -254,6 +259,9 @@ Proof.
   - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
     destruct (ty_eqb t1 (TUint 256) && mem_ok (TDArray t)) eqn:Ec; [|discriminate].
     bool_hyps. injection Hty as <- <-. constructor; auto.
+  - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
+    destruct (ty_eqb_spec t1 TAddress); [|discriminate]. subst.
+    injection Hty as <- <-. constructor; auto.
 Qed.
 
 (** Reescreve as hipóteses de tipagem e de checagem na meta. *)
@@ -298,6 +306,7 @@ Proof.
   - rewrite H, ty_eqb_refl, e0. reflexivity.
   - rewrite e, H. reflexivity.
   - rewrite H, ty_eqb_refl, e0. reflexivity.
+  - rewrite H. reflexivity.
   - reflexivity.
   - now rewrite H, H0, ty_eqb_refl.
 Qed.
@@ -371,7 +380,7 @@ Proof.
   - destruct (find_var (c_vars C) s) eqn:E; [|discriminate]. injection H as <- <- <-.
     now constructor.
   - inversion H; subst. now rewrite H1.
-  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| |kt vt| | | | |] k0] mu1]|] eqn:E1;
+  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| | |kt vt| | | | |] k0] mu1]|] eqn:E1;
       try discriminate.
     destruct (type_of C u G lv2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb t2 kt && negb (eff C lv2)) eqn:Ec; [|discriminate].
@@ -736,7 +745,7 @@ Proof.
     eapply W_Delete; [apply lv_type_of_correct; exact El | exact Hd1 | exact Hd2
                      | intro Hi; rewrite Hi in Hm; exact Hm].
   - destruct e as [e|].
-    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
+    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
       destruct (type_of C (k_unck k) G e) as [[t2 mu2]|] eqn:Et; [|discriminate].
       destruct (assign_ok KStore et t2) eqn:Hc1; [|discriminate].
@@ -746,10 +755,10 @@ Proof.
       eapply W_Push; [apply lv_type_of_correct; exact El | exact Hc1
                      | apply type_of_sound; exact Et | exact He
                      | intro Hef; rewrite Hef in Hs; exact Hs].
-    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
+    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
       some_eq. eapply W_Push0. apply lv_type_of_correct; exact El.
-  - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
+  - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | |et|] kd] mu1]|] eqn:El;
       try discriminate.
     some_eq. eapply W_Pop. apply lv_type_of_correct; exact El.
   - destruct (find_event (c_events C) ev) as [ed|] eqn:Ef; [|discriminate].
@@ -861,6 +870,7 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
   && forallb (fun p => param_ty_ok (fd_vis fd) (snd p)) (fd_params fd)
   && forallb (fun p => ret_ty_ok (fd_vis fd) (snd p)) (fd_rets fd)
   && Nat.leb (List.length (fd_rets fd)) 1
+  && fun_value_ok fd
   && match check_stmts P C (mkK (fd_rets fd) false false false None)
              (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) with
      | Some (_, mu) => mut_le mu (mut_of (fd_mut fd))
@@ -869,6 +879,7 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
 
 Definition check_ctor (P : program) (C : contract) (cd : ctor_decl) : bool :=
   params_ok_b P C (cd_params cd)
+  && (cd_payable cd || negb (existsb s_uses_value (cd_body cd)))
   && match check_stmts P C (mkK [] false false true None) (tenv_of SMap.empty (cd_params cd))
              (cd_body cd) with
      | Some _ => true
@@ -922,21 +933,22 @@ Proof.
   intros. unfold check_fun, wt_fun. rewrite !andb_true_iff, names_ok_b_spec, !forallb_Forall,
     Nat.leb_le.
   split.
-  - intros [[[[Hn Hp] Hr] Hl] Hb]. do 4 (split; auto).
+  - intros [[[[[Hn Hp] Hr] Hl] Hv] Hb]. do 5 (split; auto).
     destruct (check_stmts _ _ _ _ _) as [[G' mu]|] eqn:E; [|discriminate].
     exists G', mu. split; auto. now apply check_stmts_correct.
-  - intros [Hn [Hp [Hr [Hl [G' [mu [Hb Hm]]]]]]].
-    refine (conj (conj (conj (conj Hn Hp) Hr) Hl) _).
+  - intros [Hn [Hp [Hr [Hl [Hv [G' [mu [Hb Hm]]]]]]]].
+    refine (conj (conj (conj (conj (conj Hn Hp) Hr) Hl) Hv) _).
     apply check_stmts_correct in Hb. now rewrite Hb.
 Qed.
 
 Lemma check_ctor_spec : forall P C cd, check_ctor P C cd = true <-> wt_ctor P C cd.
 Proof.
-  intros. unfold check_ctor, wt_ctor. rewrite andb_true_iff, params_ok_b_spec. split.
-  - intros [Hp Hb]. split; auto.
+  intros. unfold check_ctor, wt_ctor. rewrite !andb_true_iff, params_ok_b_spec. split.
+  - intros [[Hp Hv] Hb]. split; [exact Hp|]. split; [exact Hv|].
     destruct (check_stmts _ _ _ _ _) as [[G' mu]|] eqn:E; [|discriminate].
     exists G', mu. now apply check_stmts_correct.
-  - intros [Hp [G' [mu Hb]]]. split; auto. apply check_stmts_correct in Hb. now rewrite Hb.
+  - intros [Hp [Hv [G' [mu Hb]]]]. split; [split; assumption|].
+    apply check_stmts_correct in Hb. now rewrite Hb.
 Qed.
 
 Lemma check_var_spec : forall C vd, check_var C vd = true <-> wt_var C vd.

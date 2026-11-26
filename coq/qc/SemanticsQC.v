@@ -59,7 +59,15 @@ Fixpoint gen_expr (G0 : list (ident * ty)) (u : bool) (calls : bool) (t : ty) (d
     | TBool =>
         app [ b <- arbitrary ;; ret (ELit TBool (VBool b)) ; ret (EState "flag") ]
             (map ret (vars_of G0 TBool))
-    | TAddress => [ ret (EEnv EvSender) ; z <- choose (0%Z, 3%Z) ;; ret (ELit TAddress (VInt z)) ]
+    | TAddress => [ ret (EEnv EvSender) ; ret (EEnv EvThis)
+                  ; z <- choose (0%Z, 3%Z) ;; ret (ELit TAddress (VInt z)) ]
+    | TUint 8 =>
+        (** [msg.value] e saldos (ADR 0017), convertidos para [uint8]. *)
+        app [ lit_of t
+            ; ret (EConv (TUint 256) t (EEnv EvValue))
+            ; ret (EConv (TUint 256) t (EBalance (EEnv EvThis)))
+            ; ret (EConv (TUint 256) t (EBalance (EEnv EvSender))) ]
+            (app (map ret (state_of t)) (map ret (vars_of G0 t)))
     | _ => app (lit_of t :: map ret (state_of t)) (map ret (vars_of G0 t))
     end in
   match d with
@@ -206,7 +214,7 @@ Definition gen_contract : G contract :=
     ; mkVar "m" (TMapping u8 u8) Public None false
     ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None false ]
     [ mkFun "g" [("p", u8)] [("q", u8)] Internal Nonpayable bg
-    ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Nonpayable bf ]
+    ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Payable bf ]
     None
     [ mkEvent "E" [(u8, true); (TBool, false)] ]
     [ mkError "Er" [u8] ]).
@@ -214,12 +222,16 @@ Definition gen_contract : G contract :=
 #[local] Instance show_contract : Show contract :=
   {| show := fun c => "<contrato " ++ c_name c ++ ">" |}.
 
+(** O remetente começa com saldo; cada chamada a [f] ([payable]) envia 5 wei
+    (ADR 0017). *)
+Definition genesis : state := ZMap.set ZMap.empty 1 (mkAccount None SMap.empty 1000).
+
 Definition deploy (P : program) (fuel : nat) : result (tx_result * state) :=
-  interp_tx fuel P ZMap.empty (TxDeploy 1 100 "QC" [] blk).
+  interp_tx fuel P genesis (TxDeploy 1 100 "QC" [] 0 blk).
 
 Definition call_f (P : program) (fuel : nat) (sg : state) (a : Z) (c : bool)
     : result (tx_result * state) :=
-  interp_tx fuel P sg (TxCall 1 100 "f" [DVal (VInt a); DVal (VBool c)] blk).
+  interp_tx fuel P sg (TxCall 1 100 "f" [DVal (VInt a); DVal (VBool c)] 5 blk).
 
 Definition not_stuck {A : Type} (r : result A) : bool :=
   match r with Stuck => false | _ => true end.

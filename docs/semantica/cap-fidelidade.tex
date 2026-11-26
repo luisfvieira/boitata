@@ -92,13 +92,16 @@ referência em funções públicas e no construtor, e getters que devolvem um ca
 (ADR~0013); e o incremento 4, os eventos e os erros customizados declarados no contrato,
 com \kw{emit}, \texttt{revert E(\dots)}, \texttt{require(c, E(\dots))}, o log e
 $\sx{Custom}$ (ADR~0014); o incremento 5, as variáveis \kw{constant} e \kw{immutable}
-(ADR~0015); e o incremento 6, os modificadores, expandidos pela elaboração nas formas
-$\sx{mod}$ e $\sx{place}$ (ADR~0016). A
+(ADR~0015); o incremento 6, os modificadores, expandidos pela elaboração nas formas
+$\sx{mod}$ e $\sx{place}$ (ADR~0016); e o incremento 7, ether e \kw{payable}: saldos,
+transações com valor, \texttt{msg.value}, \texttt{address(this)}, $e.\sx{balance}$,
+\texttt{address payable} e funções e construtor \kw{payable} (ADR~0017). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar por ether e \kw{payable}.
+a começar pelas chamadas externas (com \texttt{receive}, \texttt{fallback}, \kw{try} e a
+chamada de baixo nível).
 
 \begin{center}
 \small
@@ -107,6 +110,7 @@ a começar por ether e \kw{payable}.
 especificação & Rocq \\
 \midrule
 valores, storage, $\Phi$, $\varepsilon$, $o$ & \texttt{Values.v}, \texttt{State.v} \\
+\textsf{saldo}, \textsf{transfere}, validade & \texttt{State.v}: \texttt{balance\_of}, \texttt{transfer}, \texttt{value\_ok}, \texttt{call\_valid}, \texttt{deploy\_valid} \\
 \textsf{lê}, \textsf{escreve}, \textsf{limpa}, \textsf{atrib}, \textsf{push}, \textsf{pop}, $\mathsf{G}$ &
   \texttt{State.v}: \texttt{read\_sv}, \texttt{update\_sv}, \texttt{clear\_sv}, \texttt{assign\_sv}, \texttt{push\_sv}, \texttt{pop\_sv}, \texttt{getter\_sig}, \texttt{getter\_read} \\
 heap, \textsf{novo}, \textsf{aloca}, \textsf{prof}, \textsf{carrega}, \textsf{grava}, \textsf{apaga} &
@@ -182,6 +186,8 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
         invariante inclui o heap: objetos com componentes do tipo certo e referências para
         objetos do tipo esperado; como os tipos dos objetos nunca mudam e o heap só cresce,
         as referências guardadas pelo chamador continuam bem tipadas depois de uma chamada;
+        o estado bem formado inclui que todo saldo cabe em \texttt{uint256}
+        (\texttt{wf\_state}), o que \textsf{transfere} preserva nas transações válidas;
   \item T2 sai da completude do interpretador, provada na forma ``o resultado vale para todo
         fuel a partir de um certo $n$''.
 \end{itemize}

@@ -22,6 +22,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "eventos (ADR 0014)" eventTests
   , testGroup "constantes e imutáveis (ADR 0015)" constTests
   , testGroup "modificadores (ADR 0016)" modTests
+  , testGroup "ether e payable (ADR 0017)" etherTests
   ]
 
 -- * Atores e campanhas
@@ -404,4 +405,53 @@ modTests =
             d @?= 1000001
           other -> assertFailure ("esperava um setDelay: " <> show other))
         seeds
+  ]
+
+-- * Ether e payable
+
+-- | O Crowdfund com um bug: @contribute@ devolve sem registrar uma
+-- contribuição abaixo do mínimo, em vez de reverter, e o contrato fica com
+-- o ether.
+crowdfundSilent :: Contract
+crowdfundSilent = elaborated (replaceContribute crowdfundSource)
+  where
+    replaceContribute (MkSContract n ss es vs fs k evs ers ms) =
+      MkSContract n ss es vs (map silent fs) k evs ers ms
+    silent (MkSFun "contribute" ps rs vis m (_ : body) is) =
+      MkSFun "contribute" ps rs vis m (ifThen (lt msgValue (var "MIN")) [ret (st "raised")] : body) is
+    silent f = f
+
+-- | O saldo do contrato é o valor da implantação mais o arrecadado, e o
+-- arrecadado é a soma das contribuições. Os atores começam com saldo.
+crowdfundCampaign :: Contract -> Campaign
+crowdfundCampaign c =
+  let w0 = either (error . renderTypeError) id (newWorld [c])
+      funded = foldr (\x -> deal x 1000000) w0 actors
+      (a, w) = case deployWith 7 alice "Crowdfund" [address carol, uint 100000, uint 1000] funded of
+        (Success [], a', w') -> (a', w')
+        (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+      num f v = case query alice a f [] v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
+      held = invariant "saldo = seed + raised" $ \v ->
+        Just (etherBalance a v) == ((+) <$> num "seed" v <*> num "raised" v)
+      sums = invariant "raised = soma das contribuições" $ \v ->
+        num "raised" v == sumOfMapping a "contributions" v
+  in (campaign w [a] actors [held, sums]) {campaignLabels = labels <> [(a, "fund")]}
+
+etherTests :: [TestTree]
+etherTests =
+  [ testCase "o Crowdfund correto satisfaz os invariantes" $
+      assertBool "passa" (isPassed (checkWithSeed 5 defaultConfig (crowdfundCampaign crowdfund)))
+  , testCase "a contribuição pequena guardada sem registro é reduzida a contribute{value: 1}" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig (crowdfundCampaign crowdfundSilent)
+        failure r @?= Just (InvariantBroken "saldo = seed + raised")
+        case map fst (steps r) of
+          [x] -> do
+            shape x @?= (alice, "contribute", [])
+            callValue x @?= 1
+          other -> assertFailure ("esperava uma chamada: " <> show (map shape other)))
+        seeds
+  , testCase "o relatório mostra o valor enviado" $ do
+      let r = checkWithSeed 1 defaultConfig (crowdfundCampaign crowdfundSilent)
+      assertBool (renderReport r) ("contribute{value: 1}()" `isInfixOf` renderReport r)
   ]

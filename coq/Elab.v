@@ -72,6 +72,8 @@ Fixpoint resolve_f (fuel : nat) (c : scontract) (t : sty) {struct fuel} : option
          | SyInt n => Some (TInt n)
          | SyBytes m => Some (TBytes m)
          | SyAddress => Some TAddress
+         | SyAddrPay => Some TAddrPay
+         | SyMapping SyAddrPay _ => None   (** a gramática não aceita a chave [address payable] *)
          | SyMapping k v =>
              match go k, go v with Some k', Some v' => Some (TMapping k' v') | _, _ => None end
          | SyArray t1 n => match go t1 with Some t' => Some (TArray t' n) | None => None end
@@ -153,6 +155,7 @@ Definition mob (c : cty) : option ty :=
 Definition convi_ty (t1 t2 : ty) : bool :=
   match t1, t2 with
   | TUint n1, TUint n2 | TInt n1, TInt n2 | TBytes n1, TBytes n2 => n1 <=? n2
+  | TAddrPay, TAddress => true                       (** CI-Pay *)
   | _, _ => ty_eqb t1 t2
   end.
 
@@ -366,7 +369,7 @@ Definition elab_index (r1 r2 : eres) (mu : mut) : option (eres * mut) :=
 (** T-Conv. Um literal só converte quando converte implicitamente, ou para
     [address] (CE-LitA), e vira um literal do tipo de destino. *)
 Definition elab_conv (t : ty) (r : eres) : option eres :=
-  if wf_vty t then
+  if wf_vty t && negb (ty_eqb t TAddrPay) then
     match r with
     | RLit z h =>
         if convi_lit z h t || (ty_eqb t TAddress && fits TAddress z)
@@ -375,6 +378,16 @@ Definition elab_conv (t : ty) (r : eres) : option eres :=
     | RExp t1 e => if conv_ok t1 t && wf_vty t1 then Some (RExp t (EConv t1 t e)) else None
     end
   else None.
+
+(** [payable(e)]: de [address], de [address payable] ou do literal 0
+    ([type/payable-literal], [type/payable-from-uint160]). *)
+Definition elab_payable (r : eres) : option eres :=
+  match r with
+  | RLit z _ => if z =? 0 then Some (RExp TAddrPay (ELit TAddrPay (VInt 0))) else None
+  | RExp TAddress e => Some (RExp TAddrPay (EConv TAddress TAddrPay e))
+  | RExp TAddrPay e => Some (RExp TAddrPay e)
+  | RExp _ _ => None
+  end.
 
 (** T-MinMax: [type(T).min] e [type(T).max] têm tipo [T], inteiro ou enum. *)
 Definition elab_min (t : ty) : option eres :=
@@ -582,6 +595,16 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     elab_e D C u G e r mu ->
     coerce r t = Some e' ->
     elab_e D C u G (SxConst x st e) (RExp t e') mu
+| EL_Payable : forall e r r' mu,
+    elab_e D C u G e r mu ->
+    elab_payable r = Some r' ->
+    elab_e D C u G (SxPayable e) r' mu
+(** T-Bal: o saldo de um [address] (um [address payable] converte
+    implicitamente); ler um saldo é [view]. *)
+| EL_Balance : forall e r e' mu,
+    elab_e D C u G e r mu ->
+    coerce r TAddress = Some e' ->
+    elab_e D C u G (SxBalance e) (RExp (TUint 256) (EBalance e')) (mut_join mu MView)
 
 (** Argumentos convertidos para os tipos dos parâmetros ([θ ⊳ π]). *)
 with elab_as (D : scontract) (C : contract) (u : bool) (G : tenv)
@@ -841,7 +864,7 @@ Definition elab_ctor_rel (c : scontract) (H : contract) (k : sctor_decl) (k' : c
   exists ps body G',
     resolve_params c (sk_params k) = Some ps /\
     elab_ss c H (mkK [] false false true None) (tenv_of SMap.empty ps) (sk_body k) body G' /\
-    k' = mkCtor ps body.
+    k' = mkCtor ps body (sk_payable k).
 
 (** Elaboração de um contrato já sem constantes (resultado de [prep]). *)
 Definition elab_contract_rel0 (c : scontract) (c' : contract) : Prop :=
@@ -1017,6 +1040,20 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
             end
           else None
       | _, _ => None
+      end
+  | SxPayable e1 =>
+      match elab_exp D C u G e1 with
+      | Some (r, mu) => match elab_payable r with Some r' => Some (r', mu) | None => None end
+      | None => None
+      end
+  | SxBalance e1 =>
+      match elab_exp D C u G e1 with
+      | Some (r, mu) =>
+          match coerce r TAddress with
+          | Some e' => Some (RExp (TUint 256) (EBalance e'), mut_join mu MView)
+          | None => None
+          end
+      | None => None
       end
   | SxConst _ st e1 =>
       match resolve D st, elab_exp D C u G e1 with
@@ -1232,7 +1269,7 @@ Definition elab_ctor (c : scontract) (H : contract) (k : sctor_decl) : option ct
   match resolve_params c (sk_params k) with
   | Some ps =>
       match elab_seq (elab_stmt c H) (mkK [] false false true None) (tenv_of SMap.empty ps) (sk_body k) with
-      | Some (body, _) => Some (mkCtor ps body)
+      | Some (body, _) => Some (mkCtor ps body (sk_payable k))
       | None => None
       end
   | None => None
@@ -1318,6 +1355,8 @@ Fixpoint inline_e (fuel : nat) (ds : list (ident * (sty * sexpr))) (e : sexpr) {
     | SxCall f args => let* args' := map_opt go args in Some (SxCall f args')
     | SxNew t e1 => let* e1' := go e1 in Some (SxNew t e1')
     | SxConst x t e1 => let* e1' := go e1 in Some (SxConst x t e1')
+    | SxPayable e1 => let* e1' := go e1 in Some (SxPayable e1')
+    | SxBalance e1 => let* e1' := go e1 in Some (SxBalance e1')
     end
   in go e.
 
@@ -1423,6 +1462,8 @@ Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
   | SxCall f args => SxCall f (map (rn_e r) args)
   | SxNew t e1 => SxNew t (rn_e r e1)
   | SxConst x t e1 => SxConst x t (rn_e r e1)
+  | SxPayable e1 => SxPayable (rn_e r e1)
+  | SxBalance e1 => SxBalance (rn_e r e1)
   end.
 
 Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
@@ -1505,7 +1546,7 @@ Definition prep (c : scontract) : option scontract :=
             | Some k =>
                 let* b0 := expand c 1 (sk_mods k) (sk_body k) in
                 let* b := map_opt (inline_s n ds) b0 in
-                Some (Some (mkSCtor (sk_params k) b []))
+                Some (Some (mkSCtor (sk_params k) b [] (sk_payable k)))
             end in
   Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c) []).
 
@@ -1658,7 +1699,7 @@ Proof.
       destruct (elab_args (elab_exp D C u G) args (map snd (fd_params fd))) as [[args' mu]|]
         eqn:Ea; [|discriminate].
       some_inv. econstructor; eauto using elab_args_sound.
-    + destruct (resolve D (SyNamed f)) as [[| | | | | | |s fs| | |]|] eqn:Er; try discriminate.
+    + destruct (resolve D (SyNamed f)) as [[| | | | | | | |s fs| | |]|] eqn:Er; try discriminate.
       destruct (String.eqb_spec s f) as [->|]; [|discriminate].
       destruct (mem_ok (TStruct f fs)) eqn:Hm; [|discriminate]. simpl in H.
       destruct (elab_args (elab_exp D C u G) args (map mem_of fs)) as [[args' mu]|]
@@ -1672,6 +1713,12 @@ Proof.
   - destruct (resolve D t) as [t'|] eqn:Er; [|discriminate].
     destruct (elab_exp D C u G e) as [[r mu]|] eqn:E1; [|discriminate].
     destruct (coerce r t') as [e'|] eqn:Ec; [|discriminate].
+    some_inv. econstructor; eauto.
+  - destruct (elab_exp D C u G e) as [[r0 mu0]|] eqn:E1; [|discriminate].
+    destruct (elab_payable r0) as [r1|] eqn:Ep; [|discriminate].
+    some_inv. econstructor; eauto.
+  - destruct (elab_exp D C u G e) as [[r0 mu0]|] eqn:E1; [|discriminate].
+    destruct (coerce r0 TAddress) as [e0|] eqn:Ec; [|discriminate].
     some_inv. econstructor; eauto.
 Qed.
 
@@ -2155,7 +2202,7 @@ Lemma elab_index_typed : forall C u G r1 r2 mu1 mu2 r mu,
   typed_res C u G r1 mu1 -> typed_res C u G r2 mu2 ->
   elab_index r1 r2 (mut_join mu1 mu2) = Some (r, mu) -> typed_res C u G r mu.
 Proof.
-  intros C u G [z h|[|n|n|m| |kt vt|en nn|sn fs|ta an|dt|mt] e1] r2 mu1 mu2 r mu H1 H2 H;
+  intros C u G [z h|[|n|n|m| | |kt vt|en nn|sn fs|ta an|dt|mt] e1] r2 mu1 mu2 r mu H1 H2 H;
     simpl in *; try discriminate.
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
     destruct (wf_vty (TBytes m) && lit_index_ok m e2) eqn:Ec; [|discriminate].
@@ -2169,7 +2216,7 @@ Proof.
       [reflexivity | exact H1 | eauto using coerce_typed].
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
     eapply (T_ArrIdx _ _ _ _ _ (TDArray dt)); [reflexivity | exact H1 | eauto using coerce_typed].
-  - destruct mt as [| | | | | | |sn fs|ta an|dt|mt']; try discriminate.
+  - destruct mt as [| | | | | | | |sn fs|ta an|dt|mt']; try discriminate.
     + destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
       destruct (match r2 with RLit z _ => z <? an | RExp _ _ => true end); [|discriminate].
       some_inv. simpl. eapply (T_ArrIdx _ _ _ _ _ (TMem (TArray ta an)));
@@ -2183,7 +2230,8 @@ Lemma elab_conv_typed : forall C u G t r mu r',
   typed_res C u G r mu -> elab_conv t r = Some r' -> typed_res C u G r' mu.
 Proof.
   unfold elab_conv. intros C u G t r mu r' Hr H.
-  destruct (wf_vty t) eqn:Hw; [|discriminate]. destruct r as [z h|t1 e]; simpl in Hr.
+  destruct (wf_vty t && negb (ty_eqb t TAddrPay)) eqn:Hw0; [|discriminate].
+  apply andb_true_iff in Hw0 as [Hw _]. destruct r as [z h|t1 e]; simpl in Hr.
   - match type of H with (if ?c then _ else _) = _ => destruct c eqn:Hc end;
       [|discriminate].
     some_inv. simpl. constructor; auto.
@@ -2254,6 +2302,16 @@ Proof.
   lia.
 Qed.
 
+Lemma elab_payable_typed : forall C u G r mu r',
+  typed_res C u G r mu -> elab_payable r = Some r' -> typed_res C u G r' mu.
+Proof.
+  intros C u G [z h|t e] mu r' Hr H; simpl in *.
+  - destruct (z =? 0); [|discriminate]. injection H as <-. subst. simpl.
+    apply T_Lit; reflexivity.
+  - destruct t; try discriminate; injection H as <-; simpl; [|exact Hr].
+    apply T_Conv; auto.
+Qed.
+
 Theorem elab_typed_mut : forall D C u G,
   (forall e r mu, elab_e D C u G e r mu -> typed_res C u G r mu) /\
   (forall es ts es' mu, elab_as D C u G es ts es' mu -> args_typed C u G es' ts mu).
@@ -2281,6 +2339,8 @@ Proof.
   - constructor; auto.
   - constructor; auto. eapply coerce_typed; eauto.
   - eapply coerce_typed; eauto.
+  - eauto using elab_payable_typed.
+  - apply T_Balance. eapply coerce_typed; eauto.
   - constructor.
   - constructor; [eapply coerce_pass_typed; eauto | auto].
 Qed.

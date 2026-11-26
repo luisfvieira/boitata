@@ -99,7 +99,7 @@ erro de compilação.
 \begin{mathpar}
 \inferrule*[right=T-Conv]{\jexp{\Gamma}{e}{\theta}{\mu} \\ \theta \conve \tau}{\jexp{\Gamma}{\sx{conv}(\tau, e)}{\tau}{\mu}}
 \and
-\inferrule*[right=T-Pay]{\jexp{\Gamma}{e}{\alpha}{\mu} \\ \alpha \in \mathcal{A}}{\jexp{\Gamma}{\sx{payable}(e)}{\taddrp}{\mu}}
+\inferrule*[right=T-Pay]{\jexp{\Gamma}{e}{\theta}{\mu} \\ \theta \in \mathcal{A} \cup \{\tlit{0}\}}{\jexp{\Gamma}{\sx{payable}(e)}{\taddrp}{\mu}}
 \\
 \inferrule*[right=T-Struct]{\mathsf{campos}(S) = (\tau_i\ \mathit{fl}_i)_{i=1}^{n} \\ \neg\mathsf{temMap}(\tstruct{S}) \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \locd{\tau_i}{\lmem}}{\jexp{\Gamma}{S(e_1, \dots, e_n)}{\at{\tstruct{S}}{\lmem}}{\textstyle\bigsqcup_i \mu_i}}
 \\
@@ -327,9 +327,14 @@ Seja $\usaval(\mathit{st})$ o predicado ``$\mathit{st}$ contém sintaticamente $
         \texttt{solc} verifica para \kw{pure} e \kw{view});
   \item \textbf{uso de \texttt{msg.value}} (regras do \texttt{solc}): se
         $\mathit{vis} \in \{\sx{public}, \sx{external}\}$ e $\mu_d \neq \sx{payable}$, então
-        $\neg\usaval(\mathit{st})$; e para cada modificador aplicado com
-        $\usaval(\mathit{st}_m)$, $\mathit{vis} \in \{\sx{internal}, \sx{private}\}$ ou
-        $\mu_d = \sx{payable}$.
+        $\neg\usaval(\mathit{st})$ (\texttt{type/msg-value-nonpayable},
+        \texttt{type/msg-value-view}); para cada modificador aplicado com
+        $\usaval(\mathit{st}_m)$ ou com \texttt{msg.value} num argumento,
+        $\mathit{vis} \in \{\sx{internal}, \sx{private}\}$ ou $\mu_d = \sx{payable}$
+        (\texttt{type/msg-value-modifier}, \texttt{type/msg-value-modifier-arg}); e só funções
+        \kw{public} e \kw{external} podem ser \kw{payable} (\texttt{type/internal-payable}).
+        Funções internas leem \texttt{msg.value} livremente, mesmo \kw{view}: ler
+        \texttt{msg.value} é $\mview$ (T-Amb).
 \end{enumerate}
 
 \paragraph{F-Mod.} Um modificador $\sx{mod}(m, \vec q, \mathit{st})$ é bem tipado quando os
@@ -346,7 +351,8 @@ $\usaval(\mathit{st})$ ficam registradas para F-Fun.
 \paragraph{F-Ctor, F-Recv, F-Fb.} O construtor é tipado como uma função \kw{public} sem
 retornos, com $\kappa = \mathsf{ctor}$ e $\mu_d \in \{\textit{nonpayable}, \sx{payable}\}$.
 Se não for \kw{payable}, nem o corpo nem os modificadores aplicados podem usar
-\texttt{msg.value}. \texttt{receive() external payable} não tem parâmetros. \texttt{fallback()
+\texttt{msg.value} (\texttt{type/msg-value-ctor-nonpayable},
+\texttt{type/msg-value-modifier-ctor}); os inicializadores podem. \texttt{receive() external payable} não tem parâmetros. \texttt{fallback()
 external} pode ser \kw{payable}, não tem parâmetros nem retornos (\rref{R-FALLBACK-ARGS}) e,
 se não for \kw{payable}, não usa \texttt{msg.value}. Há no máximo um construtor, um
 \texttt{receive} e um \texttt{fallback} por contrato.

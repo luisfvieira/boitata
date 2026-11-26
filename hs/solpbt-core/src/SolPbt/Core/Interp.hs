@@ -68,6 +68,8 @@ module SolPbt.Core.Interp
   , E.Entry (..)
   , emptyState
   , hasCode
+  , balanceOf
+  , setBalance
   , readStorage
   , keyOf
   , dispatch
@@ -190,6 +192,13 @@ emptyState = Map.empty
 
 hasCode :: E.State -> Integer -> Bool
 hasCode = E.has_code
+
+-- | Saldo de uma conta e alteração dele ([State.balance_of], [set_balance]).
+balanceOf :: E.State -> Integer -> Integer
+balanceOf = E.balance_of
+
+setBalance :: E.State -> Integer -> Integer -> E.State
+setBalance = E.set_balance
 
 -- | Executa uma transação com o fuel dado. Em revert ou transação inválida,
 -- o estado devolvido é o de entrada (teorema T5).

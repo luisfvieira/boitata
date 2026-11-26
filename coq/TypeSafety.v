@@ -1220,7 +1220,7 @@ Proof.
       - destruct (dval_ok_value t d h Ht Hd1) as [v0 [_ [Hv0 E]]].
         rewrite E in E1. injection E1 as <- <-. refine (conj Hh (conj (hpres_refl _) _)).
         now apply val_ok_vtype.
-      - destruct t as [| | | | | | | | | |t1]; simpl in Ht; try discriminate.
+      - destruct t as [| | | | | | | | | | |t1]; simpl in Ht; try discriminate.
         apply mem_ok_inv in Ht as (Hw & Hval & Hm).
         destruct (alloc_d_ok t1 C h d v h1 Hw Hm Hd1 Hh E1) as [Hh1 [Hp1 Hv1]].
         rewrite mem_of_ref in Hv1 by exact Hval. auto. }
@@ -1429,7 +1429,16 @@ Section Invariants.
       store_ok (fr_contract F) (acc_store acc) /\
       (forall cn, acc_code acc = Some cn -> find_contract P cn = Some (fr_contract F)).
 
-  Definition inv (F : frame) (sg : state) : Prop := frame_ok F sg /\ state_ok sg.
+  (** Todo saldo cabe em [uint256] (ADR 0017). *)
+  Definition bal_ok (sg : state) : Prop :=
+    forall a acc, ZMap.get sg a = Some acc -> fits_uint 256 (acc_balance acc) = true.
+
+  Definition inv (F : frame) (sg : state) : Prop := frame_ok F sg /\ state_ok sg /\ bal_ok sg.
+
+  Lemma balance_fits : forall sg, bal_ok sg -> forall a, fits_uint 256 (balance_of sg a) = true.
+  Proof.
+    intros sg H a. unfold balance_of. destruct (ZMap.get sg a) as [acc|] eqn:E; [eauto|reflexivity].
+  Qed.
 
   (** O invariante dos juízos de uma transação: estado global e heap. *)
   Definition minv (F : frame) (ms : mstate) : Prop :=
@@ -1466,7 +1475,7 @@ Section Invariants.
     (forall old, sval_ok old t -> exists new, f old = Some new /\ sval_ok new t) ->
     exists sg', update_storage sg (fr_this F) s ks f = Some sg' /\ inv F sg'.
   Proof.
-    intros F sg s ks t f [[acc [Ha [Hst Hc]]] Hso] Hp Hf. unfold path_ty in Hp.
+    intros F sg s ks t f [[acc [Ha [Hst Hc]]] [Hso Hbo]] Hp Hf. unfold path_ty in Hp.
     destruct (find_var (c_vars (fr_contract F)) s) as [vd|] eqn:Ev; [|discriminate].
     destruct (Hst s vd Ev) as [sv [Hg Hs]].
     destruct (update_sv_ok ks sv (vd_type vd) t f Hs Hp Hf) as [sv' [Hw Hs']].
@@ -1475,12 +1484,16 @@ Section Invariants.
     { intros s' vd' Ev'. rewrite SMap.get_set. destruct (String.eqb_spec s' s).
       - subst. rewrite Ev in Ev'. injection Ev' as <-. eauto.
       - eauto. }
-    split.
-    - exists (mkAccount (acc_code acc) (SMap.set (acc_store acc) s sv')).
+    split; [|split].
+    - exists (mkAccount (acc_code acc) (SMap.set (acc_store acc) s sv') (acc_balance acc)).
       rewrite ZMap.get_set_eq. simpl. auto.
     - intros a acc' cn Ha' Hc'. rewrite ZMap.get_set in Ha'.
       destruct (Z.eqb_spec a (fr_this F)).
       + injection Ha' as <-. simpl in Hc'. exists (fr_contract F). auto.
+      + eauto.
+    - intros a acc' Ha'. rewrite ZMap.get_set in Ha'.
+      destruct (Z.eqb_spec a (fr_this F)).
+      + injection Ha' as <-. simpl. eauto.
       + eauto.
   Qed.
 
@@ -1593,7 +1606,7 @@ Section Invariants.
       + destruct v; auto. exfalso. eapply Hnr; reflexivity.
       + split; [exact Hh|]. split; [apply hpres_refl|]. apply val_ok_vtype.
         now apply clear_value_ok.
-    - destruct t as [| | | | | | | | | |t1]; try discriminate.
+    - destruct t as [| | | | | | | | | | |t1]; try discriminate.
       destruct (val_ok_mem_obj C h v t1 Hh Hv) as [r [vs [-> [Hg [Hm _]]]]].
       apply mem_ok_inv in Hm as (Hw & Hvt & Hmp).
       destruct (alloc_zero t1 h) as [v' h'] eqn:Ha.
@@ -1797,11 +1810,11 @@ Proof.
   intros C u G lv t mu H. inversion H; subst; unfold kind_of in *.
   - match goal with Hk : (if is_mem ?t1 then KMem else KStore) = KMem,
                     He : elem_ty ?t1 = Some t |- _ =>
-      destruct t1 as [| | | | | | | | | |[| | | | | | | | | | ]]; simpl in Hk, He;
+      destruct t1 as [| | | | | | | | | | |[| | | | | | | | | | | ]]; simpl in Hk, He;
       try discriminate; injection He as <-; apply mem_of_kind end.
   - match goal with Hk : (if is_mem ?t1 then KMem else KStore) = KMem,
                     He : field_ty ?t1 _ = Some t |- _ =>
-      destruct t1 as [| | | | | | | | | |[| | | | | | | | | | ]]; simpl in Hk, He;
+      destruct t1 as [| | | | | | | | | | |[| | | | | | | | | | | ]]; simpl in Hk, He;
       try discriminate end.
     match goal with He : option_map mem_of ?x = Some t |- _ =>
       destruct x; simpl in He; [injection He as <-; apply mem_of_kind | discriminate] end.
@@ -2056,7 +2069,8 @@ Section Safety.
                      |e1 e2 t0 et mu1 mu2 Hel H1 H2|e1 i t0 ft mu1 Hft H1
                      |e1 t0 et mu1 Hel H1
                      |f args fd y t0 mu0 Hf Hx1 Hr Ha
-                     |e1 t0 mu1 Hmo H1|s fs args mu1 Hmo Ha|et e1 mu1 Hmo H1]; simpl.
+                     |e1 t0 mu1 Hmo H1|s fs args mu1 Hmo Ha|et e1 mu1 Hmo H1
+                     |e1 mu1 H1]; simpl.
       + split; [now apply val_ok_vtype | split; [assumption | hx]].
       + apply (Hplace F rho sg u G (EVar x) t0 MPure h0); auto. now constructor.
       + apply (Hplace F rho sg u G (EState s) (vd_type vd) MView h0); auto. now constructor.
@@ -2137,7 +2151,7 @@ Section Safety.
         destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
         destruct IH1 as [Hv1 [Hi1 Hx1]].
         destruct (is_mem t0) eqn:Hmem.
-        * destruct t0 as [| | | | | | | | | |t1]; try discriminate.
+        * destruct t0 as [| | | | | | | | | | |t1]; try discriminate.
           destruct (val_ok_mem_obj _ _ v1 t1 (proj2 Hi1) Hv1) as [r [vs [-> [Hg Ho]]]].
           simpl. unfold h_length. rewrite Hg. simpl.
           split; [exact (obj_len_ok _ _ _ _ _ Ho Hel) | split; [assumption | hx]].
@@ -2195,6 +2209,14 @@ Section Safety.
             as [Hh' [Hp' Hv]].
           split; [exact Hv|]. split; [split; [exact (proj1 Hi1) | exact Hh'] | hx].
         * split; [exact I|]. split; [exact Hi1 | exact Hx1].
+      + (* T-Bal *)
+        specialize (IHe F rho sg u G e1 TAddress mu1 h0 Hwf H1 He Hx Hi) as IH1.
+        destruct (eval_e n F rho sg e1) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IH1 as [Hv1 [Hi1 Hx1]]. simpl in Hv1.
+        destruct v1 as [|a| |]; try discriminate.
+        split; [|split; [exact Hi1 | exact Hx1]].
+        change (fits_uint 256 (balance_of (ms_st sg1) a) = true).
+        exact (balance_fits _ (proj2 (proj2 (proj1 Hi1))) a).
     (* lugares *)
     - intros F rho sg u G e t mu h0 Hwf Ht Hp He Hx Hi.
       destruct e; try discriminate; simpl.
@@ -2233,7 +2255,7 @@ Section Safety.
         destruct IH1 as [Hv1 [Hi1 Hx1]].
         destruct (is_mem ta) eqn:Hmem.
         * (* memória *)
-          destruct ta as [| | | | | | | | | |t1]; try discriminate.
+          destruct ta as [| | | | | | | | | | |t1]; try discriminate.
           destruct (val_ok_mem_obj _ _ v1 t1 (proj2 Hi1) Hv1) as [r [vs [-> [Hg Ho]]]].
           simpl.
           specialize (IHe F rho sg1 u G e2 (TUint 256) mu2 h0 Hwf Hty2 He ltac:(hx) Hi1) as IH2.
@@ -2275,10 +2297,10 @@ Section Safety.
         destruct (eval_e n F rho sg e) as [[[v1|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
         destruct IH1 as [Hv1 [Hi1 Hx1]].
         destruct (is_mem ta) eqn:Hmem.
-        * destruct ta as [| | | | | | | | | |t1]; try discriminate.
+        * destruct ta as [| | | | | | | | | | |t1]; try discriminate.
           destruct (val_ok_mem_obj _ _ v1 t1 (proj2 Hi1) Hv1) as [r [vs [-> [Hg [Hmo Ho]]]]].
           simpl. split; [|split; assumption].
-          destruct t1 as [| | | | | | |s0 fs| | | ]; simpl in Hn'; try discriminate.
+          destruct t1 as [| | | | | | | |s0 fs| | | ]; simpl in Hn'; try discriminate.
           destruct (nth_error fs i) as [ft|] eqn:Ef; simpl in Hn'; [|discriminate].
           injection Hn' as <-. exists (TStruct s0 fs), vs. split; [exact Hg|].
           pose proof (Forall2_length Ho) as Hlen.
@@ -2304,7 +2326,7 @@ Section Safety.
         constructor; [eapply val_ok_hext; eauto | exact Hvs].
     (* chamadas internas *)
     - intros F sg f vs fd Hwf Hf Hvs Hi. simpl. rewrite Hf.
-      destruct (frame_fun_wt F f fd Hwf Hf) as [Hn [Hpt [Hrt [Hlen [G' [mu [Hb Hm]]]]]]].
+      destruct (frame_fun_wt F f fd Hwf Hf) as [Hn [Hpt [Hrt [Hlen [Hval [G' [mu [Hb Hm]]]]]]]].
       destruct (afford n (rets_cost (fd_rets fd))); [|exact I].
       assert (Hrt' : Forall (fun p => decl0_ok (snd p) = true) (fd_rets fd)).
       { rewrite Forall_forall in Hrt |- *. intros p Hp. eapply ret_ty_decl0. apply Hrt, Hp. }
@@ -2696,14 +2718,85 @@ Section TxSafety.
     now destruct (Hv vd Hin).
   Qed.
 
-  Lemma frame_wf_tx : forall a C from b,
-    wt_contract P C -> valid_addr from = true -> valid_block b = true ->
-    frame_wf P (mkFrame a C from b).
+  Lemma frame_wf_tx : forall a C from v b,
+    wt_contract P C -> valid_addr a = true -> valid_addr from = true -> fits_uint 256 v = true ->
+    valid_block b = true -> frame_wf P (mkFrame a C from v b).
   Proof.
-    intros a C from b HC Hf Hb. split; [exact HC|].
+    intros a C from v b HC Ha Hf Hv Hb. split; [exact HC|].
     unfold valid_block in Hb. repeat rewrite andb_true_iff in Hb.
     destruct Hb as [[Ht Hn] Hr]. intros []; simpl; auto.
   Qed.
+
+  (** *** Saldos (ADR 0017) *)
+
+  Definition wf_state (sg : state) : Prop := state_ok P sg /\ bal_ok sg.
+
+  Lemma set_balance_get_neq : forall sg a n b,
+    b <> a -> ZMap.get (set_balance sg a n) b = ZMap.get sg b.
+  Proof.
+    intros sg a n b Hne. unfold set_balance.
+    destruct (ZMap.get sg a); apply ZMap.get_set_neq; auto.
+  Qed.
+
+  Lemma set_balance_get_eq : forall sg a n,
+    ZMap.get (set_balance sg a n) a =
+    Some (match ZMap.get sg a with
+          | Some acc => mkAccount (acc_code acc) (acc_store acc) n
+          | None => mkAccount None SMap.empty n
+          end).
+  Proof. intros. unfold set_balance. destruct (ZMap.get sg a); apply ZMap.get_set_eq. Qed.
+
+  Lemma balance_of_set : forall sg a n b,
+    balance_of (set_balance sg a n) b = if Z.eqb b a then n else balance_of sg b.
+  Proof.
+    intros. unfold balance_of at 1. destruct (Z.eqb_spec b a).
+    - subst. rewrite set_balance_get_eq. destruct (ZMap.get sg a); reflexivity.
+    - rewrite set_balance_get_neq by auto. reflexivity.
+  Qed.
+
+  Lemma set_balance_ok : forall sg a n,
+    wf_state sg -> fits_uint 256 n = true -> wf_state (set_balance sg a n).
+  Proof.
+    intros sg a n [Hso Hbo] Hn. split.
+    - intros b acc' cn Hb Hc. destruct (Z.eqb_spec b a).
+      + subst. rewrite set_balance_get_eq in Hb. injection Hb as <-.
+        destruct (ZMap.get sg a) as [acc|] eqn:Ea; simpl in Hc |- *; [exact (Hso a acc cn Ea Hc) | discriminate].
+      + rewrite set_balance_get_neq in Hb by auto. eauto.
+    - intros b acc' Hb. destruct (Z.eqb_spec b a).
+      + subst. rewrite set_balance_get_eq in Hb. injection Hb as <-.
+        destruct (ZMap.get sg a); exact Hn.
+      + rewrite set_balance_get_neq in Hb by auto. eauto.
+  Qed.
+
+  Lemma set_balance_frame : forall F sg a n,
+    frame_ok P F sg -> frame_ok P F (set_balance sg a n).
+  Proof.
+    intros F sg a n [acc [Ha [Hst Hc]]]. unfold frame_ok.
+    destruct (Z.eqb_spec (fr_this F) a) as [e|e].
+    - rewrite e in Ha |- *. rewrite set_balance_get_eq, Ha.
+      eexists. split; [reflexivity|]. simpl. auto.
+    - rewrite set_balance_get_neq by auto. exists acc. auto.
+  Qed.
+
+  Lemma transfer_ok : forall sg from to v,
+    wf_state sg -> value_ok sg from to v = true -> wf_state (transfer sg from to v).
+  Proof.
+    intros sg from to v Hw Hv. unfold value_ok in Hv. repeat rewrite andb_true_iff in Hv.
+    destruct Hv as [[Hv Hle] Hto]. apply fits_uint_spec in Hv, Hto. apply Z.leb_le in Hle.
+    pose proof (balance_fits sg (proj2 Hw) from) as Hf. apply fits_uint_spec in Hf.
+    unfold transfer. apply set_balance_ok.
+    - apply set_balance_ok; [exact Hw|]. apply fits_uint_spec. lia.
+    - apply fits_uint_spec. rewrite balance_of_set.
+      destruct (Z.eqb_spec to from); [subst; lia | lia].
+  Qed.
+
+  Lemma transfer_frame : forall F sg from to v,
+    frame_ok P F sg -> frame_ok P F (transfer sg from to v).
+  Proof. intros. unfold transfer. now do 2 apply set_balance_frame. Qed.
+
+  Lemma transfer_get_neq : forall sg from to v b,
+    b <> from -> b <> to -> ZMap.get (transfer sg from to v) b = ZMap.get sg b.
+  Proof. intros. unfold transfer. now rewrite !set_balance_get_neq. Qed.
 
   Lemma inits_safe : forall fuel F vds sg,
     frame_wf P F -> (forall vd, In vd vds -> In vd (c_vars (fr_contract F))) ->
@@ -2759,7 +2852,7 @@ Section TxSafety.
     destruct (c_ctor (fr_contract F)) as [cd|] eqn:Hc; simpl.
     - assert (Hcd : wt_ctor P (fr_contract F) cd).
       { destruct Hwf as [[_ [_ [_ [_ [_ [_ Hk]]]]]] _]. rewrite Hc in Hk. exact Hk. }
-      destruct Hcd as [[[Hn _] Hpw] [G' [mu Hb]]].
+      destruct Hcd as [[[Hn _] Hpw] [_ [G' [mu Hb]]]].
       pose proof Ha as Ha'.
       destruct (bind_params_spec (fr_contract F) (ms_heap sg) (cd_params cd) args SMap.empty
                   Ha' Hn) as [rho0 [Hbind [_ Hin]]].
@@ -2782,31 +2875,38 @@ Section TxSafety.
   (** T3 para transações: a partir de um estado bem formado, o interpretador
       nunca fica preso, e o estado final é bem formado. *)
   Theorem interp_tx_safe : forall fuel sg t,
-    state_ok P sg ->
+    wf_state sg ->
     match interp_tx fuel P sg t with
-    | Ok (_, sg') => state_ok P sg'
+    | Ok (_, sg') => wf_state sg'
     | OutOfFuel => True
     | Stuck => False
     end.
   Proof.
-    intros fuel sg t Hso. destruct t as [from to f args b|from a c args b]; simpl.
-    - destruct (tx_valid_common sg from b && valid_addr to) eqn:Hv; simpl; auto.
-      destruct (has_code sg to) eqn:Hc; simpl; auto.
+    intros fuel sg t Hws. destruct Hws as [Hso Hbo].
+    destruct t as [from to f args v b|from a c args v b]; simpl.
+    - destruct (call_valid sg from to v b) eqn:Hv; simpl; [|split; auto].
+      assert (Hval : value_ok sg from to v = true).
+      { unfold call_valid in Hv. now repeat rewrite andb_true_iff in Hv. }
+      pose proof (transfer_ok sg from to v (conj Hso Hbo) Hval) as Htr.
+      destruct (has_code sg to) eqn:Hc; simpl; [|exact Htr].
       unfold has_code in Hc.
       destruct (ZMap.get sg to) as [acc|] eqn:Ha; [|discriminate].
       destruct (acc_code acc) as [cn|] eqn:Hcode; [|discriminate].
       destruct (Hso to acc cn Ha Hcode) as [C [HC Hst]]. rewrite HC.
-      unfold tx_valid_common in Hv. repeat rewrite andb_true_iff in Hv.
-      destruct Hv as [[[Hfrom Hb] _] Hto].
+      unfold call_valid, tx_valid_common, value_ok in Hv. repeat rewrite andb_true_iff in Hv.
+      destruct Hv as [[[[Hfrom Hb] _] Hto] [[Hvv _] _]].
       pose proof (contract_wt _ _ HC) as HwC.
-      pose proof (frame_wf_tx to C from b HwC Hfrom Hb) as Hwf.
-      assert (Hi : inv P (mkFrame to C from b) sg).
-      { split; auto. exists acc. simpl. repeat split; auto. intros cn' Hcn.
+      pose proof (frame_wf_tx to C from v b HwC Hto Hfrom Hvv Hb) as Hwf.
+      assert (Hfo : frame_ok P (mkFrame to C from v b) sg).
+      { exists acc. simpl. repeat split; auto. intros cn' Hcn.
         rewrite Hcode in Hcn. injection Hcn as <-. exact HC. }
+      assert (Hi : inv P (mkFrame to C from v b) (transfer sg from to v)).
+      { split; [now apply transfer_frame | exact Htr]. }
       unfold dispatch.
       destruct (find_fun (c_funs C) f) as [fd|] eqn:Hf.
-      + destruct (is_external (fd_vis fd)) eqn:Hext; auto.
-        destruct (dvals_ok (fd_params fd) args) eqn:Hargs; auto.
+      + destruct (is_external (fd_vis fd)) eqn:Hext; [|split; auto].
+        destruct (payable_ok v (is_payable (fd_mut fd))); simpl; [|split; auto].
+        destruct (dvals_ok (fd_params fd) args) eqn:Hargs; [|split; auto].
         destruct (afford fuel (dsizes args)); simpl; auto.
         destruct (alloc_args (fd_params fd) args empty_heap) as [vs h0] eqn:Ea.
         assert (Hpd : Forall (fun p => decl0_ok (snd p) = true) (fd_params fd)).
@@ -2817,21 +2917,23 @@ Section TxSafety.
           rewrite Hext in Hq. exact Hq. }
         destruct (alloc_args_ok C _ _ _ _ _ Hpd Hargs (heap_ok_empty C) Ea)
           as [Hh0 [_ Hargs']].
-        assert (Hi0 : minv P (mkFrame to C from b) (mkMS h0 sg []))
+        assert (Hi0 : minv P (mkFrame to C from v b) (mkMS h0 (transfer sg from to v) []))
           by (split; [exact Hi | exact Hh0]).
-        pose proof (proj1 (proj2 (proj2 (proj2 (safety P (fuel))))) (mkFrame to C from b)
-                      (mkMS h0 sg []) f vs fd Hwf Hf Hargs' Hi0) as Hs.
-        destruct (call fuel (mkFrame to C from b) (mkMS h0 sg []) f vs)
-          as [[[rets|err] sg']| |]; auto.
+        pose proof (proj1 (proj2 (proj2 (proj2 (safety P (fuel))))) (mkFrame to C from v b)
+                      (mkMS h0 (transfer sg from to v) []) f vs fd Hwf Hf Hargs' Hi0) as Hs.
+        destruct (call fuel (mkFrame to C from v b) (mkMS h0 (transfer sg from to v) []) f vs)
+          as [[[rets|err] sg']| |]; try split; auto.
         destruct (dfits _ _); auto.
         destruct Hs as [_ [[[_ Hso'] _] _]]. exact Hso'.
-      + destruct (find_var (c_vars C) f) as [vd|] eqn:Hvd; auto.
-        destruct (vd_vis vd) eqn:Hvis; auto.
+      + destruct (find_var (c_vars C) f) as [vd|] eqn:Hvd; [|split; auto].
+        destruct (vd_vis vd) eqn:Hvis; try (split; auto).
+        destruct (v =? 0) eqn:Hv0; simpl; [|split; auto].
+        assert (Hi' : inv P (mkFrame to C from v b) sg) by (split; [exact Hfo | split; auto]).
         assert (Hp : path_ty C (vd_name vd) [] = Some (vd_type vd)).
         { apply find_var_in in Hvd as Hvd'. destruct Hvd' as [_ Hname].
           unfold path_ty. rewrite Hname, Hvd. reflexivity. }
-        destruct (read_storage_ok P (mkFrame to C from b) sg (vd_name vd) [] (vd_type vd)
-                    (proj1 Hi) Hp) as [sv [Hr Hsv]].
+        destruct (read_storage_ok P (mkFrame to C from v b) sg (vd_name vd) [] (vd_type vd)
+                    (proj1 Hi') Hp) as [sv [Hr Hsv]].
         simpl in Hr. rewrite Hr.
         assert (Hgo : getter_ok vd = true).
         { destruct HwC as [_ [_ [Hvs _]]]. rewrite Forall_forall in Hvs.
@@ -2840,45 +2942,53 @@ Section TxSafety.
         unfold getter_ok in Hgo. rewrite Hvis in Hgo. cbv zeta in Hgo.
         apply andb_true_iff in Hgo as [_ Hgo].
         destruct (getter_read_ok (vd_type vd) sv args Hsv Hgo) as [r Hgr]. rewrite Hgr.
-        destruct r as [ds|err]; [destruct (dfits _ _)|]; auto.
-    - destruct (tx_valid_common sg from b && valid_addr a && negb (has_code sg a)) eqn:Hv;
-        simpl; auto.
-      destruct (find_contract P c) as [C|] eqn:HC; auto.
-      destruct (dvals_ok (ctor_params C) args) eqn:Hargs; simpl; auto.
+        destruct r as [ds|err]; [destruct (dfits _ _)|]; try split; auto.
+    - destruct (deploy_valid sg from a v b) eqn:Hv; simpl; [|split; auto].
+      destruct (find_contract P c) as [C|] eqn:HC; [|split; auto].
+      destruct (payable_ok v (ctor_payable C)); simpl; [|split; auto].
+      destruct (dvals_ok (ctor_params C) args) eqn:Hargs; simpl; [|split; auto].
       destruct (afford fuel (dsizes args)); simpl; auto.
-      unfold tx_valid_common in Hv. repeat rewrite andb_true_iff in Hv.
-      destruct Hv as [[[[Hfrom Hb] _] Ha] Hnc].
+      unfold deploy_valid, tx_valid_common in Hv. repeat rewrite andb_true_iff in Hv.
+      destruct Hv as [[[[[Hfrom Hb] _] Ha] Hnc] Hval].
+      assert (Hvv : fits_uint 256 v = true).
+      { unfold value_ok in Hval. now repeat rewrite andb_true_iff in Hval. }
+      pose proof (transfer_ok sg from a v (conj Hso Hbo) Hval) as [Hso1 Hbo1].
       pose proof (contract_wt _ _ HC) as HwC.
-      pose proof (frame_wf_tx a C from b HwC Hfrom Hb) as Hwf.
-      set (sg0 := ZMap.set sg a (mkAccount None (default_storage (c_vars C)))).
-      assert (Hi0 : minv P (mkFrame a C from b) (mkMS empty_heap sg0 [])).
-      { split; [split|apply heap_ok_empty].
-        - exists (mkAccount None (default_storage (c_vars C))). cbn [fr_this fr_contract ms_st].
-          unfold sg0. rewrite ZMap.get_set_eq. repeat split; auto.
+      pose proof (frame_wf_tx a C from v b HwC Ha Hfrom Hvv Hb) as Hwf.
+      set (sg0 := new_account (transfer sg from a v) a C).
+      assert (Hi0 : minv P (mkFrame a C from v b) (mkMS empty_heap sg0 [])).
+      { split; [split; [|split]|apply heap_ok_empty].
+        - eexists. cbn [fr_this fr_contract ms_st].
+          unfold sg0, new_account. rewrite ZMap.get_set_eq. repeat split; auto.
           + now apply default_storage_ok.
           + intros cn Hcn. discriminate.
-        - intros a' acc cn Ha' Hcn. cbn [ms_st] in Ha'. unfold sg0 in Ha'.
+        - intros a' acc cn Ha' Hcn. cbn [ms_st] in Ha'. unfold sg0, new_account in Ha'.
           rewrite ZMap.get_set in Ha'.
-          destruct (Z.eqb_spec a' a); [injection Ha' as <-; discriminate | eauto]. }
-      pose proof (inits_safe fuel (mkFrame a C from b) (c_vars C) (mkMS empty_heap sg0 []) Hwf
+          destruct (Z.eqb_spec a' a); [injection Ha' as <-; discriminate | eauto].
+        - intros a' acc Ha'. cbn [ms_st] in Ha'. unfold sg0, new_account in Ha'.
+          rewrite ZMap.get_set in Ha'.
+          destruct (Z.eqb_spec a' a); [injection Ha' as <-; apply balance_fits; exact Hbo1 | eauto]. }
+      pose proof (inits_safe fuel (mkFrame a C from v b) (c_vars C) (mkMS empty_heap sg0 []) Hwf
                     (fun vd H => H) Hi0) as Hin.
-      fold sg0. destruct (exec_inits_i fuel (mkFrame a C from b) (mkMS empty_heap sg0 []) (c_vars C))
-        as [[[u|err] sg1]| |]; auto.
+      fold sg0. destruct (exec_inits_i fuel (mkFrame a C from v b) (mkMS empty_heap sg0 []) (c_vars C))
+        as [[[u|err] sg1]| |]; try split; auto.
       destruct (alloc_args (ctor_params C) args (ms_heap sg1)) as [vs h1] eqn:Ea.
       destruct (alloc_args_ok C _ _ _ _ _ (ctor_params_decl0 C HwC) Hargs (proj2 Hin) Ea)
         as [Hh1 [_ Hargs']].
-      assert (Hin1 : minv P (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)))
+      assert (Hin1 : minv P (mkFrame a C from v b) (mkMS h1 (ms_st sg1) (ms_log sg1)))
         by (split; [exact (proj1 Hin) | exact Hh1]).
-      pose proof (ctor_safe fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) vs Hwf Hin1 Hargs')
+      pose proof (ctor_safe fuel (mkFrame a C from v b) (mkMS h1 (ms_st sg1) (ms_log sg1)) vs Hwf Hin1 Hargs')
         as Hct.
       simpl in Hct.
-      destruct (exec_ctor_i fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs)
-        as [[[u'|err] sg2]| |]; auto.
-      destruct Hct as [[[acc [Ha2 [Hst2 _]]] Hso2] _]. simpl in Ha2.
-      unfold set_code. rewrite Ha2.
-      intros a' acc' cn Ha' Hcn. rewrite ZMap.get_set in Ha'.
-      destruct (Z.eqb_spec a' a).
-      + injection Ha' as <-. simpl in Hcn. injection Hcn as <-. eauto.
-      + eauto.
+      destruct (exec_ctor_i fuel (mkFrame a C from v b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs)
+        as [[[u'|err] sg2]| |]; [| split; auto | auto | auto].
+      destruct Hct as [[[acc [Ha2 [Hst2 _]]] [Hso2 Hbo2]] _]. simpl in Ha2.
+      unfold set_code. rewrite Ha2. split.
+      + intros a' acc' cn Ha' Hcn. rewrite ZMap.get_set in Ha'.
+        destruct (Z.eqb_spec a' a).
+        * injection Ha' as <-. simpl in Hcn. injection Hcn as <-. eauto.
+        * eauto.
+      + intros a' acc' Ha'. rewrite ZMap.get_set in Ha'.
+        destruct (Z.eqb_spec a' a); [injection Ha' as <-; simpl; eauto | eauto].
   Qed.
 End TxSafety.

@@ -30,8 +30,13 @@
       funções e ao construtor ([sf_mods], [sk_mods]); o [_] é
       [SsPlaceholder].
 
-    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5
-    e 6 da F3b).
+    - [address payable] é [SyAddrPay] e [payable(e)] é [SxPayable];
+      [address(this)] chega como [SxEnv EvThis] (o [this] sozinho tem tipo
+      de contrato, que ainda não está no fragmento); [e.balance] é
+      [SxBalance]; o construtor pode ser [payable] ([sk_payable]).
+
+    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5,
+    6 e 7 da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -49,6 +54,7 @@ Inductive sty : Type :=
 | SyInt (n : Z)
 | SyBytes (m : Z)
 | SyAddress
+| SyAddrPay                              (** [address payable] *)
 | SyMapping (k v : sty)
 | SyNamed (x : ident)                    (** struct ou enum declarado no contrato *)
 | SyArray (t : sty) (n : Z)
@@ -77,10 +83,12 @@ Inductive sexpr : Type :=
 | SxLength (e : sexpr)                   (** [e.length] de um array *)
 | SxCall (f : ident) (args : list sexpr)  (** chamada interna ou construtor de struct *)
 | SxNew (t : sty) (e : sexpr)            (** [new t[](e)] *)
-| SxConst (x : ident) (t : sty) (e : sexpr).
+| SxConst (x : ident) (t : sty) (e : sexpr)
     (** a constante [x : t] substituída pela sua expressão [e], com as
         constantes de [e] já substituídas; só a elaboração produz este
         construtor (ADR 0015) *)
+| SxPayable (e : sexpr)                  (** [payable(e)] *)
+| SxBalance (e : sexpr).                 (** [e.balance] *)
 
 (** ** Comandos *)
 
@@ -150,7 +158,8 @@ Record sfun_decl : Type := mkSFun {
 Record sctor_decl : Type := mkSCtor {
   sk_params : list (ident * sty);
   sk_body : list sstmt;
-  sk_mods : list smod_inv
+  sk_mods : list smod_inv;
+  sk_payable : bool
 }.
 
 (** Modificador: parâmetros e corpo, com exatamente um [_]. *)
@@ -209,6 +218,8 @@ Section SexprInd.
   Hypothesis HCall : forall f args, Forall P args -> P (SxCall f args).
   Hypothesis HNew : forall t e, P e -> P (SxNew t e).
   Hypothesis HConst : forall x t e, P e -> P (SxConst x t e).
+  Hypothesis HPayable : forall e, P e -> P (SxPayable e).
+  Hypothesis HBalance : forall e, P e -> P (SxBalance e).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
     match e with
@@ -238,6 +249,8 @@ Section SexprInd.
               end) args)
     | SxNew t e1 => HNew t e1 (sexpr_ind' e1)
     | SxConst x t e1 => HConst x t e1 (sexpr_ind' e1)
+    | SxPayable e1 => HPayable e1 (sexpr_ind' e1)
+    | SxBalance e1 => HBalance e1 (sexpr_ind' e1)
     end.
 End SexprInd.
 

@@ -13,7 +13,7 @@ item da seção 4 & regras & corpus \\
 \endhead
 \texttt{bool} & T-Bool, $\mathsf{bin}$, $\mathsf{un}$ & \texttt{01-arithmetic} \\
 \texttt{uintN}/\texttt{intN} (8..256) & CI-Uint, CI-Int, CE-Int, $\ct$, $\mob$, \S\ref{sec:operadores} & \texttt{01}, \texttt{02-integer-types} \\
-\texttt{address}/\texttt{address payable} & CI-Pay, CE-Addr, CE-LitA, T-Pay, T-Bal & \texttt{03-addresses} \\
+\texttt{address}/\texttt{address payable} & CI-Pay, CE-Addr, CE-LitA, T-Pay, T-Bal & \texttt{03-addresses}, \texttt{34-ether} \\
 \texttt{bytesN} & CI-Bytes, CI-HexB, CE-Bytes, CE-UB, T-IdxB, T-Len & \texttt{04-fixed-bytes} \\
 \texttt{mapping} & T-IdxMap, L-Idx, getters & \texttt{05-mappings} \\
 arrays fixos e dinâmicos & T-IdxArr, T-Len, T-New, S-Push, S-Pop & \texttt{06-arrays} \\
@@ -28,7 +28,7 @@ modificadores & F-Mod, F-Fun (3), S-Mod, S-Placeholder & \texttt{12}, \texttt{33
 \kw{unchecked} & S-Unck & \texttt{14-unchecked} \\
 eventos e \kw{emit} & S-Emit, \rref{R-INDEXED-REF} & \texttt{15-events}, \texttt{31} \\
 \texttt{msg.sender}, \texttt{msg.value}, \texttt{block.timestamp}, \texttt{block.number}, \texttt{block.prevrandao} & T-Amb, F-Fun (6) & \texttt{16-environ\-ment} \\
-saldos em ether & T-Bal, T-Ext (valor), S-Low & \texttt{03}, \texttt{16}, \texttt{18} \\
+saldos em ether & T-Bal, E-Bal, T-Ext (valor), S-Low, transações com valor & \texttt{03}, \texttt{16}, \texttt{18}, \texttt{34} \\
 chamadas externas entre contratos & T-Ext, $\mathcal{X}_D$, getters & \texttt{17-external-calls} \\
 \texttt{receive}/\texttt{fallback} & F-Recv, F-Fb & \texttt{17} \\
 \texttt{call\{value:\}} & S-Low, \rref{R-CALL} & \texttt{18-low-level-call} \\

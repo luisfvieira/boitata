@@ -184,6 +184,13 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
             else Ok (XRev (RPanic panic_alloc), sg1)
         | (XOk _, _) => Stuck
         end
+    | EBalance e1 =>
+        let! r := eval_e n F rho sg e1 in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk (VInt a), sg1) => Ok (XOk (VInt (balance_of (ms_st sg1) a)), sg1)
+        | (XOk _, _) => Stuck
+        end
     end
   end
 
@@ -561,9 +568,9 @@ Definition exec_ctor_i (fuel : nat) (F : frame) (sg : mstate) (oc : option ctor_
 Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
     : result (tx_result * state) :=
   match t with
-  | TxCall from to f args b =>
-      if negb (tx_valid_common sg from b && valid_addr to) then Ok (TxInvalid, sg)
-      else if negb (has_code sg to) then Ok (TxSuccess [] [], sg)
+  | TxCall from to f args v b =>
+      if negb (call_valid sg from to v b) then Ok (TxInvalid, sg)
+      else if negb (has_code sg to) then Ok (TxSuccess [] [], transfer sg from to v)
       else
         opt! acc := ZMap.get sg to in
         opt! cn := acc_code acc in
@@ -571,10 +578,11 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
         match dispatch C f with
         | None => Ok (TxReverted RNone, sg)
         | Some (EntFun fd) =>
+            if negb (payable_ok v (is_payable (fd_mut fd))) then Ok (TxReverted RNone, sg) else
             if dvals_ok (fd_params fd) args then
               if negb (afford fuel (dsizes args)) then OutOfFuel else
               let '(vs, h0) := alloc_args (fd_params fd) args empty_heap in
-              let! r := call fuel (mkFrame to C from b) (mkMS h0 sg []) f vs in
+              let! r := call fuel (mkFrame to C from v b) (mkMS h0 (transfer sg from to v) []) f vs in
               match r with
               | (XOk rets, sg') =>
                   let ds := prof_rets (ms_heap sg') (fd_rets fd) rets in
@@ -584,6 +592,7 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
               end
             else Ok (TxReverted RNone, sg)
         | Some (EntGetter vd) =>
+            if negb (v =? 0) then Ok (TxReverted RNone, sg) else
             opt! sv := read_storage sg to (vd_name vd) [] in
             opt! r := getter_read (vd_type vd) sv args in
             match r with
@@ -591,20 +600,19 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
             | XRev err => Ok (TxReverted err, sg)
             end
         end
-  | TxDeploy from a c args b =>
-      if negb (tx_valid_common sg from b && valid_addr a && negb (has_code sg a))
-      then Ok (TxInvalid, sg)
+  | TxDeploy from a c args v b =>
+      if negb (deploy_valid sg from a v b) then Ok (TxInvalid, sg)
       else
         match find_contract P c with
         | None => Ok (TxInvalid, sg)
         | Some C =>
-            if negb (dvals_ok (ctor_params C) args) then Ok (TxReverted RNone, sg)
+            if negb (payable_ok v (ctor_payable C)) then Ok (TxReverted RNone, sg)
+            else if negb (dvals_ok (ctor_params C) args) then Ok (TxReverted RNone, sg)
             else if negb (afford fuel (dsizes args)) then OutOfFuel
             else
-              let F := mkFrame a C from b in
+              let F := mkFrame a C from v b in
               let! r := exec_inits_i fuel F
-                          (mkMS empty_heap
-                             (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
+                          (mkMS empty_heap (new_account (transfer sg from a v) a C) [])
                           (c_vars C) in
               match r with
               | (XRev err, _) => Ok (TxReverted err, sg)

@@ -17,6 +17,7 @@ module SolPbt.Core.Build
   , bytesN
   , boolT
   , addressT
+  , addressPayable
   , mapping
   , arrayOf
   , dynArray
@@ -31,6 +32,10 @@ module SolPbt.Core.Build
   , st
   , (!)
   , sender
+  , msgValue
+  , self
+  , payableE
+  , balanceE
   , timestamp
   , blockNumber
   , callE
@@ -109,6 +114,8 @@ module SolPbt.Core.Build
   , withModifiers
   , mods
   , ctorMods
+    -- * Ether
+  , payableCtor
     -- * Elaboração
   , elaborated
   ) where
@@ -120,6 +127,10 @@ uint256 = SyUint 256
 uint8 = SyUint 8
 boolT = SyBool
 addressT = SyAddress
+
+-- | @address payable@ (ADR 0017).
+addressPayable :: Sty
+addressPayable = SyAddrPay
 
 -- | @uintN@, @intN@ e @bytesM@.
 uintN, intN, bytesN :: Integer -> Sty
@@ -175,6 +186,17 @@ infixl 9 !
 
 sender, timestamp, blockNumber :: Sexpr
 sender = SxEnv EvSender
+
+-- | @msg.value@ e @address(this)@ (ADR 0017).
+msgValue, self :: Sexpr
+msgValue = SxEnv EvValue
+self = SxEnv EvThis
+
+-- | @payable(e)@ e @e.balance@.
+payableE, balanceE :: Sexpr -> Sexpr
+payableE = SxPayable
+balanceE = SxBalance
+
 timestamp = SxEnv EvTimestamp
 blockNumber = SxEnv EvNumber
 
@@ -341,7 +363,11 @@ fun :: String -> [(String, Sty)] -> [(String, Sty)] -> Visibility -> Mutability 
 fun n ps rs vis m body = MkSFun n ps rs vis m body []
 
 ctor :: [(String, Sty)] -> [Sstmt] -> Sctor_decl
-ctor ps body = MkSCtor ps body []
+ctor ps body = MkSCtor ps body [] False
+
+-- | Torna o construtor @payable@.
+payableCtor :: Sctor_decl -> Sctor_decl
+payableCtor (MkSCtor ps body is _) = MkSCtor ps body is True
 
 -- | Contrato sem declarações de tipos, eventos, erros nem modificadores.
 contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
@@ -377,7 +403,7 @@ mods is (MkSFun n ps rs vis m body is0) = MkSFun n ps rs vis m body (is0 <> is)
 
 -- | Aplica modificadores ao construtor.
 ctorMods :: [(String, [Sexpr])] -> Sctor_decl -> Sctor_decl
-ctorMods is (MkSCtor ps body is0) = MkSCtor ps body (is0 <> is)
+ctorMods is (MkSCtor ps body is0 p) = MkSCtor ps body (is0 <> is) p
 
 -- | @event E(T1 [indexed], ...)@: cada parâmetro com o tipo e a marca
 -- @indexed@. Parâmetros não indicam localização (tipos referência são

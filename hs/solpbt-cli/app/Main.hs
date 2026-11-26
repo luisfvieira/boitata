@@ -34,6 +34,8 @@ main = do
     bob = 0xB0B
     showTx (CallTx f _ fn args) =
       fn <> "(" <> unwords (map renderValue args) <> ") por " <> renderAddress f
+    showTx (CallValueTx f _ fn args v) =
+      fn <> "{value: " <> show v <> "}(" <> unwords (map renderValue args) <> ") por " <> renderAddress f
     showTx (DeployTx _ _ c _) = "deploy " <> c
     tokenCampaign :: Contract -> String -> Either String Campaign
     tokenCampaign c name = do

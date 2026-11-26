@@ -41,7 +41,7 @@ Definition mem_of (t : ty) : ty := if is_value_type t then t else TMem t.
     [Typing.v]. *)
 Fixpoint wf_ty (t : ty) : bool :=
   match t with
-  | TBool | TAddress => true
+  | TBool | TAddress | TAddrPay => true
   | TUint n | TInt n => valid_width n
   | TBytes m => valid_bytes m
   | TMapping k v => is_value_type k && wf_ty k && wf_ty v
@@ -59,7 +59,7 @@ Definition wf_vty (t : ty) : bool := is_value_type t && wf_ty t.
 
 Fixpoint ty_eqb (t1 t2 : ty) : bool :=
   match t1, t2 with
-  | TBool, TBool | TAddress, TAddress => true
+  | TBool, TBool | TAddress, TAddress | TAddrPay, TAddrPay => true
   | TUint n1, TUint n2 | TInt n1, TInt n2 | TBytes n1, TBytes n2 => Z.eqb n1 n2
   | TMapping k1 v1, TMapping k2 v2 => ty_eqb k1 k2 && ty_eqb v1 v2
   | TEnum e1 n1, TEnum e2 n2 => String.eqb e1 e2 && Z.eqb n1 n2
@@ -124,7 +124,7 @@ Definition is_bytes (t : ty) : bool :=
   match t with TBytes _ => true | _ => false end.
 
 Definition is_ordered (t : ty) : bool :=
-  match t with TUint _ | TInt _ | TBytes _ | TAddress | TEnum _ _ => true | _ => false end.
+  match t with TUint _ | TInt _ | TBytes _ | TAddress | TAddrPay | TEnum _ _ => true | _ => false end.
 
 (** ** Faixas dos tipos valor *)
 
@@ -135,7 +135,7 @@ Definition bits (t : ty) : Z :=
   match t with
   | TUint n | TInt n => n
   | TBytes m => 8 * m
-  | TAddress => addr_bits
+  | TAddress | TAddrPay => addr_bits
   | _ => 0
   end.
 
@@ -147,7 +147,7 @@ Definition fits_int (n z : Z) : bool := (- 2 ^ (n - 1) <=? z) && (z <? 2 ^ (n - 
 Definition fits (t : ty) (z : Z) : bool :=
   match t with
   | TInt n => fits_int n z
-  | TUint _ | TBytes _ | TAddress => fits_uint (bits t) z
+  | TUint _ | TBytes _ | TAddress | TAddrPay => fits_uint (bits t) z
   | TEnum _ n => (0 <=? z) && (z <? n)
   | _ => false
   end.
@@ -156,7 +156,7 @@ Definition fits (t : ty) (z : Z) : bool :=
 Definition vtype_ok (t : ty) (v : value) : bool :=
   match t, v with
   | TBool, VBool _ => true
-  | (TUint _ | TInt _ | TBytes _ | TAddress | TEnum _ _), VInt z => fits t z
+  | (TUint _ | TInt _ | TBytes _ | TAddress | TAddrPay | TEnum _ _), VInt z => fits t z
   | _, _ => false
   end.
 
@@ -248,7 +248,7 @@ Fixpoint abi_name (t : ty) : string :=
   | TUint n => "uint" ++ string_of_Z n
   | TInt n => "int" ++ string_of_Z n
   | TBytes m => "bytes" ++ string_of_Z m
-  | TAddress => "address"
+  | TAddress | TAddrPay => "address"
   | TEnum _ _ => "uint8"
   | TStruct _ fs =>
       "(" ++ (fix go (l : list ty) : string :=
@@ -399,6 +399,7 @@ Definition eval_unop (op : unop) (t : ty) (m : mode) (v : value) : option (xres 
 Definition conv_ok (t1 t2 : ty) : bool :=
   match t1, t2 with
   | TBool, TBool | TAddress, TAddress => true
+  | TAddrPay, TAddrPay | TAddress, TAddrPay | TAddrPay, TAddress => true
   | (TUint n1 | TInt n1), (TUint n2 | TInt n2) =>
       Bool.eqb (is_signed t1) (is_signed t2) || (n1 =? n2)
   | TBytes _, TBytes _ => true
