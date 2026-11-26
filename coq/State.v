@@ -680,6 +680,14 @@ Definition loop_exit (o : outcome) : option outcome :=
 Lemma loop_exit_none : forall o, loop_exit o = None -> o = ONorm \/ o = OCont.
 Proof. intros [] H; simpl in H; try discriminate; auto. Qed.
 
+(** Como uma instância de modificador ou o [_] trata o resultado da parte
+    que executou (S-Mod e S-Placeholder): um [return] encerra só aquela parte. *)
+Definition catch_ret (o : outcome) : outcome :=
+  match o with
+  | ORet => ONorm
+  | _ => o
+  end.
+
 (** ** Ligação de parâmetros e retornos *)
 
 Fixpoint bind_params (rho : locals) (ps : list (ident * ty)) (vs : list value)

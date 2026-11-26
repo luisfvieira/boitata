@@ -8,6 +8,7 @@ import {Ledger} from "examples/Ledger.sol";
 import {Payroll} from "examples/Payroll.sol";
 import {Catalog} from "examples/Catalog.sol";
 import {FeeVault} from "examples/FeeVault.sol";
+import {Timelock} from "examples/Timelock.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -548,5 +549,96 @@ contract ExamplesF3bFeeVaultTest is Base {
 
     function test_feeVaultWrapped() public view {
         require(f.wrapped() == 4464, "BPS * 7 in unchecked");
+    }
+}
+
+/// examples/Timelock.sol (incremento 6 da F3b): os mesmos valores do grupo "Timelock" de
+/// hs/solpbt-core/test/Main.hs.
+contract ExamplesF3bTimelockTest is Base {
+    Timelock internal t;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+    address internal constant carol = address(0xCA201);
+
+    bytes32 internal constant DEPOSITED = keccak256("Deposited(address,uint256,uint256)");
+    bytes32 internal constant WITHDRAWN = keccak256("Withdrawn(address,uint256)");
+
+    function setUp() public {
+        vm.prank(alice);
+        t = new Timelock(100);
+    }
+
+    function asBob(bytes memory callData) internal returns (bool ok, bytes memory ret) {
+        vm.prank(bob);
+        (ok, ret) = address(t).call(callData);
+    }
+
+    function test_timelockCtorModifier() public {
+        require(t.owner() == alice && t.delay() == 100, "initializer, then modifier, then body");
+        try new Timelock(2000000) returns (Timelock) {
+            revert("expected revert");
+        } catch (bytes memory data) {
+            require(same(data, errorData("delay")), "validDelay on the constructor");
+        }
+    }
+
+    function test_timelockSkipZero() public {
+        vm.recordLogs();
+        (bool ok, bytes memory ret) = asBob(abi.encodeCall(t.deposit, (0)));
+        require(ok && same(ret, abi.encode(uint256(0))), "body skipped, default return");
+        require(vm.getRecordedLogs().length == 0, "no event");
+        require(t.ops() == 0 && t.total() == 0, "counted did not run");
+    }
+
+    function test_timelockDeposit() public {
+        vm.recordLogs();
+        (bool ok, bytes memory ret) = asBob(abi.encodeCall(t.deposit, (50)));
+        require(ok && same(ret, abi.encode(uint256(101))), "unlock = timestamp + delay");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].topics[0] == DEPOSITED, "Deposited");
+        require(logs[0].topics[1] == bytes32(uint256(uint160(bob))), "indexed who");
+        require(same(logs[0].data, abi.encode(uint256(50), uint256(101))), "event data");
+        require(t.balances(bob) == 50 && t.total() == 50 && t.ops() == 1, "state");
+        require(t.unlockAt(bob) == 101, "unlockAt");
+    }
+
+    function test_timelockWithdrawEarlyReturn() public {
+        vm.prank(carol);
+        (bool ok, bytes memory ret) = address(t).call(abi.encodeCall(t.withdraw, ()));
+        require(ok && same(ret, abi.encode(uint256(0))), "return in the body");
+        require(t.ops() == 1, "counted runs after the body returns");
+    }
+
+    function test_timelockWithdraw() public {
+        asBob(abi.encodeCall(t.deposit, (50)));
+        (bool ok, bytes memory ret) = asBob(abi.encodeCall(t.withdraw, ()));
+        require(!ok && same(ret, abi.encodeWithSelector(Timelock.TooEarly.selector, 1, 101)), "too early");
+        require(t.ops() == 1, "reverted call not counted");
+        vm.warp(101);
+        vm.recordLogs();
+        (ok, ret) = asBob(abi.encodeCall(t.withdraw, ()));
+        require(ok && same(ret, abi.encode(uint256(50))), "withdrawn");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].topics[0] == WITHDRAWN, "Withdrawn");
+        require(same(logs[0].data, abi.encode(uint256(50))), "event data");
+        require(t.balances(bob) == 0 && t.total() == 0 && t.ops() == 2, "state");
+        // A trava foi desligada: um segundo depósito passa.
+        (ok, ret) = asBob(abi.encodeCall(t.deposit, (7)));
+        require(ok && same(ret, abi.encode(uint256(201))) && t.total() == 7, "lock released");
+    }
+
+    function test_timelockOwnerGuards() public {
+        (bool ok, bytes memory ret) = asBob(abi.encodeCall(t.setPaused, (true)));
+        require(!ok && same(ret, abi.encodeWithSelector(Timelock.NotOwner.selector, bob)), "NotOwner");
+        vm.prank(alice);
+        t.setPaused(true);
+        (ok, ret) = asBob(abi.encodeCall(t.deposit, (5)));
+        require(!ok && same(ret, abi.encodeWithSelector(Timelock.Paused.selector)), "Paused");
+        vm.prank(alice);
+        (ok, ret) = address(t).call(abi.encodeCall(t.setDelay, (2000000)));
+        require(!ok && same(ret, errorData("delay")), "validDelay reads the argument");
+        vm.prank(alice);
+        t.setDelay(7);
+        require(t.delay() == 7, "delay");
     }
 }

@@ -11,6 +11,7 @@ interface Vm {
 
     function deal(address who, uint256 amount) external;
     function prank(address sender) external;
+    function warp(uint256 timestamp) external;
     function recordLogs() external;
     function getRecordedLogs() external returns (Log[] memory);
 }

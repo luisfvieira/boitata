@@ -21,6 +21,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "valores profundos (ADR 0013)" deepTests
   , testGroup "eventos (ADR 0014)" eventTests
   , testGroup "constantes e imutáveis (ADR 0015)" constTests
+  , testGroup "modificadores (ADR 0016)" modTests
   ]
 
 -- * Atores e campanhas
@@ -293,10 +294,10 @@ deepTests =
 catalogStale :: Contract
 catalogStale = elaborated (replaceUpdate catalogSource)
   where
-    replaceUpdate (MkSContract n ss es vs fs k evs ers) =
-      MkSContract n ss es vs (map stale fs) k evs ers
-    stale (MkSFun "update" ps rs vis m body) =
-      let (pre, rest) = splitAt 3 body in MkSFun "update" ps rs vis m (pre <> reverse rest)
+    replaceUpdate (MkSContract n ss es vs fs k evs ers ms) =
+      MkSContract n ss es vs (map stale fs) k evs ers ms
+    stale (MkSFun "update" ps rs vis m body is) =
+      let (pre, rest) = splitAt 3 body in MkSFun "update" ps rs vis m (pre <> reverse rest) is
     stale f = f
 
 -- | Todo evento @Registered@ da última chamada mostra a entrada gravada.
@@ -334,9 +335,9 @@ eventTests =
 feeVaultEarlyDiv :: Contract
 feeVaultEarlyDiv = elaborated (replaceQuote feeVaultSource)
   where
-    replaceQuote (MkSContract n ss es vs fs k evs ers) = MkSContract n ss es vs (map early fs) k evs ers
-    early (MkSFun "quote" ps rs vis m _) = MkSFun "quote" ps rs vis m
-      [ ret (conv (uintN 64) (mul (divE (conv uint256 (var "amount")) (var "BPS")) (st "fee"))) ]
+    replaceQuote (MkSContract n ss es vs fs k evs ers ms) = MkSContract n ss es vs (map early fs) k evs ers ms
+    early (MkSFun "quote" ps rs vis m _ is) = MkSFun "quote" ps rs vis m
+      [ ret (conv (uintN 64) (mul (divE (conv uint256 (var "amount")) (var "BPS")) (st "fee"))) ] is
     early f = f
 
 -- | Todo @Deposited@ da última chamada cobra @fee / BPS@ do valor depositado. O
@@ -362,5 +363,45 @@ constTests =
           [(_, "deposit", [DVal (VInt amt)])] ->
             amt @?= 1024
           other -> assertFailure ("esperava um depósito: " <> show other))
+        seeds
+  ]
+
+-- * Modificadores
+
+-- | O Timelock com um bug: @setDelay@ aplica @validDelay(delay)@, que confere o
+-- atraso antigo (o argumento é avaliado na entrada do modificador), e não o
+-- parâmetro @d@.
+timelockStaleCheck :: Contract
+timelockStaleCheck = elaborated (replaceSetDelay timelockSource)
+  where
+    replaceSetDelay (MkSContract n ss es vs fs k evs ers ms) =
+      MkSContract n ss es vs (map stale fs) k evs ers ms
+    stale (MkSFun "setDelay" ps rs vis m body _) =
+      MkSFun "setDelay" ps rs vis m body [("onlyOwner", []), ("validDelay", [st "delay"])]
+    stale f = f
+
+-- | O atraso nunca passa do limite, e o total é a soma dos saldos dos atores.
+timelockCampaign :: Contract -> Campaign
+timelockCampaign c =
+  let (a, w) = deployAlone c "Timelock" [uint 100]
+      num f args v = case query alice a f args v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
+      bounded = invariant "delay <= 1000000" $ \v -> maybe False (<= 1000000) (num "delay" [] v)
+      sums = invariant "total = soma dos saldos" $ \v ->
+        num "total" [] v == (sum <$> traverse (\x -> num "balances" [address x] v) actors)
+  in (campaign w [a] actors [bounded, sums]) {campaignLabels = labels <> [(a, "timelock")]}
+
+modTests :: [TestTree]
+modTests =
+  [ testCase "o Timelock correto satisfaz os invariantes" $
+      assertBool "passa" (isPassed (checkWithSeed 5 defaultConfig (timelockCampaign timelock)))
+  , testCase "o modificador com o argumento errado é encontrado e reduzido a um setDelay do dono" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig (timelockCampaign timelockStaleCheck)
+        failure r @?= Just (InvariantBroken "delay <= 1000000")
+        case map (shape . fst) (steps r) of
+          [(who, "setDelay", [DVal (VInt d)])] -> do
+            who @?= alice
+            d @?= 1000001
+          other -> assertFailure ("esperava um setDelay: " <> show other))
         seeds
   ]

@@ -36,7 +36,7 @@ transferência.
                 [\texttt{test\_argumentDecoding}];
           \item senão executa-se, com $\Phi' = \langle a, C', a_o, v, \mathit{est},
                 \mathit{blk} \rangle$ e heap vazio, a alocação dos argumentos e dos retornos,
-                seguida de $\Phi' \vdash \langle \vec y; \vec{\mathit{mi}}_g; B_g \mid \rho_0,
+                seguida de $\Phi' \vdash \langle \vec y; B_g \mid \rho_0,
                 (h_0, \sigma_1) \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho_f, (h_f,
                 \sigma_f) \rangle$. O resultado é $\sx{ok}(\vec\pi_r,
                 \mathsf{prof}(\rho_f(\vec y)))$ com estado $\sigma_f$. Se o corpo produz
@@ -157,7 +157,7 @@ estado é $\sigma$, como garante a regra M3.
         estado \emph{na ordem de declaração}, como atribuições $s := e_s$. Um inicializador
         que lê uma variável declarada depois vê o valor padrão [Control:
         \texttt{test\_initializationOrder}];
-  \item executa-se o construtor com seus modificadores (como em M3, com os argumentos
+  \item executa-se o construtor, com seus modificadores expandidos no corpo (como em M3, com os argumentos
         traduzidos por $\mathsf{trad}$ e alocados por $\mathsf{aloca}$; structs e arrays são
         aceitos como na chamada [Abi: \texttt{test\_ctorDeepArgs}]). Um argumento inválido
         reverte antes dos inicializadores. Imutáveis são gravadas no storage como as demais

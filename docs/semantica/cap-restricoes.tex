@@ -120,7 +120,7 @@ identificador & restrição (e motivo) \\
 \rdef{R-EXPR-STMT} & Um comando-expressão deve ser uma chamada (\texttt{x + 1;} é rejeitado). \\
 \rdef{R-TUPLE} & Tuplas só em \kw{return}, em declarações com desestruturação e em atribuições com desestruturação; nesta última, os alvos são nomes distintos de variáveis. Sem tuplas aninhadas. \\
 \rdef{R-LVALUE} & Alvos de atribuição são caminhos a partir de uma variável (o \texttt{solc} aceita \texttt{g().a = 1}). \\
-\rdef{R-SHADOW} & Nenhuma declaração pode ter o nome de outra visível (local, parâmetro, membro, declaração de arquivo ou nome predefinido). O \texttt{solc} só avisa. Isso torna a resolução de nomes trivial. \\
+\rdef{R-SHADOW} & Nenhuma declaração pode ter o nome de outra visível (local, parâmetro, membro, declaração de arquivo ou nome predefinido), inclusive locais e parâmetros de modificadores (\texttt{restrict/shadow-modifier}, \texttt{restrict/shadow-modifier-param}). O \texttt{solc} só avisa. Isso torna a resolução de nomes trivial. \\
 \rdef{R-OVERLOAD} & Sem sobrecarga de funções ou eventos (dispensa a resolução de sobrecarga). \\
 \rdef{R-PLACEHOLDER} & Exatamente um \tm{\_} por modificador, fora de laços (com vários, os geradores divergem). \\
 \rdef{R-STORAGE-INIT} & Variáveis locais \kw{storage} são inicializadas na declaração (o \texttt{solc} faz análise de fluxo). \\

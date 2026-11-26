@@ -688,6 +688,18 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     find_error (c_errors C) er = Some ed ->
     elab_as D C (k_unck k) G args (er_params ed) args' mu ->
     elab_s D C k G (SsRequireErr e er args) (SRequireErr e' er args') G
+(** Instância de modificador e [_] (ADR 0016): os argumentos se elaboram no
+    contexto do ponto de aplicação; o corpo, com [κ = mod]; o [_], no
+    contexto da função. *)
+| ES_Mod : forall k G sps ps args args' mu body body' G',
+    resolve_params D sps = Some ps ->
+    elab_as D C (k_unck k) G args (map snd ps) args' mu ->
+    elab_ss D C (kmod k) (tenv_of G ps) body body' G' ->
+    elab_s D C k G (SsMod sps args body) (SMod ps args' body') G
+| ES_Place : forall k G ss rs c ss' G',
+    k_mod k = Some (rs, c) ->
+    elab_ss D C (kplace rs c) G ss ss' G' ->
+    elab_s D C k G (SsPlace ss) (SPlace ss') G
 
 with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
 | ESS_Nil : forall k G, elab_ss D C k G [] [] G
@@ -759,8 +771,14 @@ Fixpoint decl_names (s : sstmt) : list ident :=
   | SsBlock ss | SsUnchecked ss => flat_map decl_names ss
   | SsIf _ s1 s2 => decl_names s1 ++ decl_names s2
   | SsWhile _ s1 => decl_names s1
+  | SsMod ps _ ss => map fst ps ++ flat_map decl_names ss
+  | SsPlace ss => flat_map decl_names ss
   | _ => []
   end.
+
+(** Parâmetros e locais de um modificador. *)
+Definition mod_locals (d : smod_decl) : list ident :=
+  map fst (smd_params d) ++ flat_map decl_names (smd_body d).
 
 Definition local_names (c : scontract) : list ident :=
   flat_map (fun f => map fst (sf_params f) ++ map fst (sf_rets f) ++ flat_map decl_names (sf_body f))
@@ -768,20 +786,37 @@ Definition local_names (c : scontract) : list ident :=
   ++ match sc_ctor c with
      | Some k => map fst (sk_params k) ++ flat_map decl_names (sk_body k)
      | None => []
-     end.
+     end
+  ++ flat_map mod_locals (sc_mods c).
+
+(** Ocorrências do [_] num comando. *)
+Fixpoint ph_count (s : sstmt) : nat :=
+  match s with
+  | SsPlaceholder => 1
+  | SsBlock ss | SsUnchecked ss => list_sum (map ph_count ss)
+  | SsIf _ s1 s2 => ph_count s1 + ph_count s2
+  | SsWhile _ s1 => ph_count s1
+  | _ => 0
+  end.
 
 Definition type_names (c : scontract) : list ident :=
   map st_name (sc_structs c) ++ map en_name (sc_enums c).
 
-(** Declarações de tipos: nomes distintos entre si e dos membros (F-Contrato),
-    campos e membros de enum distintos, e nenhuma local com o nome de um tipo
-    (R-SHADOW). *)
+(** Declarações de tipos e modificadores: nomes distintos entre si e dos
+    membros (F-Contrato, [type/modifier-function-same-name]), campos e
+    membros de enum distintos, nenhuma local com o nome de um tipo ou de um
+    modificador (R-SHADOW, [restrict/shadow-modifier]) e exatamente um [_]
+    em cada modificador ([type/modifier-without-placeholder],
+    R-PLACEHOLDER). *)
 Definition tdecls_ok (c : scontract) : bool :=
   nodupb (type_names c ++ map sv_name (sc_vars c) ++ map sf_name (sc_funs c)
-          ++ map sev_name (sc_events c) ++ map ser_name (sc_errors c))
+          ++ map sev_name (sc_events c) ++ map ser_name (sc_errors c)
+          ++ map smd_name (sc_mods c))
   && forallb (fun d => nodupb (map fst (st_fields d))) (sc_structs c)
   && forallb (fun d => nodupb (en_members d)) (sc_enums c)
-  && forallb (fun x => negb (existsb (String.eqb x) (type_names c))) (local_names c).
+  && forallb (fun x => negb (existsb (String.eqb x) (type_names c ++ map smd_name (sc_mods c))))
+       (local_names c)
+  && forallb (fun d => Nat.eqb (list_sum (map ph_count (smd_body d))) 1) (sc_mods c).
 
 (** Inicializadores são tipados com [Γ = ∅] fora de [unchecked] (F-Var). *)
 Definition elab_var_rel (c : scontract) (H : contract) (v : svar_decl) (v' : var_decl)
@@ -798,14 +833,14 @@ Definition elab_fun_rel (c : scontract) (H : contract) (f : sfun_decl) (f' : fun
   exists ps rs body G',
     resolve_params c (sf_params f) = Some ps /\
     resolve_params c (sf_rets f) = Some rs /\
-    elab_ss c H (mkK rs false false false) (tenv_of SMap.empty (ps ++ rs)) (sf_body f) body G' /\
+    elab_ss c H (mkK rs false false false None) (tenv_of SMap.empty (ps ++ rs)) (sf_body f) body G' /\
     f' = mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body.
 
 Definition elab_ctor_rel (c : scontract) (H : contract) (k : sctor_decl) (k' : ctor_decl)
     : Prop :=
   exists ps body G',
     resolve_params c (sk_params k) = Some ps /\
-    elab_ss c H (mkK [] false false true) (tenv_of SMap.empty ps) (sk_body k) body G' /\
+    elab_ss c H (mkK [] false false true None) (tenv_of SMap.empty ps) (sk_body k) body G' /\
     k' = mkCtor ps body.
 
 (** Elaboração de um contrato já sem constantes (resultado de [prep]). *)
@@ -1146,6 +1181,26 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
           end
       | _, _ => None
       end
+  | SsPlaceholder => None
+  | SsMod sps args body =>
+      match resolve_params D sps with
+      | Some ps =>
+          match elab_args (elab_exp D C u G) args (map snd ps),
+                elab_seq (elab_stmt D C) (kmod k) (tenv_of G ps) body with
+          | Some (args', _), Some (body', _) => Some (SMod ps args' body', G)
+          | _, _ => None
+          end
+      | None => None
+      end
+  | SsPlace ss =>
+      match k_mod k with
+      | Some (rs, c) =>
+          match elab_seq (elab_stmt D C) (kplace rs c) G ss with
+          | Some (ss', _) => Some (SPlace ss', G)
+          | None => None
+          end
+      | None => None
+      end
   end.
 
 Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_decl :=
@@ -1165,7 +1220,7 @@ Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_
 Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_decl :=
   match resolve_params c (sf_params f), resolve_params c (sf_rets f) with
   | Some ps, Some rs =>
-      match elab_seq (elab_stmt c H) (mkK rs false false false) (tenv_of SMap.empty (ps ++ rs))
+      match elab_seq (elab_stmt c H) (mkK rs false false false None) (tenv_of SMap.empty (ps ++ rs))
               (sf_body f) with
       | Some (body, _) => Some (mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body)
       | None => None
@@ -1176,7 +1231,7 @@ Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_
 Definition elab_ctor (c : scontract) (H : contract) (k : sctor_decl) : option ctor_decl :=
   match resolve_params c (sk_params k) with
   | Some ps =>
-      match elab_seq (elab_stmt c H) (mkK [] false false true) (tenv_of SMap.empty ps) (sk_body k) with
+      match elab_seq (elab_stmt c H) (mkK [] false false true None) (tenv_of SMap.empty ps) (sk_body k) with
       | Some (body, _) => Some (mkCtor ps body)
       | None => None
       end
@@ -1297,20 +1352,144 @@ Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : op
   | SsRevertErr er args => let* a := map_opt ie args in Some (SsRevertErr er a)
   | SsRequireErr e er args =>
       let* e' := ie e in let* a := map_opt ie args in Some (SsRequireErr e' er a)
+  | SsPlaceholder => Some s
+  | SsMod ps args body =>
+      let* a := map_opt ie args in let* b := map_opt (inline_s n ds) body in Some (SsMod ps a b)
+  | SsPlace ss => let* ss' := map_opt (inline_s n ds) ss in Some (SsPlace ss')
   end.
 
 Definition inline_f (n : nat) (ds : list (ident * (sty * sexpr))) (f : sfun_decl)
     : option sfun_decl :=
   let* b := map_opt (inline_s n ds) (sf_body f) in
-  Some (mkSFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) b).
+  Some (mkSFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) b (sf_mods f)).
 
 Definition const_getter (v : svar_decl) : list sfun_decl :=
   match sv_kind v, sv_vis v with
   | VkConst, Public =>
       [mkSFun (sv_name v) [] [(""%string, sv_type v)] External Pure
-              [SsReturn (Some (SxName (sv_name v)))]]
+              [SsReturn (Some (SxName (sv_name v)))] []]
   | _, _ => []
   end.
+
+(** ** Modificadores (ADR 0016)
+
+    A elaboração expande a cadeia de modificadores de cada função e do
+    construtor: a aplicação [m(a⃗)] vira [SsMod q⃗ a⃗ B], em que [B] é o corpo
+    de [m] com o [_] substituído por [SsPlace] com o restante da cadeia e,
+    no fim, o corpo da função. Os parâmetros e as locais de cada instância
+    recebem nomes únicos, [m#i.x], que não colidem com nomes do programa (um
+    identificador não contém [#]); os argumentos não são renomeados, porque
+    pertencem ao ponto de aplicação. Assim cada modificador vê só os seus
+    nomes, como na especificação.
+
+    Cada modificador também é conferido uma vez, isoladamente e com os
+    nomes originais, mesmo que não seja usado: [prep] acrescenta a função
+    privada [#m], nunca chamada, que aplica [m] aos seus parâmetros com o
+    [_] vazio. A tipagem dela verifica o corpo de [m] (F-Mod), inclusive
+    R-SHADOW para os nomes dele. *)
+
+Definition digit (d : nat) : string :=
+  match d with
+  | 0%nat => "0" | 1%nat => "1" | 2%nat => "2" | 3%nat => "3" | 4%nat => "4"
+  | 5%nat => "5" | 6%nat => "6" | 7%nat => "7" | 8%nat => "8" | _ => "9"
+  end%string.
+
+Fixpoint nat_str_aux (fuel n : nat) (acc : string) : string :=
+  match fuel with
+  | O => acc
+  | S f =>
+      let acc' := String.append (digit (Nat.modulo n 10%nat)) acc in
+      match Nat.div n 10%nat with
+      | O => acc'
+      | q => nat_str_aux f q acc'
+      end
+  end.
+
+Definition nat_str (n : nat) : string := nat_str_aux (S n) n EmptyString.
+
+Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
+  match e with
+  | SxName x => SxName (r x)
+  | SxBool _ | SxNum _ | SxHex _ _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _ => e
+  | SxUn op e1 => SxUn op (rn_e r e1)
+  | SxBin op e1 e2 => SxBin op (rn_e r e1) (rn_e r e2)
+  | SxAnd e1 e2 => SxAnd (rn_e r e1) (rn_e r e2)
+  | SxOr e1 e2 => SxOr (rn_e r e1) (rn_e r e2)
+  | SxCond e0 e1 e2 => SxCond (rn_e r e0) (rn_e r e1) (rn_e r e2)
+  | SxIndex e1 e2 => SxIndex (rn_e r e1) (rn_e r e2)
+  | SxConv t e1 => SxConv t (rn_e r e1)
+  | SxField e1 fl => SxField (rn_e r e1) fl
+  | SxLength e1 => SxLength (rn_e r e1)
+  | SxCall f args => SxCall f (map (rn_e r) args)
+  | SxNew t e1 => SxNew t (rn_e r e1)
+  | SxConst x t e1 => SxConst x t (rn_e r e1)
+  end.
+
+Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
+  match s with
+  | SsDecl t x i => SsDecl t (r x) (option_map (rn_e r) i)
+  | SsAssign lv e => SsAssign (rn_e r lv) (rn_e r e)
+  | SsOpAssign op lv e => SsOpAssign op (rn_e r lv) (rn_e r e)
+  | SsCall f args => SsCall f (map (rn_e r) args)
+  | SsBlock ss => SsBlock (map (rn_s r) ss)
+  | SsUnchecked ss => SsUnchecked (map (rn_s r) ss)
+  | SsIf e s1 s2 => SsIf (rn_e r e) (rn_s r s1) (rn_s r s2)
+  | SsWhile e s1 => SsWhile (rn_e r e) (rn_s r s1)
+  | SsBreak | SsContinue | SsRevert _ | SsPlaceholder => s
+  | SsReturn o => SsReturn (option_map (rn_e r) o)
+  | SsRequire e m => SsRequire (rn_e r e) m
+  | SsAssert e => SsAssert (rn_e r e)
+  | SsDelete lv => SsDelete (rn_e r lv)
+  | SsPush lv o => SsPush (rn_e r lv) (option_map (rn_e r) o)
+  | SsPop lv => SsPop (rn_e r lv)
+  | SsEmit ev args => SsEmit ev (map (rn_e r) args)
+  | SsRevertErr er args => SsRevertErr er (map (rn_e r) args)
+  | SsRequireErr e er args => SsRequireErr (rn_e r e) er (map (rn_e r) args)
+  | SsMod ps args body =>
+      SsMod (map (fun p => (r (fst p), snd p)) ps) (map (rn_e r) args) (map (rn_s r) body)
+  | SsPlace ss => SsPlace (map (rn_s r) ss)
+  end.
+
+(** Substitui o [_] por [SsPlace inner]. *)
+Fixpoint subst_ph (inner : list sstmt) (s : sstmt) : sstmt :=
+  match s with
+  | SsPlaceholder => SsPlace inner
+  | SsBlock ss => SsBlock (map (subst_ph inner) ss)
+  | SsUnchecked ss => SsUnchecked (map (subst_ph inner) ss)
+  | SsIf e s1 s2 => SsIf e (subst_ph inner s1) (subst_ph inner s2)
+  | SsWhile e s1 => SsWhile e (subst_ph inner s1)
+  | _ => s
+  end.
+
+Definition find_mod (c : scontract) (m : ident) : option smod_decl :=
+  find (fun d => String.eqb (smd_name d) m) (sc_mods c).
+
+Definition renamer (pre : string) (ls : list ident) (x : ident) : ident :=
+  if existsb (String.eqb x) ls then String.append pre x else x.
+
+(** A cadeia a partir da [i]-ésima aplicação. *)
+Fixpoint expand (c : scontract) (i : nat) (invs : list smod_inv) (body : list sstmt)
+    : option (list sstmt) :=
+  match invs with
+  | [] => Some body
+  | (m, args) :: rest =>
+      let* d := find_mod c m in
+      let* inner := expand c (S i) rest body in
+      let r := renamer (String.append m (String.append "#" (String.append (nat_str i) ".")))
+                       (mod_locals d) in
+      Some [SsMod (map (fun p => (r (fst p), snd p)) (smd_params d)) args
+                  (map (fun s => subst_ph inner (rn_s r s)) (smd_body d))]
+  end.
+
+Definition expand_f (c : scontract) (f : sfun_decl) : option sfun_decl :=
+  let* b := expand c 1 (sf_mods f) (sf_body f) in
+  Some (mkSFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) b []).
+
+(** A função privada que confere o modificador [d] isoladamente. *)
+Definition mod_check (d : smod_decl) : sfun_decl :=
+  let xs := map (fun i => String.append "#" (nat_str i)) (seq 0 (List.length (smd_params d))) in
+  mkSFun (String.append "#" (smd_name d)) (combine xs (map snd (smd_params d))) [] Private
+         Nonpayable [SsMod (smd_params d) (map SxName xs) (map (subst_ph []) (smd_body d))] [].
 
 Definition prep (c : scontract) : option scontract :=
   let ds := cdefs c in
@@ -1318,14 +1497,17 @@ Definition prep (c : scontract) : option scontract :=
   let* vs := map_opt (fun v => let* i := inline_o n ds (sv_init v) in
                                Some (mkSVar (sv_name v) (sv_type v) (sv_vis v) i (sv_kind v)))
                (filter (fun v => negb (is_const v)) (sc_vars c)) in
-  let* fs := map_opt (inline_f n ds) (sc_funs c ++ flat_map const_getter (sc_vars c)) in
+  let* fs0 := map_opt (expand_f c) (sc_funs c) in
+  let* fs := map_opt (inline_f n ds)
+               (fs0 ++ map mod_check (sc_mods c) ++ flat_map const_getter (sc_vars c)) in
   let* k := match sc_ctor c with
             | None => Some None
             | Some k =>
-                let* b := map_opt (inline_s n ds) (sk_body k) in
-                Some (Some (mkSCtor (sk_params k) b))
+                let* b0 := expand c 1 (sk_mods k) (sk_body k) in
+                let* b := map_opt (inline_s n ds) b0 in
+                Some (Some (mkSCtor (sk_params k) b []))
             end in
-  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c)).
+  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c) []).
 
 (** Expressões constantes: literais, outras constantes, operadores,
     conversões, [?:], índices de [bytesM], [E.V] e [type(T).min/max]. *)
@@ -1649,6 +1831,17 @@ Proof.
       as [[args' mu]|] eqn:Ea; [|discriminate].
     some_inv. eapply ES_RequireErr; [now apply elab_to_correct | exact Ef
                                     | apply elab_args_correct; exact Ea].
+  - discriminate.
+  - destruct (resolve_params D ps) as [ps'|] eqn:Er; [|discriminate].
+    destruct (elab_args (elab_exp D C (k_unck k) G) args (map snd ps')) as [[args' mu]|] eqn:Ea;
+      [|discriminate].
+    destruct (elab_seq (elab_stmt D C) (kmod k) (tenv_of G ps') body) as [[body' G1]|] eqn:Eb;
+      [|discriminate].
+    some_inv. eapply ES_Mod; [exact Er | apply elab_args_correct; exact Ea
+                             | eapply elab_seq_sound; eauto].
+  - destruct (k_mod k) as [[rs c]|] eqn:Em; [|discriminate].
+    destruct (elab_seq (elab_stmt D C) (kplace rs c) G ss) as [[ss' G1]|] eqn:E; [|discriminate].
+    some_inv. eapply ES_Place; [exact Em | eapply elab_seq_sound; eauto].
 Qed.
 
 Theorem elab_stmt_complete : forall D C,

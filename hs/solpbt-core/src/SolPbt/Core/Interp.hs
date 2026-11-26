@@ -39,6 +39,8 @@ module SolPbt.Core.Interp
   , E.Senum_decl (..)
   , E.Sevent_decl (..)
   , E.Serror_decl (..)
+  , E.Smod_decl (..)
+  , E.Smod_inv
   , E.Scontract (..)
   , E.Sprogram
   , elaborate
@@ -164,7 +166,9 @@ deriving instance Show E.Sctor_decl
 deriving instance Eq E.Sevent_decl
 deriving instance Show E.Sevent_decl
 deriving instance Eq E.Serror_decl
+deriving instance Eq E.Smod_decl
 deriving instance Show E.Serror_decl
+deriving instance Show E.Smod_decl
 deriving instance Eq E.Scontract
 deriving instance Show E.Scontract
 deriving instance Eq a => Eq (E.Xres a)

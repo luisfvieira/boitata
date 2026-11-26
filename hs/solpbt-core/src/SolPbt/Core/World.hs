@@ -141,7 +141,7 @@ newWorld p
     dups = nub [n | n <- names, length (filter (== n) names) > 1]
     badDecls c@(MkContract _ vs fs k evs ers) =
       [vdName v | v <- vs, not (checkVar c v)]
-      <> [fdName f | f <- fs, not (checkFun p c f)]
+      <> [funLabel (fdName f) | f <- fs, not (checkFun p c f)]
       <> ["constructor" | Just cd <- [k], not (checkCtor p c cd)]
       <> [n | e@(MkEvent n _) <- evs, not (checkEvent e)]
       <> [n | e@(MkError n _) <- ers, not (checkError e)]
@@ -151,21 +151,27 @@ newWorld p
 newWorldFromSource :: Sprogram -> Either TypeError World
 newWorldFromSource sp = traverse elab sp >>= newWorld
   where
-    elab c@(MkSContract n _ _ vs0 _ _ _ _) = case elabContract c of
+    elab c@(MkSContract n _ _ vs0 _ _ _ _ _) = case elabContract c of
       Just c' -> Right c'
       Nothing -> Left (ElaborationFailed n bad)
       where
         bad
           | not (constsOk c) = ["tipos"]
           | otherwise = case prepContract c of
-              Nothing -> ["constantes"]
-              Just c0@(MkSContract _ _ _ vs fs k _ _) -> case header c0 of
+              Nothing -> ["constantes ou modificadores"]
+              Just c0@(MkSContract _ _ _ vs fs k _ _ _) -> case header c0 of
                 Nothing -> ["tipos"]
                 Just h ->
                   [x | v@(MkSVar x _ _ _ _) <- vs0, not (constOk c c0 h v)]
                   <> [x | v@(MkSVar x _ _ _ _) <- vs, Nothing <- [elabVar c0 h v]]
-                  <> [f | d@(MkSFun f _ _ _ _ _) <- fs, Nothing <- [elabFun c0 h d]]
+                  <> [funLabel f | d@(MkSFun f _ _ _ _ _ _) <- fs, Nothing <- [elabFun c0 h d]]
                   <> ["constructor" | Just d <- [k], Nothing <- [elabCtor c0 h d]]
+
+-- | Nome de uma função num erro: a função privada @#m@ que a elaboração
+-- acrescenta para conferir o modificador @m@ (ADR 0016) aparece como ele.
+funLabel :: String -> String
+funLabel ('#' : m) = "modifier " <> m
+funLabel f = f
 
 defaultBlock :: Block
 defaultBlock = MkBlock 1 1 0

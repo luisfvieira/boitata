@@ -418,6 +418,22 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
             end
         | (XOk _, _) => Stuck
         end
+    | SMod ps args body =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk vs, sg1) =>
+            opt! rho1 := bind_params rho ps vs in
+            let! r' := exec_ss n F ys rho1 sg1 body in
+            match r' with
+            | (o, rho', sg') => Ok (catch_ret o, SMap.restrict rho' rho, sg')
+            end
+        end
+    | SPlace ss =>
+        let! r := exec_ss n F ys rho sg ss in
+        match r with
+        | (o, rho', sg') => Ok (catch_ret o, SMap.restrict rho' rho, sg')
+        end
     | SAssert e =>
         let! r := eval_e n F rho sg e in
         match r with

@@ -2,10 +2,9 @@
 \label{sec:sem-comandos}
 
 O juízo de comandos é $\Phi; \Psi \vdash \langle \mathit{st} \mid \rho, \Sigma \rangle \Downarrow
-\langle o \mid \rho', \Sigma' \rangle$. A continuação $\Psi = \langle \vec y; \vec{\mathit{mi}};
-B \rangle$ registra os nomes das variáveis de retorno da função em execução ($\vec y$), os
-modificadores que ainda faltam ($\vec{\mathit{mi}}$) e o corpo da função ($B$). Ela é usada por
-\kwm{return} e pelo placeholder (seção~\ref{sec:sem-modificadores}).
+\langle o \mid \rho', \Sigma' \rangle$. O contexto $\Psi = \langle \vec y \rangle$ registra os
+nomes das variáveis de retorno da função em execução, que \kwm{return} atribui. Os
+modificadores já chegam expandidos no corpo da função (seção~\ref{sec:sem-modificadores}).
 
 \subsection{Gravação}
 
@@ -105,7 +104,7 @@ $\sx{cont}$ [Control: \texttt{test\_loops}].
 \begin{mathpar}
 \inferrule*[right=S-Ret0]{ }{\Phi; \Psi \vdash \langle \kwm{return} \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ret} \mid \rho, \Sigma \rangle}
 \and
-\inferrule*[right=S-Ret]{\Psi = \langle \vec y; \_; \_ \rangle \\ \Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \vec v \mid \Sigma_0 \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_{y_i}, v_i, \Sigma_{i-1})}{\Phi; \Psi \vdash \langle \kwm{return}\ e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ret} \mid \rho[y_i \mapsto v'_i], \Sigma_n \rangle}
+\inferrule*[right=S-Ret]{\Psi = \langle \vec y \rangle \\ \Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle \vec v \mid \Sigma_0 \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_{y_i}, v_i, \Sigma_{i-1})}{\Phi; \Psi \vdash \langle \kwm{return}\ e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{ret} \mid \rho[y_i \mapsto v'_i], \Sigma_n \rangle}
 \\
 \inferrule*[right=S-Emit]{\Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma_i \rangle \\ d_i = \mathsf{prof}(\theta_i, v_i, \Sigma_n) \\ \neg\Phi.\mathit{static}}{\Phi; \Psi \vdash \langle \sx{emit}\ \mathit{ev}(e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \sx{norm} \mid \rho, \Sigma_n[L := L \cdot (\Phi.\mathit{this}, \mathit{ev}, \vec d)] \rangle}
 \\
@@ -133,31 +132,56 @@ $\sx{rev}(\varnothing)$.
 \subsection{Chamadas internas e modificadores}
 \label{sec:sem-modificadores}
 
-Na elaboração, as variáveis de cada \emph{instância} de modificador numa função (parâmetros e
-locais) recebem nomes únicos, como \texttt{m\#1.x}. Assim o modificador, o restante da cadeia
-e o corpo da função podem compartilhar um único ambiente $\rho$ sem colisões. Cada parte
-continua vendo só os seus nomes, porque a tipagem já resolveu os escopos. A execução da cadeia
-de modificadores seguida do corpo é o juízo
-$\Phi \vdash \langle \vec y; \vec{\mathit{mi}}; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}}
-\langle \sx{ok} \mid \rho', \Sigma' \rangle$ (ou $\sx{rev}(\varepsilon)$):
+A elaboração expande a cadeia de modificadores de cada função e do construtor no corpo
+dele (ADR~0016). Para $f$ com modificadores $m_1(\vec a_1) \dots m_k(\vec a_k)$ e corpo $B$, a
+expansão é $E_1$, em que $E_{k+1} = B$ e
+\[
+E_i = \sx{mod}(\vec q_i{:}\vec\pi_i,\ \vec a_i,\ B_{m_i}[\_ := \sx{place}(E_{i+1})]),
+\]
+com $\mathcal{M}_C(m_i) = (\vec q_i{:}\vec\pi_i, B_{m_i})$. Os parâmetros e as locais de cada
+instância recebem nomes únicos, como \texttt{m\#1.x}, e os argumentos $\vec a_i$ não são
+renomeados, porque pertencem ao ponto de aplicação. Assim a instância, o restante da cadeia e
+o corpo compartilham um único ambiente $\rho$ sem colisões, e cada parte continua vendo só os
+seus nomes. A execução de uma função é o juízo
+$\Phi \vdash \langle \vec y; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}}
+\langle \sx{ok} \mid \rho', \Sigma' \rangle$ (ou $\sx{rev}(\varepsilon)$), com $B$ já expandido,
+e as duas formas novas têm as regras abaixo, em que
+$\mathsf{pega}(\sx{ret}) = \sx{norm}$ e $\mathsf{pega}(o) = o$ nos demais casos:
 
 \begin{mathpar}
-\inferrule*[right=F-Corpo]{\Phi; \langle \vec y; \cdot; \cdot \rangle \vdash \langle B \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle \\ o \in \{\sx{norm}, \sx{ret}\}}{\Phi \vdash \langle \vec y; \cdot; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}
+\inferrule*[right=F-Corpo]{\Phi; \langle \vec y \rangle \vdash \langle B \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle \\ o \in \{\sx{norm}, \sx{ret}\}}{\Phi \vdash \langle \vec y; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}
 \\
-\inferrule*[right=F-Mod]{\mathcal{M}_C(m) = (\vec q{:}\vec\pi, B_m) \\ \Phi \vdash \langle a_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma'_i) \\ \Phi; \langle \vec y; \vec{\mathit{mi}}; B \rangle \vdash \langle B_m \mid \rho[\vec q \mapsto \vec v'], \Sigma_k \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle \\ o \in \{\sx{norm}, \sx{ret}\}}{\Phi \vdash \langle \vec y; m(a_1, \dots, a_k) \cdot \vec{\mathit{mi}}; B \mid \rho, \Sigma_0 \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}
+\inferrule*[right=S-Mod]{\Phi \vdash \langle a_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma'_i) \\ \Phi; \Psi \vdash \langle \vec{\mathit{st}} \mid \rho[\vec q \mapsto \vec v'], \Sigma_k \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \sx{mod}(\vec q{:}\vec\pi, a_1, \dots, a_k, \vec{\mathit{st}}) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \mathsf{pega}(o) \mid \rho'|_{\mathrm{dom}(\rho)}, \Sigma' \rangle}
 \\
-\inferrule*[right=S-Placeholder]{\Psi = \langle \vec y; \vec{\mathit{mi}}; B \rangle \\ \Phi \vdash \langle \vec y; \vec{\mathit{mi}}; B \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \_ \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma' \rangle}
+\inferrule*[right=S-Placeholder]{\Phi; \Psi \vdash \langle \vec{\mathit{st}} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle}{\Phi; \Psi \vdash \langle \sx{place}(\vec{\mathit{st}}) \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{pega}(o) \mid \rho'|_{\mathrm{dom}(\rho)}, \Sigma' \rangle}
 \end{mathpar}
 
 \noindent Um $\sx{ret}$ no corpo ou num modificador encerra só aquela parte: o controle volta
 para depois do \texttt{\_} do modificador anterior, como diz a documentação [Control:
-\texttt{test\_modifierReturn}]. As variáveis de retorno $\vec y$ são inicializadas uma única
-vez, antes do primeiro modificador. Com um único \texttt{\_} fora de laços
-(\rref{R-PLACEHOLDER}), os dois geradores concordam nisso. Os argumentos de cada modificador
-são avaliados na entrada dele, em ordem.
+\texttt{test\_modifierReturn}]; o código depois do \texttt{\_} roda mesmo quando o corpo faz
+\kwm{return}, e um \kwm{return} no modificador antes do \texttt{\_} pula o restante da cadeia,
+e a função devolve os valores correntes dos retornos. As variáveis de retorno $\vec y$ são
+inicializadas uma única vez, antes do primeiro modificador. Com um único \texttt{\_} fora de
+laços (\rref{R-PLACEHOLDER}), os dois geradores concordam nisso. Os argumentos de cada
+modificador são avaliados na entrada dele, depois do código que o modificador anterior
+executou antes do \texttt{\_} [Modifiers: \texttt{test\_modifierArgsAtEntry}], e podem ler os
+retornos, que ainda valem o padrão [Modifiers: \texttt{test\_modifierArgReadsReturn}]. Um
+argumento em memory é passado por referência: o corpo vê o que o modificador escreveu, e o
+modificador vê, depois do \texttt{\_}, o que o corpo escreveu [Modifiers:
+\texttt{test\_modifierMemoryShared}]; um argumento em storage para um parâmetro em memory é
+copiado [Modifiers: \texttt{test\_modifierStorageArgCopied}], e um parâmetro ponteiro de
+storage escreve no storage [Modifiers: \texttt{test\_modifierStoragePointer}]. As locais do
+modificador mantêm os valores depois do corpo [Modifiers: \texttt{test\_modifierLocalSurvives}],
+e com o \texttt{\_} num desvio não tomado o corpo não roda [Modifiers:
+\texttt{test\_modifierSkippedBody}]. Os modificadores rodam também nas chamadas internas
+[Modifiers: \texttt{test\_modifierInternalCall}], o mesmo modificador pode ser aplicado mais
+de uma vez [Modifiers: \texttt{test\_modifierTwice}], e um revert depois do \texttt{\_}
+desfaz o que o corpo fez [Modifiers: \texttt{test\_modifierRevertAfterBody}]. Os
+modificadores do construtor rodam depois dos inicializadores [Modifiers:
+\texttt{test\_ctorModifierAfterInitializers}].
 
 \begin{mathpar}
-\inferrule*[right=E-Call]{\mathcal{F}_C(f) = (\vec x{:}\vec\pi, \vec y{:}\vec\pi_r, \vec{\mathit{mi}}, B) \\ \Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma'_i) \\ (\vec u, \Sigma'') = \mathsf{aloca}(\vec\pi_r, \mathsf{zero}(\vec\pi_r), \Sigma_n) \\ \Phi \vdash \langle \vec y; \vec{\mathit{mi}}; B \mid [\vec x \mapsto \vec v', \vec y \mapsto \vec u], \Sigma'' \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho_f, \Sigma' \rangle}{\Phi \vdash \langle f(e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \rho_f(\vec y) \mid \Sigma' \rangle}
+\inferrule*[right=E-Call]{\mathcal{F}_C(f) = (\vec x{:}\vec\pi, \vec y{:}\vec\pi_r, B) \\ \Phi \vdash \langle e_i \mid \rho, \Sigma_{i-1} \rangle \Downarrow \langle v_i \mid \Sigma'_i \rangle \\ (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma'_i) \\ (\vec u, \Sigma'') = \mathsf{aloca}(\vec\pi_r, \mathsf{zero}(\vec\pi_r), \Sigma_n) \\ \Phi \vdash \langle \vec y; B \mid [\vec x \mapsto \vec v', \vec y \mapsto \vec u], \Sigma'' \rangle \Downarrow_{\mathsf{F}} \langle \sx{ok} \mid \rho_f, \Sigma' \rangle}{\Phi \vdash \langle f(e_1, \dots, e_n) \mid \rho, \Sigma_0 \rangle \Downarrow \langle \rho_f(\vec y) \mid \Sigma' \rangle}
 \end{mathpar}
 
 \noindent A chamada interna usa o mesmo contexto $\Phi$ (mesmo \texttt{this}, remetente, valor
