@@ -91,12 +91,13 @@ incremento 3c, os valores profundos na fronteira da ABI: parâmetros e retornos 
 referência em funções públicas e no construtor, e getters que devolvem um campo struct
 (ADR~0013); e o incremento 4, os eventos e os erros customizados declarados no contrato,
 com \kw{emit}, \texttt{revert E(\dots)}, \texttt{require(c, E(\dots))}, o log e
-$\sx{Custom}$ (ADR~0014). A
+$\sx{Custom}$ (ADR~0014); e o incremento 5, as variáveis \kw{constant} e \kw{immutable}
+(ADR~0015). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar por \kw{constant} e \kw{immutable}.
+a começar pelos modificadores.
 
 \begin{center}
 \small
@@ -118,9 +119,10 @@ $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações 
 interpretador com fuel & \texttt{Interp.v}: \texttt{eval\_e}, \texttt{exec\_s}, \texttt{interp\_tx} \\
 log, S-Emit, $\sx{Custom}$, $\mathsf{sig}$ &
   \texttt{State.v}: \texttt{log\_entry}, \texttt{ms\_log}, \texttt{prof\_args}; \texttt{Values.v}: \texttt{RCustom}, \texttt{err\_sig} \\
-regras T-*, L-*, S-*, F-*, R-EFFECTS, R-INDEXED-REF, R-SHADOW & \texttt{Typing.v} \\
+regras T-*, L-*, S-*, F-*, R-EFFECTS, R-INDEXED-REF, R-SHADOW, R-IMMUT-PURE & \texttt{Typing.v} \\
 type checker & \texttt{Typecheck.v}: \texttt{typecheck} \\
-sintaxe concreta, elaboração, $\mob$, $\convi$, $\ct$, literais & \texttt{Surface.v}; \texttt{Elab.v}: \texttt{elab\_e}, \texttt{elab\_s}, \texttt{elaborate}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
+sintaxe concreta, elaboração, $\mob$, $\convi$, $\ct$, literais & \texttt{Surface.v}; \texttt{Elab.v}: \texttt{elab\_e}, \texttt{elab\_s}, \texttt{elaborate};
+  constantes: \texttt{prep}, \texttt{const\_ok}; divisões avaliadas, R-CONST-EVAL: \texttt{div\_ok}, \texttt{ceval}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
 T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
 T2 e completude & \texttt{Completeness.v}: \texttt{exec\_tx\_det}, \texttt{interp\_tx\_complete} \\
 T3 & \texttt{TypeSafety.v}: \texttt{interp\_tx\_safe} \\
@@ -162,6 +164,15 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
         transação revertida não devolve log, o que é a atomicidade de T5 para $L$;
   \item emitir um evento ou reverter com um erro customizado custa o tamanho dos valores
         profundos, checado com \texttt{dfits}, como o retorno de uma transação;
+  \item constantes não chegam à forma anotada: antes de elaborar o contrato, \texttt{prep}
+        substitui cada uso pela expressão da constante, marcada (\texttt{SxConst}) para que a
+        avaliação das divisões a reconheça como constante, e o getter de uma constante pública
+        é uma função \kw{external} \kw{pure} que a devolve. Uma imutável é uma variável de
+        estado com a marca \texttt{vd\_immut}, e o contexto dos comandos sabe se está no corpo
+        do construtor (\texttt{k\_ctor}): L-Imut é uma premissa a mais na atribuição e no
+        \kw{delete}, e a semântica não muda;
+  \item o comprimento de um array fixo ainda é só um literal na forma concreta de Rocq; o
+        comprimento dado por uma constante espera um incremento próximo;
   \item o esquema de propagação de revert vira uma regra por premissa que pode reverter, e
         \texttt{require}/\texttt{assert} têm uma regra para cada valor da condição;
   \item o corpo de funções e construtores é uma lista de comandos, executada como bloco;

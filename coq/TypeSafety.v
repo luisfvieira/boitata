@@ -2289,7 +2289,7 @@ Section Safety.
       destruct (init_locals_ok P (fr_contract F) (fd_params fd) (fd_rets fd) vs (ms_heap sg)
                   Hn Hrt' Hvs (proj2 Hi)) as [rho0 [h1 [Hinit [He0 [Hh1 Hp1]]]]].
       rewrite Hinit.
-      assert (Hrets : rets_ok (mkK (fd_rets fd) false false) (map fst (fd_rets fd))
+      assert (Hrets : rets_ok (mkK (fd_rets fd) false false false) (map fst (fd_rets fd))
                         (tenv_of SMap.empty (fd_params fd ++ fd_rets fd))).
       { split; [reflexivity|]. intros y t Hin. simpl in Hin.
         apply tenv_of_in.
@@ -2297,7 +2297,7 @@ Section Safety.
         - apply in_or_app. auto. }
       assert (Hi0 : minv P F (mkMS h1 (ms_st sg) (ms_log sg))) by (split; [exact (proj1 Hi) | exact Hh1]).
       specialize (IHs F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg) (ms_log sg))
-                    (mkK (fd_rets fd) false false) _
+                    (mkK (fd_rets fd) false false false) _
                     (SBlock (fd_body fd)) _ mu Hwf (W_Block _ _ _ _ _ _ _ Hb) He0 Hrets Hi0)
         as IHb.
       destruct (exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg) (ms_log sg)) (SBlock (fd_body fd)))
@@ -2658,7 +2658,7 @@ Section TxSafety.
     assert (Hvd : wt_var (fr_contract F) vd).
     { destruct Hwf as [[_ [_ [Hv _]]] _]. rewrite Forall_forall in Hv. apply Hv, Hin.
       simpl. auto. }
-    destruct Hvd as [Hw [_ [_ Hie]]]. rewrite Hinit in Hie.
+    destruct Hvd as [Hw [_ [_ [_ Hie]]]]. rewrite Hinit in Hie.
     destruct Hie as [Hvt [[mu Hty] _]].
     assert (He0 : env_ok (fr_contract F) (ms_heap sg) SMap.empty SMap.empty)
       by (intros x t Hx; rewrite SMap.get_empty in Hx; discriminate).
@@ -2704,10 +2704,10 @@ Section TxSafety.
       assert (He0 : env_ok (fr_contract F) (ms_heap sg) (tenv_of SMap.empty (cd_params cd)) rho0).
       { intros x t Hx. apply tenv_of_inv in Hx as [Hx|Hx]; eauto.
         rewrite SMap.get_empty in Hx. discriminate. }
-      assert (Hr : rets_ok (mkK [] false false) [] (tenv_of SMap.empty (cd_params cd)))
+      assert (Hr : rets_ok (mkK [] false false true) [] (tenv_of SMap.empty (cd_params cd)))
         by (split; [reflexivity | intros y t []]).
       pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (safety P fuel))))) F [] rho0 sg
-                    (mkK [] false false) _ (SBlock (cd_body cd)) _ mu Hwf
+                    (mkK [] false false true) _ (SBlock (cd_body cd)) _ mu Hwf
                     (W_Block _ _ _ _ _ _ _ Hb) He0 Hr Hi) as Hs.
       destruct (exec_s fuel F [] rho0 sg (SBlock (cd_body cd))) as [[[o rho'] sg']| |];
         auto.

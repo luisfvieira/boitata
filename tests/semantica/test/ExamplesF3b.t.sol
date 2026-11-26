@@ -7,6 +7,7 @@ import {Registry} from "examples/Registry.sol";
 import {Ledger} from "examples/Ledger.sol";
 import {Payroll} from "examples/Payroll.sol";
 import {Catalog} from "examples/Catalog.sol";
+import {FeeVault} from "examples/FeeVault.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -469,5 +470,83 @@ contract ExamplesF3bCatalogTest is Base {
             abi.encodeWithSelector(Catalog.TooLarge.selector, Catalog.Entry(bob, 200), uint64(100)));
         require(vm.getRecordedLogs().length == 0, "no events");
         require(c.count() == 0, "count unchanged");
+    }
+}
+
+/// examples/FeeVault.sol (incremento 5 da F3b): os mesmos valores do grupo "FeeVault" de
+/// hs/solpbt-core/test/Main.hs.
+contract ExamplesF3bFeeVaultTest is Base {
+    FeeVault internal f;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+
+    bytes32 internal constant DEPOSITED = keccak256("Deposited(address,uint64,uint64)");
+
+    function setUp() public {
+        vm.prank(alice);
+        f = new FeeVault(250, 0);
+    }
+
+    function deployReverts(uint16 fee, uint64 cap) internal returns (bytes memory) {
+        try new FeeVault(fee, cap) returns (FeeVault) {
+            revert("expected revert");
+        } catch (bytes memory data) {
+            return data;
+        }
+    }
+
+    function test_feeVaultGetters() public view {
+        require(f.BPS() == 10000, "public constant");
+        require(f.owner() == alice && f.fee() == 250, "immutables");
+        require(f.cap() == 2 ** 40, "cap = CAP");
+        require(f.deployedAt() == 1, "immutable initializer reads block.timestamp");
+    }
+
+    function test_feeVaultFeeTooHigh() public {
+        bytes memory data = deployReverts(600, 0);
+        require(same(data, abi.encodeWithSelector(FeeVault.FeeTooHigh.selector, uint16(600), uint16(500))),
+            "FeeTooHigh(600, 500)");
+    }
+
+    function test_feeVaultCapBranch() public {
+        require(new FeeVault(100, 5000).cap() == 5000, "reassigned in the branch");
+        require(new FeeVault(100, 2 ** 41).cap() == 2 ** 40, "kept CAP");
+    }
+
+    function test_feeVaultDeposit() public {
+        expectRevert(address(f), abi.encodeCall(FeeVault.deposit, (1000)),
+            abi.encodeWithSelector(FeeVault.BelowMinimum.selector, uint64(1000)));
+        vm.recordLogs();
+        vm.prank(bob);
+        f.deposit(4000);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].topics[0] == DEPOSITED, "one event");
+        require(logs[0].topics[1] == bytes32(uint256(uint160(bob))), "who");
+        (uint64 net, uint64 fee) = abi.decode(logs[0].data, (uint64, uint64));
+        require(net == 3900 && fee == 100, "net and fee");
+        require(f.balances(bob) == 3900 && f.collected() == 100 && f.total() == 4000, "state");
+    }
+
+    function test_feeVaultOverCap() public {
+        FeeVault g = new FeeVault(100, 5000);
+        vm.prank(bob);
+        g.deposit(4000);
+        vm.prank(bob);
+        expectRevert(address(g), abi.encodeCall(FeeVault.deposit, (2000)),
+            abi.encodeWithSelector(FeeVault.OverCap.selector, uint64(6000), uint64(5000)));
+    }
+
+    function test_feeVaultWithdrawFees() public {
+        vm.prank(bob);
+        f.deposit(4000);
+        vm.prank(bob);
+        expectRevert(address(f), abi.encodeCall(FeeVault.withdrawFees, ()), errorData("not owner"));
+        vm.prank(alice);
+        require(f.withdrawFees() == 100, "owner withdraws");
+        require(f.collected() == 0, "reset");
+    }
+
+    function test_feeVaultWrapped() public view {
+        require(f.wrapped() == 4464, "BPS * 7 in unchecked");
     }
 }

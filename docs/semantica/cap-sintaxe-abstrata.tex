@@ -140,6 +140,19 @@ A elaboração leva a sintaxe concreta ao núcleo. Ela consiste nas seguintes tr
   \item \texttt{$a$.push($e$)}, \texttt{$a$.pop()}, chamadas de baixo nível e
         desestruturações viram os comandos correspondentes.
   \item Nomes são resolvidos (item anterior) e tipos qualificados são normalizados.
+  \item Cada uso de uma constante é substituído pela expressão dela, com as constantes desta
+        também substituídas, convertida implicitamente para o tipo declarado. A expressão é
+        avaliada no contexto do uso: num bloco \kw{unchecked}, as operações dela truncam
+        [Constants: \texttt{test\_constantInUnchecked}], e as operações têm os tipos da
+        expressão, não o tipo declarado (com \texttt{uint8 H = 200}, \texttt{uint16 W = H + H}
+        reverte com \texttt{Panic(0x11)} ao ser lido) [Constants:
+        \texttt{test\_constantNarrowOperands}]. Uma constante cujo valor transborda não
+        impede a implantação, e só lê-la reverte [Constants:
+        \texttt{test\_constantOverflowAtUse}, \texttt{test\_constantDivisionAtUse}]. Uma
+        constante pode usar outra declarada depois [Constants:
+        \texttt{test\_constantDeclaredLater}]. Uma constante \kw{public} ganha um getter, que
+        avalia a expressão fora de \kw{unchecked} [Constants: \texttt{test\_constantGetter}].
+        Constantes não ocupam storage nem aparecem na forma anotada.
 \end{enumerate}
 
 \paragraph{Elaboração tipada.} A tipagem produz, além do veredito, uma versão

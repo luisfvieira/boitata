@@ -20,6 +20,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "motor" engineTests
   , testGroup "valores profundos (ADR 0013)" deepTests
   , testGroup "eventos (ADR 0014)" eventTests
+  , testGroup "constantes e imutáveis (ADR 0015)" constTests
   ]
 
 -- * Atores e campanhas
@@ -324,4 +325,42 @@ eventTests =
         seeds
   , testCase "o relatório mostra um erro customizado pelo nome" $
       renderOutcome (Reverted (RevertCustom "Unknown(uint32)" [uint 9])) @?= "revert Unknown(9)"
+  ]
+
+-- * Constantes e imutáveis
+
+-- | O FeeVault com um bug: @quote@ divide antes de multiplicar
+-- (@amount / BPS * fee@), e a taxa de um depósito menor que @BPS@ é zero.
+feeVaultEarlyDiv :: Contract
+feeVaultEarlyDiv = elaborated (replaceQuote feeVaultSource)
+  where
+    replaceQuote (MkSContract n ss es vs fs k evs ers) = MkSContract n ss es vs (map early fs) k evs ers
+    early (MkSFun "quote" ps rs vis m _) = MkSFun "quote" ps rs vis m
+      [ ret (conv (uintN 64) (mul (divE (conv uint256 (var "amount")) (var "BPS")) (st "fee"))) ]
+    early f = f
+
+-- | Todo @Deposited@ da última chamada cobra @fee / BPS@ do valor depositado. O
+-- invariante lê a imutável @fee@ e a constante pública @BPS@ pelos getters.
+feeVaultCampaign :: Contract -> Campaign
+feeVaultCampaign c =
+  let (a, w) = deployAlone c "FeeVault" [uint 250, uint 0]
+      num f v = case query alice a f [] v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
+      inv = invariant "Deposited cobra fee / BPS" $ \v ->
+        and [ Just f == ((\r b -> (net + f) * r `div` b) <$> num "fee" v <*> num "BPS" v)
+            | Event _ "Deposited" [_, DVal (VInt net), DVal (VInt f)] <- lastEvents v ]
+  in (campaign w [a] actors [inv]) {campaignLabels = labels <> [(a, "vault")]}
+
+constTests :: [TestTree]
+constTests =
+  [ testCase "o FeeVault correto satisfaz o invariante" $
+      assertBool "passa" (isPassed (checkWithSeed 5 defaultConfig (feeVaultCampaign feeVault)))
+  , testCase "a taxa zero por dividir antes é encontrada e reduzida ao depósito mínimo (1024)" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig (feeVaultCampaign feeVaultEarlyDiv)
+        failure r @?= Just (InvariantBroken "Deposited cobra fee / BPS")
+        case map (shape . fst) (steps r) of
+          [(_, "deposit", [DVal (VInt amt)])] ->
+            amt @?= 1024
+          other -> assertFailure ("esperava um depósito: " <> show other))
+        seeds
   ]

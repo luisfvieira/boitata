@@ -453,6 +453,7 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
       | Some (t, kd, mu1), Some (t2, mu2) =>
           if assign_ok kd t t2 && effects_ok C e
              && (negb (eff C e) || is_simple lv)
+             && implb (imm_target C lv) (k_ctor k)
           then Some (G, mut_join (mut_join mu1 mu2) (wr kd))
           else None
       | _, _ => None
@@ -521,7 +522,8 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
   | SDelete lv =>
       match lv_type_of C u G lv with
       | Some (t, kd, mu) =>
-          if deletable kd t then Some (G, mut_join mu (wr kd)) else None
+          if deletable kd t && implb (imm_target C lv) (k_ctor k)
+          then Some (G, mut_join mu (wr kd)) else None
       | None => None
       end
   | SPush lv None =>
@@ -619,10 +621,12 @@ Proof.
     destruct (assign_ok kd t t2) eqn:Hv; [|discriminate].
     destruct (effects_ok C e) eqn:He; [|discriminate].
     destruct (negb (eff C e) || is_simple lv) eqn:Hs; [|discriminate].
+    destruct (implb (imm_target C lv) (k_ctor k)) eqn:Hm; [|discriminate].
     simpl in Hc. some_eq.
     eapply W_Assign; [apply lv_type_of_correct; exact El | exact Hv
                      | now apply type_of_sound | exact He
-                     | intro Hef; rewrite Hef in Hs; exact Hs].
+                     | intro Hef; rewrite Hef in Hs; exact Hs
+                     | intro Hi; rewrite Hi in Hm; exact Hm].
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
     destruct (ext_only (fd_vis fd)) eqn:Hx; [discriminate|].
     destruct (group_ok C args) eqn:Hg; [|discriminate].
@@ -665,9 +669,11 @@ Proof.
     destruct (type_of C (k_unck k) G e) as [[[] mu1]|] eqn:Et; try discriminate.
     some_eq. constructor; auto. now apply type_of_sound.
   - destruct (lv_type_of C (k_unck k) G lv) as [[[t kd] mu1]|] eqn:El; [|discriminate].
-    destruct (deletable kd t) eqn:Hd; [|discriminate]. some_eq.
+    destruct (deletable kd t) eqn:Hd; [|discriminate].
+    destruct (implb (imm_target C lv) (k_ctor k)) eqn:Hm; [|discriminate]. simpl in Hc. some_eq.
     apply deletable_spec in Hd as [Hd1 Hd2].
-    eapply W_Delete; [apply lv_type_of_correct; exact El | exact Hd1 | exact Hd2].
+    eapply W_Delete; [apply lv_type_of_correct; exact El | exact Hd1 | exact Hd2
+                     | intro Hi; rewrite Hi in Hm; exact Hm].
   - destruct e as [e|].
     + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
@@ -734,6 +740,10 @@ Proof.
         | H : eff ?C ?e = true -> _ |- _ =>
             destruct (eff C e) eqn:?; [rewrite (H eq_refl)|]; simpl
         end;
+    try match goal with
+        | H : imm_target ?C ?lv = true -> _ |- _ =>
+            destruct (imm_target C lv) eqn:?; [rewrite (H eq_refl)|]; simpl
+        end;
     try reflexivity.
   (* W_RequireErr: [forallb] sobre [e :: args] já aparece simplificado. *)
   all: match goal with H : forallb _ (_ :: _) = true |- _ =>
@@ -798,7 +808,7 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
   && forallb (fun p => param_ty_ok (fd_vis fd) (snd p)) (fd_params fd)
   && forallb (fun p => ret_ty_ok (fd_vis fd) (snd p)) (fd_rets fd)
   && Nat.leb (List.length (fd_rets fd)) 1
-  && match check_stmts P C (mkK (fd_rets fd) false false)
+  && match check_stmts P C (mkK (fd_rets fd) false false false)
              (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) with
      | Some (_, mu) => mut_le mu (mut_of (fd_mut fd))
      | None => false
@@ -806,7 +816,7 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
 
 Definition check_ctor (P : program) (C : contract) (cd : ctor_decl) : bool :=
   params_ok_b P C (cd_params cd)
-  && match check_stmts P C (mkK [] false false) (tenv_of SMap.empty (cd_params cd))
+  && match check_stmts P C (mkK [] false false true) (tenv_of SMap.empty (cd_params cd))
              (cd_body cd) with
      | Some _ => true
      | None => false
@@ -814,6 +824,7 @@ Definition check_ctor (P : program) (C : contract) (cd : ctor_decl) : bool :=
 
 Definition check_var (C : contract) (vd : var_decl) : bool :=
   wf_ty (vd_type vd) && negb (ext_only (vd_vis vd)) && getter_ok vd
+  && implb (vd_immut vd) (is_value_type (vd_type vd))
   && match vd_init vd with
      | None => true
      | Some e =>
@@ -878,13 +889,17 @@ Qed.
 Lemma check_var_spec : forall C vd, check_var C vd = true <-> wt_var C vd.
 Proof.
   intros. unfold check_var, wt_var. rewrite !andb_true_iff, negb_true_iff.
+  assert (Hi : implb (vd_immut vd) (is_value_type (vd_type vd)) = true
+               <-> (vd_immut vd = true -> is_value_type (vd_type vd) = true)).
+  { destruct (vd_immut vd), (is_value_type (vd_type vd)); simpl; intuition. }
+  rewrite Hi. clear Hi.
   destruct (vd_init vd) as [e|].
   - rewrite !andb_true_iff. split.
-    + intros [[[Hw Hv] Hg] [[Ht He] Hc]]. repeat split; auto.
+    + intros [[[[Hw Hv] Hg] Hi] [[Ht He] Hc]]. repeat split; auto.
       destruct (type_of C false SMap.empty e) as [[t mu]|] eqn:E; [|discriminate].
       destruct (ty_eqb_spec t (vd_type vd)); [|discriminate]. subst.
       exists mu. now apply type_of_sound.
-    + intros [Hw [Hv [Hg [Ht [[mu Hty] He]]]]]. repeat split; auto.
+    + intros [Hw [Hv [Hg [Hi [Ht [[mu Hty] He]]]]]]. repeat split; auto.
       apply type_of_correct in Hty. now rewrite Hty, ty_eqb_refl.
   - split; intros; intuition.
 Qed.

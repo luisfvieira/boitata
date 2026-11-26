@@ -24,8 +24,10 @@
     - eventos e erros customizados são declarados no contrato; [emit],
       [revert E(...)] e [require(c, E(...))] são comandos próprios.
 
-    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c e 4
-    da F3b).
+    - variáveis de estado podem ser [constant] ou [immutable] ([sv_kind]).
+
+    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4 e
+    5 da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -70,7 +72,11 @@ Inductive sexpr : Type :=
 | SxEnumVal (en v : ident)               (** [E.V] *)
 | SxLength (e : sexpr)                   (** [e.length] de um array *)
 | SxCall (f : ident) (args : list sexpr)  (** chamada interna ou construtor de struct *)
-| SxNew (t : sty) (e : sexpr).           (** [new t[](e)] *)
+| SxNew (t : sty) (e : sexpr)            (** [new t[](e)] *)
+| SxConst (x : ident) (t : sty) (e : sexpr).
+    (** a constante [x : t] substituída pela sua expressão [e], com as
+        constantes de [e] já substituídas; só a elaboração produz este
+        construtor (ADR 0015) *)
 
 (** ** Comandos *)
 
@@ -108,11 +114,15 @@ Record senum_decl : Type := mkSEnum {
   en_members : list ident
 }.
 
+(** Tipo de variável de estado: comum, [constant] ou [immutable]. *)
+Inductive vkind : Type := VkVar | VkConst | VkImmut.
+
 Record svar_decl : Type := mkSVar {
   sv_name : ident;
   sv_type : sty;
   sv_vis : visibility;
-  sv_init : option sexpr
+  sv_init : option sexpr;
+  sv_kind : vkind
 }.
 
 Record sfun_decl : Type := mkSFun {
@@ -176,6 +186,7 @@ Section SexprInd.
   Hypothesis HLength : forall e, P e -> P (SxLength e).
   Hypothesis HCall : forall f args, Forall P args -> P (SxCall f args).
   Hypothesis HNew : forall t e, P e -> P (SxNew t e).
+  Hypothesis HConst : forall x t e, P e -> P (SxConst x t e).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
     match e with
@@ -204,6 +215,7 @@ Section SexprInd.
               | a :: l' => Forall_cons a (sexpr_ind' a) (go l')
               end) args)
     | SxNew t e1 => HNew t e1 (sexpr_ind' e1)
+    | SxConst x t e1 => HConst x t e1 (sexpr_ind' e1)
     end.
 End SexprInd.
 

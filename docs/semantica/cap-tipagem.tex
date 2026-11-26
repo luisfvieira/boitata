@@ -44,7 +44,7 @@ comandos, $\jcmd{\Gamma}{\mathit{st}}{\Gamma'}{\mu}$.
 \\
 \inferrule*[right=T-Const]{\mathcal{V}_C(s) = (\tau, \_, \sx{const})}{\jexp{\Gamma}{s}{\locd{\tau}{\lmem}}{\mpure}}
 \and
-\inferrule*[right=T-Imut]{\mathcal{V}_C(s) = (\tau, \_, \sx{immut})}{\jexp{\Gamma}{s}{\tau}{\mpure}}
+\inferrule*[right=T-Imut]{\mathcal{V}_C(s) = (\tau, \_, \sx{immut})}{\jexp{\Gamma}{s}{\tau}{\mview}}
 \\
 \inferrule*[right=T-Amb]{\mathsf{amb}(a) = \tau_a}{\jexp{\Gamma}{a}{\tau_a}{\mview}}
 \end{mathpar}
@@ -52,7 +52,9 @@ comandos, $\jcmd{\Gamma}{\mathit{st}}{\Gamma'}{\mu}$.
 \noindent Os tipos do ambiente são $\mathsf{amb}(\sx{sender}) = \taddr$ (não \kw{payable},
 desde a 0.8.0), $\mathsf{amb}(\sx{this}) = \tcon{C}$ e $\mathsf{amb}(a) = \tuint{256}$ para
 $a \in \{\sx{value}, \sx{timestamp}, \sx{number}, \sx{prevrandao}\}$. Ler uma imutável é
-$\mpure$, como no \texttt{solc}; \texttt{this} é $\mview$ (\texttt{address(this)} em função
+$\mview$, como no \texttt{solc} (\texttt{type/immutable-read-pure}), que só aceita $\mpure$
+quando o inicializador da imutável é um literal (\rref{R-IMMUT-PURE}); ler uma constante é
+$\mpure$. \texttt{this} é $\mview$ (\texttt{address(this)} em função
 \kw{pure} é erro no \texttt{solc}). Ler uma local é $\mpure$, mesmo um ponteiro de storage:
 como no \texttt{solc}, só o acesso a um membro através dele (campo, índice, \texttt{.length})
 lê o storage e exige $\mview$ ($\mu_\ell$ nas regras de acesso). Reapontar o ponteiro,
@@ -172,7 +174,8 @@ $\tbytes{M}$ não são alvos). A exigência $\eff(e) = 0$ (seção~\ref{sec:disc
 efeitos nas subexpressões do alvo. Uma imutável só é alvo \emph{lexicamente} dentro do corpo
 do construtor, como no \texttt{solc}~0.8.39, que desde a 0.8.21 permite atribuí-la
 mais de uma vez, em desvios e em laços. Funções chamadas pelo construtor não podem
-atribuí-la. Constantes nunca são alvos. A \emph{escrita} em $k$ tem mutabilidade
+atribuí-la (\texttt{type/immutable-assigned-in-called-function}). Constantes nunca são alvos
+(\texttt{type/constant-assign}). A \emph{escrita} em $k$ tem mutabilidade
 $\mathsf{wr}(k) = \mmut$ se $k \in \{\mathsf{estado}, \mathsf{cam}_{\lstor}\}$ e $\mpure$
 caso contrário. Reapontar um ponteiro de storage não escreve em storage.
 
@@ -350,13 +353,30 @@ $\mathit{vis} \in \{\sx{public}, \sx{internal}, \sx{private}\}$, é bem tipada q
         podem chamar funções internas e ler outras variáveis; são executados na ordem de
         declaração, antes do corpo do construtor. O \texttt{solc} aceita \texttt{msg.value}
         em inicializadores, mesmo com construtor não \kw{payable}.
-  \item $k = \sx{const}$: $\tau$ é tipo valor ou $\tstring$; o inicializador é obrigatório e é
-        uma \emph{expressão constante} (literais, outras constantes, operadores, conversões,
-        $E.V$, $\sx{min}$/$\sx{max}$), com $\theta \passa \locd{\tau}{\lmem}$. A dependência
-        entre constantes é acíclica.
+  \item $k = \sx{const}$: $\tau$ é tipo valor ou $\tstring$
+        (\texttt{type/constant-reference-type}); o inicializador é obrigatório
+        (\texttt{type/constant-uninitialized}) e é uma \emph{expressão constante} (literais,
+        outras constantes, operadores, conversões, \texttt{?:}, índices de $\tbytes{M}$, $E.V$,
+        $\sx{min}$/$\sx{max}$; não chamadas nem leituras do ambiente:
+        \texttt{type/constant-call}, \texttt{type/constant-not-compile-time}), com $\theta
+        \passa \locd{\tau}{\lmem}$, tipada fora de \kw{unchecked}. A dependência entre
+        constantes é acíclica (\texttt{type/constant-cycle}).
   \item $k = \sx{immut}$: $\tau$ é tipo valor. O inicializador é opcional e tipado como
         em $\sx{var}$. Imutáveis não atribuídas valem o valor padrão do tipo.
 \end{itemize}
+
+\paragraph{Divisões avaliadas na compilação.} Uma divisão ou um resto $e_1 \oplus e_2$ cujos
+dois operandos são formados só por literais, constantes e operadores (sem conversões
+explícitas nem \texttt{?:}) é avaliado pelo \texttt{solc} na compilação, com os tipos das
+operações, em qualquer lugar do programa e mesmo num bloco \kw{unchecked}. O programa é
+rejeitado se o divisor é zero (\texttt{type/constant-division-by-zero},
+\texttt{type/constant-modulo-zero}) ou se algum resultado intermediário não cabe no seu tipo
+(\texttt{type/constant-arith-error}). Nessa avaliação, os deslocamentos e \tm{\textasciitilde}
+não truncam como em tempo de execução: \texttt{B << 1} com \texttt{B : uint8 = 128} e
+\tm{\textasciitilde}$z$ de um tipo sem sinal são erros (\texttt{type/constant-shift-error},
+\texttt{type/constant-bitnot-error}). Uma divisão com um operando que não é constante, como
+\texttt{x / Z}, não é avaliada, e uma divisão por zero nela reverte em tempo de execução. O
+MiniSol avalia um pouco mais (\rref{R-CONST-EVAL}).
 
 \paragraph{F-Contrato.} Um contrato é bem tipado quando cada membro é bem tipado e todos os
 nomes declarados nele (variáveis, funções, modificadores, structs, enums, eventos e erros)

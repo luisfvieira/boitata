@@ -151,18 +151,21 @@ newWorld p
 newWorldFromSource :: Sprogram -> Either TypeError World
 newWorldFromSource sp = traverse elab sp >>= newWorld
   where
-    elab c@(MkSContract n _ _ vs fs k _ _) = case elabContract c of
+    elab c@(MkSContract n _ _ vs0 _ _ _ _) = case elabContract c of
       Just c' -> Right c'
       Nothing -> Left (ElaborationFailed n bad)
       where
         bad
-          | not (tdeclsOk c) = ["tipos"]
-          | otherwise = case header c of
-              Nothing -> ["tipos"]
-              Just h ->
-                [x | v@(MkSVar x _ _ _) <- vs, Nothing <- [elabVar c h v]]
-                <> [f | d@(MkSFun f _ _ _ _ _) <- fs, Nothing <- [elabFun c h d]]
-                <> ["constructor" | Just d <- [k], Nothing <- [elabCtor c h d]]
+          | not (constsOk c) = ["tipos"]
+          | otherwise = case prepContract c of
+              Nothing -> ["constantes"]
+              Just c0@(MkSContract _ _ _ vs fs k _ _) -> case header c0 of
+                Nothing -> ["tipos"]
+                Just h ->
+                  [x | v@(MkSVar x _ _ _ _) <- vs0, not (constOk c c0 h v)]
+                  <> [x | v@(MkSVar x _ _ _ _) <- vs, Nothing <- [elabVar c0 h v]]
+                  <> [f | d@(MkSFun f _ _ _ _ _) <- fs, Nothing <- [elabFun c0 h d]]
+                  <> ["constructor" | Just d <- [k], Nothing <- [elabCtor c0 h d]]
 
 defaultBlock :: Block
 defaultBlock = MkBlock 1 1 0
@@ -184,11 +187,11 @@ cName :: Contract -> String
 cName (MkContract n _ _ _ _ _) = n
 
 vdName :: Var_decl -> String
-vdName (MkVar n _ _ _) = n
+vdName (MkVar n _ _ _ _) = n
 
 -- | Variáveis de estado de um contrato, com os tipos, na ordem de declaração.
 stateVariables :: Contract -> [(String, Ty)]
-stateVariables (MkContract _ vs _ _ _ _) = [(n, t) | MkVar n t _ _ <- vs]
+stateVariables (MkContract _ vs _ _ _ _) = [(n, t) | MkVar n t _ _ _ <- vs]
 
 fdName :: Fun_decl -> String
 fdName (MkFun n _ _ _ _ _) = n
@@ -462,7 +465,7 @@ externalInterface c@(MkContract _ vs fs _ _ _) =
   [ EntrySig n FunctionEntry (map snd ps) (map snd rs) m
   | MkFun n ps rs _ m _ <- fs, isFun (dispatch c n) ]
   <> [ EntrySig n GetterEntry keys rets View
-     | MkVar n t _ _ <- vs, isGetter (dispatch c n), let (keys, rets) = getterSig t ]
+     | MkVar n t _ _ _ <- vs, isGetter (dispatch c n), let (keys, rets) = getterSig t ]
   where
     isFun (Just (EntFun _)) = True
     isFun _ = False

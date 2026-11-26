@@ -26,6 +26,8 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "Ledger (F3b: memória)" ledgerTests
   , testGroup "Payroll (F3b: valores profundos na fronteira ABI)" payrollTests
   , testGroup "Catalog (F3b: eventos e erros customizados)" catalogTests
+  , testGroup "FeeVault (F3b: constantes e imutáveis)" feeVaultTests
+  , testGroup "constantes e imutáveis: corpus e fatos de execução" constTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -548,6 +550,255 @@ fanout = contract "Fanout" [] [fan "fan" [] (var "r"), fan "fanLength" [("", uin
       ]
     rets' [] = [("", memory (dynArray (dynArray uint256)))]
     rets' rs = rs
+
+-- * FeeVault (examples/FeeVault.sol; confirmados em ExamplesF3bFeeVaultTest)
+
+feeVaultAt :: Integer -> Integer -> (Outcome, Address, World)
+feeVaultAt fee cap = deploy alice "FeeVault" [uint fee, uint cap] (world [feeVault])
+
+feeVaultTests :: [TestTree]
+feeVaultTests =
+  [ testCase "getters: constante pública (função) e imutáveis" $ do
+      q "BPS" [] w0 @?= Success [uint 10000]
+      q "owner" [] w0 @?= Success [address alice]
+      q "fee" [] w0 @?= Success [uint 250]
+      q "cap" [] w0 @?= Success [uint (2 ^ (40 :: Int))]
+      q "deployedAt" [] w0 @?= Success [uint 1]
+      readVar a "fee" [] w0 @?= Just (uint 250)
+  , testCase "construtor: taxa acima de MAX_FEE = BPS / 20" $ do
+      let (o, _, _) = feeVaultAt 600 0
+      o @?= Reverted (RevertCustom "FeeTooHigh(uint16,uint16)" [uint 600, uint 500])
+  , testCase "construtor: imutável atribuída de novo num desvio" $ do
+      let (_, a1, w1) = feeVaultAt 100 5000
+          (_, a2, w2) = feeVaultAt 100 (2 ^ (41 :: Int))
+      query alice a1 "cap" [] w1 @?= Success [uint 5000]
+      query alice a2 "cap" [] w2 @?= Success [uint (2 ^ (40 :: Int))]
+  , testCase "deposit: mínimo CAP >> 30, taxa e evento" $ do
+      q "deposit" [uint 1000] w0 @?= Reverted (RevertCustom "BelowMinimum(uint64)" [uint 1000])
+      let (o, w1) = call bob a "deposit" [uint 4000] w0
+      o @?= Success []
+      lastEvents w1 @?= [Event a "Deposited" [address bob, uint 3900, uint 100]]
+      q "balances" [address bob] w1 @?= Success [uint 3900]
+      q "collected" [] w1 @?= Success [uint 100]
+      q "total" [] w1 @?= Success [uint 4000]
+  , testCase "deposit acima do teto" $ do
+      let (_, a1, w1) = feeVaultAt 100 5000
+          (_, w2) = call bob a1 "deposit" [uint 4000] w1
+      query bob a1 "deposit" [uint 2000] w2
+        @?= Reverted (RevertCustom "OverCap(uint64,uint64)" [uint 6000, uint 5000])
+  , testCase "withdrawFees: só o dono" $ do
+      let (_, w1) = call bob a "deposit" [uint 4000] w0
+      query bob a "withdrawFees" [] w1 @?= Reverted (RevertError "not owner")
+      let (o, w2) = call alice a "withdrawFees" [] w1
+      o @?= Success [uint 100]
+      q "collected" [] w2 @?= Success [uint 0]
+  , testCase "constante num bloco unchecked trunca: BPS * 7" $
+      q "wrapped" [] w0 @?= Success [uint 4464]
+  ]
+  where
+    (a, w0) = case feeVaultAt 250 0 of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query alice a f args
+
+-- * Constantes e imutáveis (corpus tests/minisol e tests/semantica/test/Constants.t.sol)
+
+constTests :: [TestTree]
+constTests =
+  [ testCase "accept/32-constant-immutable" $ do
+      let (o, a, w) = deploy alice "ConstImmut" [uint 5] (worldS [constImmut])
+      o @?= Success []
+      query alice a "values" [] w @?= Success [uint 1024]
+      query alice a "wrapped" [] w @?= Success [uint 0]
+      query alice a "stepCount" [] w @?= Success [uint 6]
+      query alice a "seenBefore" [] w @?= Success [uint 0]
+      query alice a "LIMIT" [] w @?= Success [uint 1000]
+      query alice a "creator" [] w @?= Success [address alice]
+  , testCase "Constants.t.sol: constantes avaliadas no uso" $ do
+      let (o, a, w) = deploy alice "ConstTarget" [] (worldS [constTarget])
+          q f = query alice a f [] w
+      o @?= Success []
+      q "overflowAtUse" @?= Reverted (RevertPanic 0x11)
+      q "unused" @?= Success [uint 2]
+      q "overflowInUnchecked" @?= Success [uint 0]
+      q "divisionAtUse" @?= Reverted (RevertPanic 0x12)
+      q "narrowOperands" @?= Reverted (RevertPanic 0x11)
+      q "declaredLater" @?= Success [uint 3]
+      q "PUB" @?= Success [uint 42]
+      q "OVER" @?= Reverted (RevertPanic 0x11)
+  , testCase "Constants.t.sol: imutáveis" $ do
+      let (o, a, w) = deploy alice "ImmutTarget" [uint 7] (worldS [immutTarget])
+          q f = query alice a f [] w
+      o @?= Success []
+      q "fromInit" @?= Success [uint 6]
+      q "seesLater" @?= Success [uint 0]
+      q "later" @?= Success [uint 9]
+      q "assigned" @?= Success [uint 8]
+      q "looped" @?= Success [uint 2]
+      q "seenByCallBefore" @?= Success [uint 0]
+      q "seenByCallAfter" @?= Success [uint 8]
+  , testCase "type/constant-uninitialized, constant-call, constant-not-compile-time, constant-reference-type" $ do
+      src [rawConst "A" u8 Nothing] [] `rejects` ElaborationFailed "C" ["A"]
+      src [konst uint256 "A" (callE "g" [])]
+          [fun "g" [] [("", uint256)] Internal Pure [ret (lit 3)]] `rejects` ElaborationFailed "C" ["A"]
+      src [konst uint256 "A" blockNumber] [] `rejects` ElaborationFailed "C" ["A"]
+      src [rawConst "A" (dynArray uint256) (Just (lit 0))] [] `rejects` ElaborationFailed "C" ["A"]
+  , testCase "type/constant-assign e constant-cycle" $ do
+      src [konst u8 "A" (lit 1)] [fun "f" [] [] Public Nonpayable [var "A" =: lit 2]]
+        `rejects` IllTypedContract "C" ["f"]
+      src [konst u8 "A" (add (var "B") (lit 1)), konst u8 "B" (var "A")] []
+        `rejects` ElaborationFailed "C" ["A", "B"]
+  , testCase "type/constant-division-by-zero, constant-modulo-zero" $ do
+      src [konst uint256 "Z" (lit 0)] [pureF (divE (lit 7) (add (var "Z") (lit 0)))]
+        `rejects` ElaborationFailed "C" ["f"]
+      src [konst uint256 "TWO" (lit 2), konst uint256 "R" (modE (lit 5) (sub (var "TWO") (lit 2)))] []
+        `rejects` ElaborationFailed "C" ["R"]
+  , testCase "type/constant-arith-error, constant-shift-error, constant-bitnot-error" $ do
+      src [konst u8 "A" (lit 255)] [pureFS [unchecked [ret (divE (lit 1) (add (var "A") (lit 1)))]]]
+        `rejects` ElaborationFailed "C" ["f"]
+      src [konst u8 "B" (lit 128)] [pureF (divE (lit 1) (shl (var "B") (lit 1)))]
+        `rejects` ElaborationFailed "C" ["f"]
+      src [konst uint256 "Z" (lit 0)] [pureF (divE (lit 1) (bitNot (var "Z")))]
+        `rejects` ElaborationFailed "C" ["f"]
+  , testCase "divisões que o solc não avalia: operando não constante ou com conversão explícita" $ do
+      let ok fs = either (assertFailure . renderTypeError) (const (pure ()))
+                    (newWorldFromSource [contract "C" [konst uint256 "Z" (lit 0)] fs Nothing])
+      ok [fun "f" [("x", uint256)] [("", uint256)] Public Pure [ret (divE (var "x") (var "Z"))]]
+      ok [pureF (divE (lit 1) (conv uint256 (var "Z")))]
+      ok [pureF (cond (litBool True) (lit 1) (divE (lit 1) (cond (litBool True) (var "Z") (lit 1))))]
+  , testCase "restrict/constant-division-overflow e constant-conversion-divisor: R-CONST-EVAL" $ do
+      src [konst (intN 8) "M" (neg (lit 128)), konst (intN 8) "N" (divE (var "M") (neg (lit 1)))] []
+        `rejects` ElaborationFailed "C" ["N"]
+      src [konst uint256 "Z" (conv uint256 (lit 0))] [pureF (divE (lit 1) (var "Z"))]
+        `rejects` ElaborationFailed "C" ["f"]
+  , testCase "restrict/shadow-constant: R-SHADOW" $
+      src [konst uint256 "A" (lit 1)] [pureFS [decl uint256 "A" (lit 2), ret (var "A")]]
+        `rejects` ElaborationFailed "C" ["tipos"]
+  , testCase "type/immutable-read-pure e restrict/immutable-literal-pure (R-IMMUT-PURE)" $ do
+      src [immutable Internal uint256 "x" Nothing] [pureF (var "x")]
+        `rejects` IllTypedContract "C" ["f"]
+      src [immutable Internal uint256 "x" (Just (lit 1))] [pureF (var "x")]
+        `rejects` IllTypedContract "C" ["f"]
+  , testCase "type/immutable-assigned-in-function e immutable-assigned-in-called-function" $ do
+      src [immutable Internal uint256 "x" Nothing] [fun "f" [] [] Public Nonpayable [var "x" =: lit 1]]
+        `rejects` IllTypedContract "C" ["f"]
+      newWorldFromSource [contract "C" [immutable Internal uint256 "x" Nothing]
+          [fun "set" [] [] Internal Nonpayable [var "x" =: lit 1]]
+          (Just (ctor [] [callS "set" []]))]
+        `rejects` IllTypedContract "C" ["set"]
+  , testCase "type/immutable-reference-type" $
+      src [immutable Internal (dynArray uint256) "xs" Nothing] []
+        `rejects` IllTypedContract "C" ["xs"]
+  ]
+  where
+    u8 = uint8
+    konst = constant Internal
+    src vs fs = newWorldFromSource [contract "C" vs fs Nothing]
+    pureF e = pureFS [ret e]
+    pureFS = fun "f" [] [("", uint256)] Public Pure
+    rejects r err = case r of
+      Left e -> e @?= err
+      Right _ -> assertFailure "esperava erro"
+
+-- | Uma declaração [constant] com inicializador opcional (o builder exige um).
+rawConst :: String -> Sty -> Maybe Sexpr -> I.Svar_decl
+rawConst x t i = I.MkSVar x t Internal i I.VkConst
+
+worldS :: [Scontract] -> World
+worldS p = either (error . renderTypeError) id (newWorldFromSource p)
+
+-- | @tests/minisol/accept/32-constant-immutable.sol@.
+constImmut :: Scontract
+constImmut = contractT "ConstImmut" [] [enum "Kind" ["A", "B", "C"]]
+  [ konst u8 "LATER" (add (var "EARLY") (lit 1))
+  , konst u8 "EARLY" (lit 2)
+  , constant Public uint256 "LIMIT" (pow (lit 10) (lit 3))
+  , konst (uintN 16) "WIDE" (var "EARLY")
+  , konst i8 "NEG" (neg (var "EARLY_INT"))
+  , konst i8 "EARLY_INT" (lit 5)
+  , konst boolT "FLAG" (andE (gt (var "LIMIT") (lit 5)) (notE (litBool False)))
+  , konst u8 "PICK" (cond (var "FLAG") (lit 1) (lit 2))
+  , konst (named "Kind") "K" (enumVal "Kind" "B")
+  , konst u8 "TOP" (typeMax u8)
+  , konst (bytesN 4) "TAG" (hex 8 0x01020304)
+  , konst (bytesN 1) "FIRST" (var "TAG" ! lit 0)
+  , konst uint256 "HALF" (divE (var "LIMIT") (lit 2))
+  , konst uint256 "CONVERTED" (add (conv uint256 (var "TOP")) (lit 1))
+  , immutable Public addressT "creator" Nothing
+  , immutable Public uint256 "start" (Just blockNumber)
+  , immutable Internal u64 "steps" Nothing
+  , stateVar Public uint256 "seenBefore" Nothing
+  ]
+  [ fun "values" [] [("", uint256)] Public Pure
+      [ ret (foldl1 add
+          [ var "LATER", var "WIDE", conv u8 (add (var "NEG") (lit 10)), var "PICK"
+          , conv u8 (var "K"), var "TOP", var "HALF", var "CONVERTED", conv u8 (var "FIRST") ]) ]
+  , fun "wrapped" [] [("", u8)] Public Pure [unchecked [ret (add (var "TOP") (lit 1))]]
+  , fun "stepCount" [] [("", u64)] Public View [ret (st "steps")]
+  ]
+  (Just (ctor [("n", u64)]
+    [ st "seenBefore" =: st "steps"
+    , st "creator" =: sender
+    , st "steps" =: lit 1
+    , decl u64 "i" (lit 0)
+    , while (lt (var "i") (var "n")) [ st "steps" +=: lit 1, var "i" +=: lit 1 ]
+    , ifThen (gt (var "n") (lit 100)) [ st "steps" =: lit 100 ]
+    , unchecked [ st "steps" =: mul (st "steps") (lit 1) ]
+    ]))
+  where
+    konst = constant Internal
+    u8 = uint8
+    i8 = intN 8
+    u64 = uintN 64
+
+-- | @ConstTarget@ de @tests/semantica/test/Constants.t.sol@.
+constTarget :: Scontract
+constTarget = contract "ConstTarget"
+  [ konst u8 "A" (lit 255)
+  , konst u8 "B" (add (var "A") (lit 1))
+  , constant Public u8 "OVER" (add (var "A") (lit 1))
+  , konst u8 "LATER" (add (var "EARLY") (lit 1))
+  , konst u8 "EARLY" (lit 2)
+  , konst u8 "W" (lit 0)
+  , konst uint256 "D" (divE (lit 1) (conv uint256 (var "W")))
+  , konst u8 "H" (lit 200)
+  , konst (uintN 16) "WIDE" (add (var "H") (var "H"))
+  , constant Public u8 "PUB" (lit 42)
+  ]
+  [ pf "overflowAtUse" u8 [ret (var "B")]
+  , pf "overflowInUnchecked" u8 [unchecked [ret (var "B")]]
+  , pf "divisionAtUse" uint256 [ret (var "D")]
+  , pf "narrowOperands" (uintN 16) [ret (var "WIDE")]
+  , pf "declaredLater" u8 [ret (var "LATER")]
+  , pf "unused" u8 [ret (var "EARLY")]
+  ]
+  Nothing
+  where
+    konst = constant Internal
+    u8 = uint8
+    pf n t = fun n [] [("", t)] External Pure
+
+-- | @ImmutTarget@ de @tests/semantica/test/Constants.t.sol@ (o laço [for] como [while]).
+immutTarget :: Scontract
+immutTarget = contract "ImmutTarget"
+  [ stateVar Public uint256 "x" (Just (lit 5))
+  , immutable Public uint256 "fromInit" (Just (add (st "x") (lit 1)))
+  , stateVar Public uint256 "seesLater" (Just (st "later"))
+  , immutable Public uint256 "later" (Just (lit 9))
+  , immutable Public uint256 "assigned" Nothing
+  , immutable Public uint256 "looped" Nothing
+  , stateVar Public uint256 "seenByCallBefore" Nothing
+  , stateVar Public uint256 "seenByCallAfter" Nothing
+  ]
+  [ fun "readAssigned" [] [("", uint256)] Internal View [ret (st "assigned")] ]
+  (Just (ctor [("n", uint256)]
+    [ st "seenByCallBefore" =: callE "readAssigned" []
+    , st "assigned" =: var "n"
+    , st "assigned" +=: lit 1
+    , st "seenByCallAfter" =: callE "readAssigned" []
+    , decl uint256 "i" (lit 0)
+    , while (lt (var "i") (lit 3)) [ st "looped" =: var "i", var "i" +=: lit 1 ]
+    ]))
 
 -- * Elaboração
 

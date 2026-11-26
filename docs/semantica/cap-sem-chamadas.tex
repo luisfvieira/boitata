@@ -161,7 +161,11 @@ estado é $\sigma$, como garante a regra M3.
         traduzidos por $\mathsf{trad}$ e alocados por $\mathsf{aloca}$; structs e arrays são
         aceitos como na chamada [Abi: \texttt{test\_ctorDeepArgs}]). Um argumento inválido
         reverte antes dos inicializadores. Imutáveis são gravadas no storage como as demais
-        variáveis; antes da atribuição, valem o padrão [\texttt{test\_initializationOrder}];
+        variáveis; antes da atribuição, valem o padrão [\texttt{test\_initializationOrder}].
+        Os inicializadores de imutáveis rodam na ordem de declaração, junto com os demais
+        [Constants: \texttt{test\_immutableInitializers}]; no construtor, uma imutável pode
+        ser atribuída várias vezes, e as funções chamadas por ele leem o valor corrente
+        [Constants: \texttt{test\_immutableAssignments}];
   \item no sucesso, o código de $a$ passa a ser $C$. Um revert em qualquer passo deixa o
         estado $\sigma$ inalterado, e a conta não é criada.
 \end{enumerate}

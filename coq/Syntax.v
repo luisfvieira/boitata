@@ -182,11 +182,14 @@ Inductive visibility : Type := Public | External | Internal | Private.
 (** [payable] fica fora do M1, que não modela ether. *)
 Inductive mutability : Type := Pure | View | Nonpayable.
 
+(** [vd_immut]: variável [immutable] (ADR 0015). Constantes não chegam à
+    forma anotada: a elaboração as substitui pelas suas expressões. *)
 Record var_decl : Type := mkVar {
   vd_name : ident;
   vd_type : ty;
   vd_vis : visibility;
-  vd_init : option expr
+  vd_init : option expr;
+  vd_immut : bool
 }.
 
 (** Retornos sem nome recebem nomes ocultos na elaboração. *)
