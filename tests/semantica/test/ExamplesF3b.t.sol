@@ -9,6 +9,7 @@ import {Payroll} from "examples/Payroll.sol";
 import {Catalog} from "examples/Catalog.sol";
 import {FeeVault} from "examples/FeeVault.sol";
 import {Timelock} from "examples/Timelock.sol";
+import {Crowdfund} from "examples/Crowdfund.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -640,5 +641,85 @@ contract ExamplesF3bTimelockTest is Base {
         vm.prank(alice);
         t.setDelay(7);
         require(t.delay() == 7, "delay");
+    }
+}
+
+/// examples/Crowdfund.sol (incremento 7 da F3b): os mesmos valores do grupo "Crowdfund" de
+/// hs/solpbt-core/test/Main.hs.
+contract ExamplesF3bCrowdfundTest is Base {
+    Crowdfund internal c;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+    address internal constant carol = address(0xCA201);
+
+    bytes32 internal constant CONTRIBUTED = keccak256("Contributed(address,uint256,uint256)");
+
+    function setUp() public {
+        vm.deal(alice, 1000);
+        vm.deal(bob, 1000);
+        vm.prank(alice);
+        c = new Crowdfund{value: 7}(payable(carol), 100, 50);
+    }
+
+    function pay(address from, uint256 value, bytes memory callData) internal returns (bool, bytes memory) {
+        vm.prank(from);
+        return address(c).call{value: value}(callData);
+    }
+
+    function test_crowdfundDeploy() public view {
+        require(c.seed() == 7 && address(c).balance == 7, "payable constructor");
+        require(alice.balance == 993, "deployer debited");
+        require(c.beneficiary() == carol && c.goal() == 100 && c.deadline() == 51, "immutables");
+        require(c.held() == 7, "address(this).balance");
+        require(c.status() == 1, "open");
+    }
+
+    function test_crowdfundContribute() public {
+        vm.recordLogs();
+        (bool ok, bytes memory ret) = pay(bob, 30, abi.encodeCall(c.contribute, ()));
+        require(ok && same(ret, abi.encode(uint256(30))), "contribute");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].topics[0] == CONTRIBUTED, "event");
+        require(logs[0].topics[1] == bytes32(uint256(uint160(bob))), "indexed who");
+        require(same(logs[0].data, abi.encode(uint256(30), uint256(30))), "event data");
+        require(c.contributions(bob) == 30 && c.raised() == 30, "credited");
+        require(address(c).balance == 37 && bob.balance == 970, "balances");
+        require(c.balanceOf(bob) == 970 && c.balanceOf(address(c)) == 37, "balanceOf");
+    }
+
+    function test_crowdfundTooSmall() public {
+        (bool ok, bytes memory ret) = pay(bob, 9, abi.encodeCall(c.contribute, ()));
+        require(!ok && same(ret, abi.encodeWithSelector(Crowdfund.TooSmall.selector, 9, 10)), "TooSmall");
+        require(bob.balance == 1000 && address(c).balance == 7, "value refunded");
+    }
+
+    function test_crowdfundContributeFor() public {
+        (bool ok,) = pay(bob, 60, abi.encodeCall(c.contributeFor, (carol)));
+        require(ok, "contributeFor");
+        require(c.contributions(carol) == 60 && c.contributions(bob) == 0, "credited to who");
+        (ok,) = pay(alice, 40, abi.encodeCall(c.contribute, ()));
+        require(ok && c.reached() && c.status() == 2, "goal reached");
+        require(address(c).balance == 107, "balance = seed + raised");
+    }
+
+    function test_crowdfundNonPayable() public {
+        (bool ok, bytes memory ret) = pay(bob, 1, abi.encodeCall(c.reached, ()));
+        require(!ok && ret.length == 0, "view function is not payable");
+        (ok, ret) = pay(bob, 1, abi.encodeCall(c.goal, ()));
+        require(!ok && ret.length == 0, "getter is not payable");
+        require(bob.balance == 1000, "not transferred");
+    }
+
+    function test_crowdfundClosed() public {
+        vm.warp(51);
+        (bool ok, bytes memory ret) = pay(bob, 30, abi.encodeCall(c.contribute, ()));
+        require(!ok && same(ret, abi.encodeWithSelector(Crowdfund.Closed.selector, 51, 51)), "Closed");
+        require(c.status() == 0, "closed");
+    }
+
+    function test_crowdfundAddresses() public {
+        require(c.isBeneficiary(carol) && !c.isBeneficiary(bob), "address payable == address");
+        vm.prank(bob);
+        require(c.payee() == bob, "payable(msg.sender)");
     }
 }

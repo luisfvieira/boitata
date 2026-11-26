@@ -42,6 +42,7 @@ data Call = Call
   { callSender :: Address
   , callEntry :: Entry
   , callArgs :: [Dval]
+  , callValue :: Integer       -- ^ wei enviados; só em funções @payable@ (ADR 0017)
   }
   deriving (Eq, Show)
 
@@ -49,7 +50,9 @@ callEntryName :: Call -> String
 callEntryName = entryName . entrySig . callEntry
 
 callTx :: Call -> TxSpec
-callTx (Call from e args) = CallTx from (entryAddress e) (entryName (entrySig e)) args
+callTx (Call from e args v)
+  | v == 0 = CallTx from (entryAddress e) (entryName (entrySig e)) args
+  | otherwise = CallValueTx from (entryAddress e) (entryName (entrySig e)) args v
 
 -- | Nomes para endereços conhecidos (atores, contratos), usados nos relatórios.
 type Labels = [(Address, String)]
@@ -57,11 +60,13 @@ type Labels = [(Address, String)]
 renderAddr :: Labels -> Address -> String
 renderAddr ls a = maybe (renderAddress a) id (lookup a ls)
 
--- | @alice → MyTokenM1(0xc0000000).transfer(bob, 1)@
+-- | @alice → MyTokenM1(0xc0000000).transfer(bob, 1)@; com valor,
+-- @alice → Fund(0xc0000000).contribute{value: 5}()@.
 renderCall :: Labels -> Call -> String
-renderCall ls (Call from e args) =
+renderCall ls (Call from e args v) =
   renderAddr ls from <> " → " <> entryContract e <> "(" <> renderAddr ls (entryAddress e) <> ")."
-  <> entryName (entrySig e) <> "(" <> intercalate ", " (zipWith (renderArg ls) tys args) <> ")"
+  <> entryName (entrySig e) <> (if v == 0 then "" else "{value: " <> show v <> "}")
+  <> "(" <> intercalate ", " (zipWith (renderArg ls) tys args) <> ")"
   where
     tys = entryParams (entrySig e) <> repeat TBool
 
@@ -70,6 +75,7 @@ renderCall ls (Call from e args) =
 renderArg :: Labels -> Ty -> Dval -> String
 renderArg ls (TMem t) d = renderArg ls t d
 renderArg ls TAddress (DVal (VInt a)) = if a == 0 then "address(0)" else renderAddr ls a
+renderArg ls TAddrPay d = renderArg ls TAddress d
 renderArg _ (TUint n) (DVal (VInt z))
   | z == 2 ^ n - 1 = "type(uint" <> show n <> ").max"
 renderArg ls (TStruct s fs) (DTup ds) =

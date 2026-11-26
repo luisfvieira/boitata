@@ -29,7 +29,11 @@
     Incremento 6 da F3b (ADR 0016): modificadores. A elaboração expande a
     cadeia de modificadores de cada função no corpo dela: [SMod] é uma
     instância de modificador e [SPlace] é o seu [_], que contém o restante da
-    cadeia e o corpo da função. *)
+    cadeia e o corpo da função.
+
+    Incremento 7 da F3b (ADR 0017): ether e [payable]. [address payable]
+    ([TAddrPay]), [msg.value], [address(this)], [e.balance], funções e
+    construtor [payable]. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -44,6 +48,7 @@ Inductive ty : Type :=
 | TInt (n : Z)             (** [intN]; mesmas larguras *)
 | TBytes (m : Z)           (** [bytesM]; bem formado se [M ∈ {1, ..., 32}] *)
 | TAddress
+| TAddrPay                 (** [address payable] *)
 | TMapping (k v : ty)      (** só em storage; [k] é tipo valor *)
 | TEnum (e : ident) (n : Z)            (** enum [E] com [n] membros (tipo valor) *)
 | TStruct (s : ident) (fs : list ty)   (** struct [S] com os tipos dos campos *)
@@ -60,6 +65,7 @@ Section TyInd.
   Hypothesis HInt : forall n, P (TInt n).
   Hypothesis HBytes : forall m, P (TBytes m).
   Hypothesis HAddress : P TAddress.
+  Hypothesis HAddrPay : P TAddrPay.
   Hypothesis HMapping : forall k v, P k -> P v -> P (TMapping k v).
   Hypothesis HEnum : forall e n, P (TEnum e n).
   Hypothesis HStruct : forall s fs, Forall P fs -> P (TStruct s fs).
@@ -74,6 +80,7 @@ Section TyInd.
     | TInt n => HInt n
     | TBytes m => HBytes m
     | TAddress => HAddress
+    | TAddrPay => HAddrPay
     | TMapping k v => HMapping k v (ty_ind' k) (ty_ind' v)
     | TEnum e n => HEnum e n
     | TStruct s fs =>
@@ -111,7 +118,9 @@ Inductive value : Type :=
 (** ** Expressões *)
 
 Inductive env_var : Type :=
-| EvSender | EvTimestamp | EvNumber | EvPrevrandao.
+| EvSender | EvTimestamp | EvNumber | EvPrevrandao
+| EvValue                  (** [msg.value] *)
+| EvThis.                  (** [address(this)] *)
 
 Inductive unop : Type := UNot | UNeg | UBitNot.
 
@@ -142,7 +151,8 @@ Inductive expr : Type :=
 | ECall (f : ident) (args : list expr)                  (** chamada interna *)
 | EToMem (t : ty) (e : expr)        (** cópia para a memória de [e], em storage com tipo [t] *)
 | EStruct (t : ty) (args : list expr)                   (** construtor da struct [t] *)
-| ENew (t : ty) (e : expr).                             (** [new t[](e)] *)
+| ENew (t : ty) (e : expr)                              (** [new t[](e)] *)
+| EBalance (e : expr).                                  (** [e.balance], [e : address] *)
 
 (** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
     são lugares com raiz numa variável (R-LVALUE). *)
@@ -191,8 +201,10 @@ Inductive stmt : Type :=
 
 Inductive visibility : Type := Public | External | Internal | Private.
 
-(** [payable] fica fora do M1, que não modela ether. *)
-Inductive mutability : Type := Pure | View | Nonpayable.
+Inductive mutability : Type := Pure | View | Nonpayable | Payable.
+
+Definition is_payable (m : mutability) : bool :=
+  match m with Payable => true | _ => false end.
 
 (** [vd_immut]: variável [immutable] (ADR 0015). Constantes não chegam à
     forma anotada: a elaboração as substitui pelas suas expressões. *)
@@ -216,7 +228,8 @@ Record fun_decl : Type := mkFun {
 
 Record ctor_decl : Type := mkCtor {
   cd_params : list (ident * ty);
-  cd_body : list stmt
+  cd_body : list stmt;
+  cd_payable : bool
 }.
 
 (** Eventos e erros customizados (ADR 0014). Os tipos dos parâmetros estão
@@ -301,6 +314,7 @@ Section ExprInd.
   Hypothesis HToMem : forall t e, P e -> P (EToMem t e).
   Hypothesis HStruct : forall t args, Forall P args -> P (EStruct t args).
   Hypothesis HNew : forall t e, P e -> P (ENew t e).
+  Hypothesis HBalance : forall e, P e -> P (EBalance e).
 
   Fixpoint expr_ind' (e : expr) : P e :=
     match e with
@@ -335,6 +349,7 @@ Section ExprInd.
               | a :: l' => Forall_cons a (expr_ind' a) (go l')
               end) args)
     | ENew t e1 => HNew t e1 (expr_ind' e1)
+    | EBalance e1 => HBalance e1 (expr_ind' e1)
     end.
 End ExprInd.
 

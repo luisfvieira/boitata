@@ -45,8 +45,9 @@ shrinkSequence actors xs = removals <> pointwise
 
 -- | Remetente trocado por um ator anterior; depois cada argumento reduzido.
 shrinkCall :: [Address] -> Call -> [Call]
-shrinkCall actors c@(Call from e args) =
+shrinkCall actors c@(Call from e args wei) =
   [c {callSender = a} | a <- earlierActors actors from]
+  <> [c {callValue = w} | w <- shrinkIntegral wei]
   <> [ c {callArgs = take i args <> [v'] <> drop (i + 1) args}
      | (i, (t, v)) <- zip [0 ..] (zip (entryParams (entrySig e)) args)
      , v' <- shrinkValue actors t v ]
@@ -62,6 +63,7 @@ shrinkValue _ (TInt _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
 shrinkValue _ (TBytes _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
 shrinkValue _ (TEnum _ _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
 shrinkValue actors TAddress (DVal (VInt a)) = map (DVal . VInt) (earlierActors actors a)
+shrinkValue actors TAddrPay d = shrinkValue actors TAddress d
 shrinkValue _ TBool (DVal (VBool True)) = [DVal (VBool False)]
 shrinkValue actors (TDArray et) (DArr ds) =
   [DArr [] | length ds > 1]
@@ -83,10 +85,11 @@ sequenceCost :: [Address] -> [Call] -> (Int, Integer)
 sequenceCost actors xs = (length xs, sum (map callCost xs))
   where
     rank a = toInteger (length (earlierActors actors a))
-    callCost (Call from e args) =
-      rank from + sum (zipWith argCost (entryParams (entrySig e)) args)
+    callCost (Call from e args v) =
+      rank from + v + sum (zipWith argCost (entryParams (entrySig e)) args)
     argCost (TMem t) d = argCost t d
     argCost TAddress (DVal (VInt a)) = rank a
+    argCost TAddrPay (DVal (VInt a)) = rank a
     argCost _ (DVal (VInt z)) = abs z
     argCost _ (DVal (VBool b)) = if b then 1 else 0
     argCost (TStruct _ fs) (DTup ds) = sum (zipWith argCost fs ds)

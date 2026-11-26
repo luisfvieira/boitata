@@ -231,7 +231,7 @@ fun :: String -> [(String, Ty)] -> [(String, Ty)] -> Visibility -> Mutability ->
 fun = MkFun
 
 ctor :: [(String, Ty)] -> [Stmt] -> Ctor_decl
-ctor = MkCtor
+ctor ps body = MkCtor ps body False
 
 -- | Contrato sem eventos nem erros.
 contract :: String -> [Var_decl] -> [Fun_decl] -> Maybe Ctor_decl -> Contract

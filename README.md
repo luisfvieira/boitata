@@ -23,14 +23,16 @@ Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 n
   ([ADR 0012](docs/decisoes/0012-f3b-memoria.md)), structs e arrays como argumentos e
   retornos de transações ([ADR 0013](docs/decisoes/0013-f3b-abi-valores-profundos.md)) e
   eventos e erros customizados ([ADR 0014](docs/decisoes/0014-f3b-eventos-erros.md)),
-  constantes e imutáveis ([ADR 0015](docs/decisoes/0015-f3b-constantes-imutaveis.md)) e
-  modificadores ([ADR 0016](docs/decisoes/0016-f3b-modificadores.md)).
+  constantes e imutáveis ([ADR 0015](docs/decisoes/0015-f3b-constantes-imutaveis.md)),
+  modificadores ([ADR 0016](docs/decisoes/0016-f3b-modificadores.md)) e ether e `payable`
+  ([ADR 0017](docs/decisoes/0017-f3b-ether-payable.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
   [`AdoptionM1`](examples/AdoptionM1.sol), [`ValueTypes`](examples/ValueTypes.sol),
   [`Registry`](examples/Registry.sol), [`Ledger`](examples/Ledger.sol),
   [`Payroll`](examples/Payroll.sol), [`Catalog`](examples/Catalog.sol),
-  [`FeeVault`](examples/FeeVault.sol) e [`Timelock`](examples/Timelock.sol), com os resultados
+  [`FeeVault`](examples/FeeVault.sol), [`Timelock`](examples/Timelock.sol) e
+  [`Crowdfund`](examples/Crowdfund.sol), com os resultados
   confirmados no EVM.
 - O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs

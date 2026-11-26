@@ -17,6 +17,7 @@ module SolPbt.Core.Examples
   , catalog
   , feeVault
   , timelock
+  , crowdfund
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -37,13 +38,15 @@ module SolPbt.Core.Examples
   , feeVaultSource
     -- ** Modificadores (incremento 6 da F3b)
   , timelockSource
+    -- ** Ether e payable (incremento 7 da F3b)
+  , crowdfundSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
 myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger,
-  payroll, catalog, feeVault, timelock :: Contract
+  payroll, catalog, feeVault, timelock, crowdfund :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
@@ -55,6 +58,7 @@ payroll = elaborated payrollSource
 catalog = elaborated catalogSource
 feeVault = elaborated feeVaultSource
 timelock = elaborated timelockSource
+crowdfund = elaborated crowdfundSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -553,3 +557,59 @@ timelockSource = withModifiers
     [ st "delay" =: var "delay_" ])))
   where
     u64 = uintN 64
+
+-- | @examples/Crowdfund.sol@: construtor @payable@, uma imutável
+-- @address payable@, funções @payable@ (uma com modificador), uma função
+-- interna que lê @msg.value@, @address(this).balance@ e saldos de outras
+-- contas.
+crowdfundSource :: Scontract
+crowdfundSource = withModifiers
+  [ modifier "open" []
+      [ ifThen (ge timestamp (st "deadline")) [revertE "Closed" [timestamp, st "deadline"]]
+      , placeholder ]
+  ]
+  $ withEvents
+  [ event "Contributed" [(addressT, True), (uint256, False), (uint256, False)] ]
+  [ customError "Closed" [uint256, uint256]
+  , customError "TooSmall" [uint256, uint256]
+  ]
+  $ contract "Crowdfund"
+  [ constant Public uint256 "MIN" (lit 10)
+  , immutable Public addressPayable "beneficiary" Nothing
+  , immutable Public uint256 "goal" Nothing
+  , immutable Public uint256 "deadline" Nothing
+  , stateVar Public uint256 "seed" Nothing
+  , stateVar Public uint256 "raised" Nothing
+  , stateVar Public (mapping addressT uint256) "contributions" Nothing
+  ]
+  [ mods [("open", [])] $ fun "contribute" [] [("", uint256)] External Payable
+      [ ifThen (lt msgValue (var "MIN")) [revertE "TooSmall" [msgValue, var "MIN"]]
+      , callS "credit" [sender]
+      , ret (st "raised")
+      ]
+  , mods [("open", [])] $ fun "contributeFor" [("who", addressT)] [] External Payable
+      [ ifThen (lt msgValue (var "MIN")) [revertE "TooSmall" [msgValue, var "MIN"]]
+      , callS "credit" [var "who"]
+      ]
+  , fun "credit" [("who", addressT)] [] Internal Nonpayable
+      [ st "contributions" ! var "who" +=: msgValue
+      , st "raised" +=: msgValue
+      , emit "Contributed" [var "who", msgValue, st "raised"]
+      ]
+  , fun "reached" [] [("", boolT)] Public View [ ret (ge (st "raised") (st "goal")) ]
+  , fun "held" [] [("", uint256)] External View [ ret (balanceE self) ]
+  , fun "balanceOf" [("a", addressT)] [("", uint256)] External View [ ret (balanceE (var "a")) ]
+  , fun "isBeneficiary" [("a", addressT)] [("", boolT)] External View
+      [ ret (eq (var "a") (st "beneficiary")) ]
+  , fun "payee" [] [("", addressPayable)] External View [ ret (payableE sender) ]
+  , fun "status" [] [("", uint256)] External View
+      [ ifThen (callE "reached" []) [ret (lit 2)]
+      , ret (cond (lt timestamp (st "deadline")) (lit 1) (lit 0))
+      ]
+  ]
+  (Just (payableCtor (ctor [("beneficiary_", addressPayable), ("goal_", uint256), ("duration", uint256)]
+    [ st "beneficiary" =: var "beneficiary_"
+    , st "goal" =: var "goal_"
+    , st "deadline" =: add timestamp (var "duration")
+    , st "seed" =: msgValue
+    ])))

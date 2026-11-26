@@ -35,7 +35,8 @@ Definition storage : Type := SMap.t sval.
 
 Record account : Type := mkAccount {
   acc_code : option ident;   (** [None]: sem código (EOA, ou contrato em construção) *)
-  acc_store : storage
+  acc_store : storage;
+  acc_balance : Z            (** saldo em wei (ADR 0017) *)
 }.
 
 (** $\sigma = A : \mathit{Addr} \rightharpoonup \mathit{acc}$. *)
@@ -47,12 +48,13 @@ Record block : Type := mkBlock {
   blk_prevrandao : Z
 }.
 
-(** $\Phi = \langle \mathit{this}, C, \mathit{sender}, \mathit{blk} \rangle$; [value] e
-    [static] ficam para depois do M1. *)
+(** $\Phi = \langle \mathit{this}, C, \mathit{sender}, \mathit{value}, \mathit{blk}
+    \rangle$; [static] fica para as chamadas externas. *)
 Record frame : Type := mkFrame {
   fr_this : Z;
   fr_contract : contract;
   fr_sender : Z;
+  fr_value : Z;
   fr_block : block
 }.
 
@@ -184,6 +186,8 @@ Definition env_value (F : frame) (a : env_var) : value :=
   | EvTimestamp => VInt (blk_timestamp (fr_block F))
   | EvNumber => VInt (blk_number (fr_block F))
   | EvPrevrandao => VInt (blk_prevrandao (fr_block F))
+  | EvValue => VInt (fr_value F)
+  | EvThis => VInt (fr_this F)
   end.
 
 (** ** Operações de storage *)
@@ -496,7 +500,8 @@ Definition update_storage (sg : state) (a : Z) (s : ident) (ks : list selector)
           match update_sv sv ks f with
           | Some sv' =>
               Some (ZMap.set sg a (mkAccount (acc_code acc)
-                                             (SMap.set (acc_store acc) s sv')))
+                                             (SMap.set (acc_store acc) s sv')
+                                             (acc_balance acc)))
           | None => None
           end
       | None => None
@@ -1082,9 +1087,10 @@ Fixpoint getter_read (t : ty) (sv : sval) (ds : list dval) : option (xres (list 
 
 (** ** Transações *)
 
+(** Cada transação leva um valor [v] em wei (ADR 0017). *)
 Inductive tx : Type :=
-| TxCall (from to : Z) (f : ident) (args : list dval) (b : block)
-| TxDeploy (from addr : Z) (c : ident) (args : list dval) (b : block).
+| TxCall (from to : Z) (f : ident) (args : list dval) (v : Z) (b : block)
+| TxDeploy (from addr : Z) (c : ident) (args : list dval) (v : Z) (b : block).
 
 Inductive tx_result : Type :=
 | TxSuccess (rets : list dval) (log : list log_entry)
@@ -1113,6 +1119,52 @@ Proof. intros. unfold has_code. now rewrite H, H0. Qed.
 
 Definition set_code (sg : state) (a : Z) (c : ident) : state :=
   match ZMap.get sg a with
-  | Some acc => ZMap.set sg a (mkAccount (Some c) (acc_store acc))
+  | Some acc => ZMap.set sg a (mkAccount (Some c) (acc_store acc) (acc_balance acc))
   | None => sg
   end.
+
+(** ** Saldos (ADR 0017)
+
+    [saldo(σ, a)]: uma conta ausente tem saldo 0. *)
+Definition balance_of (sg : state) (a : Z) : Z :=
+  match ZMap.get sg a with
+  | Some acc => acc_balance acc
+  | None => 0
+  end.
+
+(** Uma conta ausente passa a existir como EOA, sem código e sem storage. *)
+Definition set_balance (sg : state) (a : Z) (n : Z) : state :=
+  match ZMap.get sg a with
+  | Some acc => ZMap.set sg a (mkAccount (acc_code acc) (acc_store acc) n)
+  | None => ZMap.set sg a (mkAccount None SMap.empty n)
+  end.
+
+(** [transfere(σ, a_o, a, v)]: para si mesmo, os saldos não mudam
+    [Calls: test_selfPay]. *)
+Definition transfer (sg : state) (from to : Z) (v : Z) : state :=
+  let sg1 := set_balance sg from (balance_of sg from - v) in
+  set_balance sg1 to (balance_of sg1 to + v).
+
+(** O valor cabe em [uint256], o remetente tem saldo, e o saldo do destino
+    continua cabendo em [uint256]. A última condição nunca falha numa rede
+    real (todo o ether existente é muito menor que [2^256] wei); ela mantém
+    todo saldo em [uint256] sem modelar o total de ether. *)
+Definition value_ok (sg : state) (from to v : Z) : bool :=
+  fits_uint 256 v && (v <=? balance_of sg from) && fits_uint 256 (balance_of sg to + v).
+
+(** Uma entrada não [payable] rejeita valor. *)
+Definition payable_ok (v : Z) (p : bool) : bool := (v =? 0) || p.
+
+Definition ctor_payable (C : contract) : bool :=
+  match c_ctor C with Some cd => cd_payable cd | None => false end.
+
+Definition call_valid (sg : state) (from to v : Z) (b : block) : bool :=
+  tx_valid_common sg from b && valid_addr to && value_ok sg from to v.
+
+Definition deploy_valid (sg : state) (from a v : Z) (b : block) : bool :=
+  tx_valid_common sg from b && valid_addr a && negb (has_code sg a) && value_ok sg from a v.
+
+(** A conta do contrato em construção: o saldo que [a] já tinha mais o
+    valor transferido, e o storage com os valores padrão. *)
+Definition new_account (sg : state) (a : Z) (C : contract) : state :=
+  ZMap.set sg a (mkAccount None (default_storage (c_vars C)) (balance_of sg a)).

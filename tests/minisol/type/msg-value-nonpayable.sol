@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
-// solc: error can only be used in payable public functions
+// solc: error "msg.value" and "callvalue()" can only be used in payable public functions
 // minisol: reject type
-// msg.value em função pública não payable.
+// msg.value em função pública que não é payable.
 pragma solidity ^0.8.0;
 
-contract C { uint x; function f() public { x = msg.value; } }
+contract C { function f() public returns (uint) { return msg.value; } }

@@ -74,7 +74,9 @@ construtores de struct, retornos e atribuições a lugares que não estão em st
 \noindent Os valores do ambiente são: $\mathsf{amb}_\Phi(\sx{sender}) = \Phi.\mathit{sender}$,
 $\mathsf{amb}_\Phi(\sx{value}) = \Phi.\mathit{value}$, $\mathsf{amb}_\Phi(\sx{this}) =
 \Phi.\mathit{this}$, e $\sx{timestamp}$, $\sx{number}$ e $\sx{prevrandao}$ vêm de
-$\Phi.\mathit{blk}$.
+$\Phi.\mathit{blk}$. Uma função interna lê o $\sx{value}$ do quadro em que é chamada [Ether:
+\texttt{test\_internalReadsValue}]. Em E-Bal, uma conta inexistente tem saldo 0 [Ether:
+\texttt{test\_balanceOfAddress}].
 
 \begin{mathpar}
 \inferrule*[right=E-Un]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma' \rangle}{\Phi \vdash \langle \ominus_{\mathsf{m}, \tau}\, e \mid \rho, \Sigma \rangle \Downarrow \langle \mathsf{un}_{\mathsf{m}}(\ominus, \tau, v) \mid \Sigma' \rangle}

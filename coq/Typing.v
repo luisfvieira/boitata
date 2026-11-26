@@ -30,7 +30,7 @@ Definition mut_le (m1 m2 : mut) : bool := Nat.leb (mut_rank m1) (mut_rank m2).
 
 (** $\overline{\mu_d}$ *)
 Definition mut_of (m : mutability) : mut :=
-  match m with Pure => MPure | View => MView | Nonpayable => MMut end.
+  match m with Pure => MPure | View => MView | Nonpayable | Payable => MMut end.
 
 (** ** Contextos *)
 
@@ -62,8 +62,8 @@ Definition mode_of (unck : bool) : mode := if unck then Wrap else Chk.
 
 Definition env_ty (a : env_var) : ty :=
   match a with
-  | EvSender => TAddress
-  | EvTimestamp | EvNumber | EvPrevrandao => TUint 256
+  | EvSender | EvThis => TAddress
+  | EvTimestamp | EvNumber | EvPrevrandao | EvValue => TUint 256
   end.
 
 (** T-IdxB: um índice literal de [bytesM] precisa ser menor que [M]. *)
@@ -149,7 +149,7 @@ Definition ext_only (v : visibility) : bool :=
 Definition fun_eff (C : contract) (f : ident) : bool :=
   match find_fun (c_funs C) f with
   | Some fd =>
-      match fd_mut fd with Nonpayable => true | _ => false end
+      match fd_mut fd with Nonpayable | Payable => true | _ => false end
       || existsb (fun p => is_mem (snd p)) (fd_params fd)
   | None => false
   end.
@@ -157,7 +157,8 @@ Definition fun_eff (C : contract) (f : ident) : bool :=
 Fixpoint eff (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => false
-  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1 =>
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1
+  | EBalance e1 =>
       eff C e1
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2
   | EArrIdx e1 e2 =>
@@ -174,7 +175,7 @@ Fixpoint est (e : expr) : bool :=
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EByteAt _ e1 e2 => est e1 && est e2
   | ECond e0 e1 e2 => est e0 && est e1 && est e2
   | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ | ELength _ | ECall _ _
-  | EToMem _ _ | EStruct _ _ | ENew _ _ => false
+  | EToMem _ _ | EStruct _ _ | ENew _ _ | EBalance _ => false
   end.
 
 (** R-EFFECTS num grupo: no máximo um membro com efeito, e, se houver um,
@@ -188,7 +189,8 @@ Definition group_ok (C : contract) (g : list expr) : bool :=
 Fixpoint effects_ok (C : contract) (e : expr) : bool :=
   match e with
   | ELit _ _ | EVar _ | EState _ | EEnv _ => true
-  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1 =>
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1
+  | EBalance e1 =>
       effects_ok C e1
   | EBin _ _ _ e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2 | EArrIdx e1 e2 =>
       group_ok C [e1; e2] && effects_ok C e1 && effects_ok C e2
@@ -313,6 +315,10 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     mem_ok (TDArray et) = true ->
     has_type C u G e (TUint 256) mu ->
     has_type C u G (ENew et e) (TMem (TDArray et)) mu
+(** T-Bal: ler um saldo é [view]. *)
+| T_Balance : forall e mu,
+    has_type C u G e TAddress mu ->
+    has_type C u G (EBalance e) (TUint 256) (mut_join mu MView)
 
 with args_typed (C : contract) (u : bool) (G : tenv)
   : list expr -> list ty -> mut -> Prop :=
@@ -581,20 +587,67 @@ Definition param_ty_ok (vis : visibility) (t : ty) : bool :=
 
 Definition ret_ty_ok (vis : visibility) (t : ty) : bool := decl0_ok t.
 
+(** [usaval]: o comando contém sintaticamente [msg.value] (F-Fun, item 6). A
+    verificação não atravessa chamadas; os modificadores já estão expandidos
+    no corpo, inclusive os argumentos deles ([type/msg-value-modifier-arg]). *)
+Fixpoint e_uses_value (e : expr) : bool :=
+  match e with
+  | EEnv EvValue => true
+  | ELit _ _ | EVar _ | EState _ | EEnv _ => false
+  | EUn _ _ _ e1 | EConv _ _ e1 | EField e1 _ | ELength e1 | EToMem _ e1 | ENew _ e1
+  | EBalance e1 => e_uses_value e1
+  | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2
+  | EArrIdx e1 e2 => e_uses_value e1 || e_uses_value e2
+  | ECond e0 e1 e2 => e_uses_value e0 || e_uses_value e1 || e_uses_value e2
+  | ECall _ args | EStruct _ args => existsb e_uses_value args
+  end.
+
+Definition o_uses_value (o : option expr) : bool :=
+  match o with Some e => e_uses_value e | None => false end.
+
+Fixpoint s_uses_value (s : stmt) : bool :=
+  match s with
+  | SDecl _ _ o | SReturn o => o_uses_value o
+  | SAssign lv e => e_uses_value lv || e_uses_value e
+  | SCall _ args | SEmit _ args | SRevertErr _ args => existsb e_uses_value args
+  | SBlock ss | SUnchecked ss | SPlace ss => existsb s_uses_value ss
+  | SIf e s1 s2 => e_uses_value e || s_uses_value s1 || s_uses_value s2
+  | SWhile e s1 => e_uses_value e || s_uses_value s1
+  | SBreak | SContinue | SRevert _ => false
+  | SRequire e _ | SAssert e => e_uses_value e
+  | SDelete lv | SPop lv => e_uses_value lv
+  | SPush lv o => e_uses_value lv || o_uses_value o
+  | SRequireErr e _ args => e_uses_value e || existsb e_uses_value args
+  | SMod _ args body => existsb e_uses_value args || existsb s_uses_value body
+  end.
+
+(** F-Fun, item 6, e as funções [payable]: só funções [public] e
+    [external] são [payable] ([type/internal-payable]), e uma função
+    [public]/[external] que não é [payable] não usa [msg.value]
+    ([type/msg-value-nonpayable]). Funções internas podem ler [msg.value]
+    ([Ether: test_internalReadsValue]). *)
+Definition fun_value_ok (fd : fun_decl) : bool :=
+  (negb (is_payable (fd_mut fd)) || is_external (fd_vis fd)) &&
+  (negb (is_external (fd_vis fd)) || is_payable (fd_mut fd)
+   || negb (existsb s_uses_value (fd_body fd))).
+
 (** F-Fun. No M1, no máximo um retorno (sem tuplas). *)
 Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
   names_ok P C (fd_params fd ++ fd_rets fd) /\
   Forall (fun p => param_ty_ok (fd_vis fd) (snd p) = true) (fd_params fd) /\
   Forall (fun p => ret_ty_ok (fd_vis fd) (snd p) = true) (fd_rets fd) /\
   List.length (fd_rets fd) <= 1 /\
+  fun_value_ok fd = true /\
   exists G' mu,
     wt_stmts P C (mkK (fd_rets fd) false false false None)
       (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) G' mu /\
     mut_le mu (mut_of (fd_mut fd)) = true.
 
-(** F-Ctor: como uma função [public] sem retornos, não [payable]. *)
+(** F-Ctor: como uma função [public] sem retornos; um construtor que não é
+    [payable] não usa [msg.value] ([type/msg-value-ctor-nonpayable]). *)
 Definition wt_ctor (P : program) (C : contract) (cd : ctor_decl) : Prop :=
   params_ok P C (cd_params cd) /\
+  (cd_payable cd || negb (existsb s_uses_value (cd_body cd))) = true /\
   exists G' mu,
     wt_stmts P C (mkK [] false false true None) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
 

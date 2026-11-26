@@ -138,20 +138,30 @@ endereço novo $a$, com argumentos $\vec d$ do construtor. A derivação de ende
 
 \paragraph{Validade.} Uma transação é \emph{inválida}, e não altera o estado, se $a_o$ tem
 código, se $\mathsf{saldo}(\sigma, a_o) < v$, ou, na implantação, se $a$ já tem código. Taxas
-de gás e \emph{nonces} não são modelados.
+de gás e \emph{nonces} não são modelados. A formalização também considera inválida a
+transação em que $\mathsf{saldo}(\sigma, a) + v \geq 2^{256}$: numa rede real isso não
+acontece, porque todo o ether existente é muito menor que $2^{256}$ wei, e a condição mantém
+todo saldo em \texttt{uint256} sem modelar o total de ether (ADR~0017).
 
 \paragraph{Chamada.} $\vdash_{\mathsf{msg}} \langle a_o, a, v, \delta, \kwm{false}, \mathit{blk}
 \mid \sigma \rangle \Downarrow \langle \mathit{res} \mid \sigma' \rangle$. Com
 $\sx{ok}(\vec\tau_r, \vec d_r)$, a transação termina com sucesso, devolve $\vec d_r$ e o novo
 estado é $\sigma'$. Com $\sx{falha}(\varepsilon)$, a transação reverte com $\varepsilon$ e o
-estado é $\sigma$, como garante a regra M3.
+estado é $\sigma$, como garante a regra M3: o valor volta ao remetente [Ether:
+\texttt{test\_revertRefundsValue}]. O valor é transferido antes de o código rodar, de modo
+que \texttt{msg.value} é $v$ e \texttt{address(this).balance} já o inclui [Ether:
+\texttt{test\_payableValue}]; uma função que não é \kw{payable} rejeita valor sem dados de
+revert [Ether: \texttt{test\_nonPayableRejectsValue}].
 
 \paragraph{Implantação.} Executa-se o seguinte, a partir de $\sigma$:
 \begin{enumerate}[nosep]
   \item cria-se a conta $a$ com código $\bot$ (em construção), saldo
         $\mathsf{saldo}(\sigma, a) + v$ (já transferido de $a_o$) e storage com o valor padrão de
         cada variável de estado;
-  \item se $v > 0$ e o construtor não é \kw{payable}, a implantação reverte;
+  \item se $v > 0$ e o construtor não é \kw{payable} (inclusive o construtor implícito), a
+        implantação reverte sem dados [Ether: \texttt{test\_ctorValueRejected}]. Com um
+        construtor \kw{payable}, \texttt{address(this).balance} já inclui $v$ nos
+        inicializadores e no corpo [Ether: \texttt{test\_payableCtorBalance}];
   \item com $\Phi = \langle a, C, a_o, v, \kwm{false}, \mathit{blk} \rangle$ e um heap vazio
         compartilhado pelos passos seguintes, executam-se os inicializadores das variáveis de
         estado \emph{na ordem de declaração}, como atribuições $s := e_s$. Um inicializador

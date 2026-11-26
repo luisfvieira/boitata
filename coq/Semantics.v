@@ -169,6 +169,15 @@ Inductive eval_expr (F : frame)
 | E_NewRev : forall rho sg t e err sg1,
     eval_expr F rho sg e (XRev err) sg1 ->
     eval_expr F rho sg (ENew t e) (XRev err) sg1
+(** [e.balance]: o saldo corrente da conta [e] [Ether: test_balanceOfAddress];
+    o do próprio contrato já inclui o valor da transação
+    [Ether: test_payableValue]. *)
+| E_Balance : forall rho sg e a sg1,
+    eval_expr F rho sg e (XOk (VInt a)) sg1 ->
+    eval_expr F rho sg (EBalance e) (XOk (VInt (balance_of (ms_st sg1) a))) sg1
+| E_BalanceRev : forall rho sg e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    eval_expr F rho sg (EBalance e) (XRev err) sg1
 
 with eval_place (F : frame)
   : locals -> mstate -> expr -> xres place -> mstate -> Prop :=
@@ -542,119 +551,155 @@ Inductive exec_ctor (F : frame) : mstate -> option ctor_decl -> list value
 
 (** ** Transações
 
-    Chamada (regras M2–M4 a partir de uma EOA, sem valor) e implantação. Em
-    todo revert, o estado final é o estado *anterior* à transação. Cada
-    transação começa com um heap vazio, que some no fim dela. Os argumentos
-    são valores profundos, validados ([dvals_ok]) e alocados no heap
-    ([alloc_args]); os retornos são lidos de volta ([prof_rets], ADR 0013).
-    Os argumentos do construtor são alocados depois dos inicializadores: a
-    ordem não é observável, porque endereços de memória não são. *)
+    Chamada (regras M2–M4 a partir de uma EOA) e implantação. O valor [v] é
+    transferido do remetente para o destino antes de o código rodar
+    ([transfer], ADR 0017). Uma entrada não [payable] rejeita valor
+    [Ether: test_nonPayableRejectsValue, test_ctorValueRejected]. Em todo
+    revert, o estado final é o estado *anterior* à transação, inclusive os
+    saldos [Ether: test_revertRefundsValue]. Cada transação começa com um heap
+    vazio, que some no fim dela. Os argumentos são valores profundos,
+    validados ([dvals_ok]) e alocados no heap ([alloc_args]); os retornos são
+    lidos de volta ([prof_rets], ADR 0013). Os argumentos do construtor são
+    alocados depois dos inicializadores: a ordem não é observável, porque
+    endereços de memória não são. *)
 
 Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
-| Tx_CallInvalid : forall sg from to f args b,
-    tx_valid_common sg from b && valid_addr to = false ->
-    exec_tx P sg (TxCall from to f args b) TxInvalid sg
+| Tx_CallInvalid : forall sg from to f args v b,
+    call_valid sg from to v b = false ->
+    exec_tx P sg (TxCall from to f args v b) TxInvalid sg
 (** M2: destino sem código. *)
-| Tx_NoCode : forall sg from to f args b,
-    tx_valid_common sg from b && valid_addr to = true ->
+| Tx_NoCode : forall sg from to f args v b,
+    call_valid sg from to v b = true ->
     has_code sg to = false ->
-    exec_tx P sg (TxCall from to f args b) (TxSuccess [] []) sg
+    exec_tx P sg (TxCall from to f args v b) (TxSuccess [] []) (transfer sg from to v)
 (** M3: função [public]/[external]. *)
-| Tx_Fun : forall sg from to f args b acc cn C fd vs h0 rets sg',
-    tx_valid_common sg from b && valid_addr to = true ->
+| Tx_Fun : forall sg from to f args v b acc cn C fd vs h0 rets sg',
+    call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntFun fd) ->
+    payable_ok v (is_payable (fd_mut fd)) = true ->
     dvals_ok (fd_params fd) args = true ->
     alloc_args (fd_params fd) args empty_heap = (vs, h0) ->
-    call_fun (mkFrame to C from b) (mkMS h0 sg []) f vs (XOk rets) sg' ->
-    exec_tx P sg (TxCall from to f args b)
+    call_fun (mkFrame to C from v b) (mkMS h0 (transfer sg from to v) []) f vs (XOk rets) sg' ->
+    exec_tx P sg (TxCall from to f args v b)
       (TxSuccess (prof_rets (ms_heap sg') (fd_rets fd) rets) (ms_log sg')) (ms_st sg')
-| Tx_FunRev : forall sg from to f args b acc cn C fd vs h0 err sg',
-    tx_valid_common sg from b && valid_addr to = true ->
+| Tx_FunRev : forall sg from to f args v b acc cn C fd vs h0 err sg',
+    call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntFun fd) ->
+    payable_ok v (is_payable (fd_mut fd)) = true ->
     dvals_ok (fd_params fd) args = true ->
     alloc_args (fd_params fd) args empty_heap = (vs, h0) ->
-    call_fun (mkFrame to C from b) (mkMS h0 sg []) f vs (XRev err) sg' ->
-    exec_tx P sg (TxCall from to f args b) (TxReverted err) sg
+    call_fun (mkFrame to C from v b) (mkMS h0 (transfer sg from to v) []) f vs (XRev err) sg' ->
+    exec_tx P sg (TxCall from to f args v b) (TxReverted err) sg
 (** Argumentos que não decodificam para os tipos do chamado. *)
-| Tx_FunBadArgs : forall sg from to f args b acc cn C fd,
-    tx_valid_common sg from b && valid_addr to = true ->
+| Tx_FunBadArgs : forall sg from to f args v b acc cn C fd,
+    call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntFun fd) ->
+    payable_ok v (is_payable (fd_mut fd)) = true ->
     dvals_ok (fd_params fd) args = false ->
-    exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
+    exec_tx P sg (TxCall from to f args v b) (TxReverted RNone) sg
+(** Valor enviado a uma função que não é [payable]. *)
+| Tx_NotPayable : forall sg from to f args v b acc cn C fd,
+    call_valid sg from to v b = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntFun fd) ->
+    payable_ok v (is_payable (fd_mut fd)) = false ->
+    exec_tx P sg (TxCall from to f args v b) (TxReverted RNone) sg
 (** M4: getter ([getter_read]); um revert não altera o estado. *)
-| Tx_Getter : forall sg from to f args b acc cn C vd sv vs,
-    tx_valid_common sg from b && valid_addr to = true ->
+| Tx_Getter : forall sg from to f args v b acc cn C vd sv vs,
+    call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntGetter vd) ->
+    (v =? 0) = true ->
     read_storage sg to (vd_name vd) [] = Some sv ->
     getter_read (vd_type vd) sv args = Some (XOk vs) ->
-    exec_tx P sg (TxCall from to f args b) (TxSuccess vs []) sg
-| Tx_GetterRev : forall sg from to f args b acc cn C vd sv err,
-    tx_valid_common sg from b && valid_addr to = true ->
+    exec_tx P sg (TxCall from to f args v b) (TxSuccess vs []) sg
+| Tx_GetterRev : forall sg from to f args v b acc cn C vd sv err,
+    call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = Some (EntGetter vd) ->
+    (v =? 0) = true ->
     read_storage sg to (vd_name vd) [] = Some sv ->
     getter_read (vd_type vd) sv args = Some (XRev err) ->
-    exec_tx P sg (TxCall from to f args b) (TxReverted err) sg
-(** Sem entrada com esse nome (no M1 não há [fallback]). *)
-| Tx_NoEntry : forall sg from to f args b acc cn C,
-    tx_valid_common sg from b && valid_addr to = true ->
+    exec_tx P sg (TxCall from to f args v b) (TxReverted err) sg
+(** Getters não são [payable] [Calls: test_value]. *)
+| Tx_GetterValue : forall sg from to f args v b acc cn C vd,
+    call_valid sg from to v b = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = Some (EntGetter vd) ->
+    (v =? 0) = false ->
+    exec_tx P sg (TxCall from to f args v b) (TxReverted RNone) sg
+(** Sem entrada com esse nome (ainda não há [receive] nem [fallback]). *)
+| Tx_NoEntry : forall sg from to f args v b acc cn C,
+    call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = None ->
-    exec_tx P sg (TxCall from to f args b) (TxReverted RNone) sg
+    exec_tx P sg (TxCall from to f args v b) (TxReverted RNone) sg
 (** Implantação. *)
-| Tx_DeployInvalid : forall sg from a c args b,
-    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = false ->
-    exec_tx P sg (TxDeploy from a c args b) TxInvalid sg
-| Tx_DeployUnknown : forall sg from a c args b,
-    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+| Tx_DeployInvalid : forall sg from a c args v b,
+    deploy_valid sg from a v b = false ->
+    exec_tx P sg (TxDeploy from a c args v b) TxInvalid sg
+| Tx_DeployUnknown : forall sg from a c args v b,
+    deploy_valid sg from a v b = true ->
     find_contract P c = None ->
-    exec_tx P sg (TxDeploy from a c args b) TxInvalid sg
-| Tx_DeployBadArgs : forall sg from a c args b C,
-    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    exec_tx P sg (TxDeploy from a c args v b) TxInvalid sg
+| Tx_DeployBadArgs : forall sg from a c args v b C,
+    deploy_valid sg from a v b = true ->
     find_contract P c = Some C ->
+    payable_ok v (ctor_payable C) = true ->
     dvals_ok (ctor_params C) args = false ->
-    exec_tx P sg (TxDeploy from a c args b) (TxReverted RNone) sg
-| Tx_Deploy : forall sg from a c args b C sg1 vs h1 sg2,
-    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    exec_tx P sg (TxDeploy from a c args v b) (TxReverted RNone) sg
+| Tx_DeployNotPayable : forall sg from a c args v b C,
+    deploy_valid sg from a v b = true ->
     find_contract P c = Some C ->
+    payable_ok v (ctor_payable C) = false ->
+    exec_tx P sg (TxDeploy from a c args v b) (TxReverted RNone) sg
+| Tx_Deploy : forall sg from a c args v b C sg1 vs h1 sg2,
+    deploy_valid sg from a v b = true ->
+    find_contract P c = Some C ->
+    payable_ok v (ctor_payable C) = true ->
     dvals_ok (ctor_params C) args = true ->
-    exec_inits (mkFrame a C from b)
-      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
+    exec_inits (mkFrame a C from v b)
+      (mkMS empty_heap (new_account (transfer sg from a v) a C) [])
       (c_vars C) (XOk tt) sg1 ->
     alloc_args (ctor_params C) args (ms_heap sg1) = (vs, h1) ->
-    exec_ctor (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs (XOk tt) sg2 ->
-    exec_tx P sg (TxDeploy from a c args b) (TxSuccess [] (ms_log sg2)) (set_code (ms_st sg2) a c)
-| Tx_DeployInitRev : forall sg from a c args b C err sg1,
-    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    exec_ctor (mkFrame a C from v b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs (XOk tt) sg2 ->
+    exec_tx P sg (TxDeploy from a c args v b) (TxSuccess [] (ms_log sg2)) (set_code (ms_st sg2) a c)
+| Tx_DeployInitRev : forall sg from a c args v b C err sg1,
+    deploy_valid sg from a v b = true ->
     find_contract P c = Some C ->
+    payable_ok v (ctor_payable C) = true ->
     dvals_ok (ctor_params C) args = true ->
-    exec_inits (mkFrame a C from b)
-      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
+    exec_inits (mkFrame a C from v b)
+      (mkMS empty_heap (new_account (transfer sg from a v) a C) [])
       (c_vars C) (XRev err) sg1 ->
-    exec_tx P sg (TxDeploy from a c args b) (TxReverted err) sg
-| Tx_DeployCtorRev : forall sg from a c args b C sg1 vs h1 err sg2,
-    tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
+    exec_tx P sg (TxDeploy from a c args v b) (TxReverted err) sg
+| Tx_DeployCtorRev : forall sg from a c args v b C sg1 vs h1 err sg2,
+    deploy_valid sg from a v b = true ->
     find_contract P c = Some C ->
+    payable_ok v (ctor_payable C) = true ->
     dvals_ok (ctor_params C) args = true ->
-    exec_inits (mkFrame a C from b)
-      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
+    exec_inits (mkFrame a C from v b)
+      (mkMS empty_heap (new_account (transfer sg from a v) a C) [])
       (c_vars C) (XOk tt) sg1 ->
     alloc_args (ctor_params C) args (ms_heap sg1) = (vs, h1) ->
-    exec_ctor (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs (XRev err) sg2 ->
-    exec_tx P sg (TxDeploy from a c args b) (TxReverted err) sg.
+    exec_ctor (mkFrame a C from v b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs (XRev err) sg2 ->
+    exec_tx P sg (TxDeploy from a c args v b) (TxReverted err) sg.

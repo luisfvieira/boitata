@@ -29,11 +29,11 @@ Proof. intros. apply dfits_ge. pose proof (dsizes_nonneg ds). lia. Qed.
 (** O fuel extra que uma alocação ou cópia cobra ([afford]). *)
 Ltac extra_fuel :=
   match goal with
-  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) (TxSuccess ?ds _, _) =>
+  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _ _)) (TxSuccess ?ds _, _) =>
       constr:((Z.to_nat (dsizes args) + Z.to_nat (dsizes ds))%nat)
-  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) _ =>
+  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _ _)) _ =>
       constr:(Z.to_nat (dsizes args))
-  | |- eventually (fun m => interp_tx m _ _ (TxDeploy _ _ _ ?args _)) _ =>
+  | |- eventually (fun m => interp_tx m _ _ (TxDeploy _ _ _ ?args _ _)) _ =>
       constr:(Z.to_nat (dsizes args))
   | H : read_storage _ _ _ _ = Some ?sv
     |- eventually (fun m => eval_e m _ _ _ (EToMem ?t _)) _ =>

@@ -172,10 +172,15 @@ categoria. Elas incluem também restrições verificadas contra o \texttt{solc}~
   \item Conversões entre inteiros e $\tbytes{M}$ exigem a mesma largura e sinal ausente:
         \texttt{int16} $\not\conve$ \texttt{bytes2}.
   \item Enums convertem só de e para inteiros sem sinal (P3).
-  \item $\sx{payable}(e)$ é uma forma à parte: aceita $e : \alpha \in \mathcal{A}$ e produz
-        $\taddrp$. O \texttt{solc} também aceita \texttt{payable(c)} para contratos com
-        \texttt{receive}; o MiniSol exige \texttt{payable(address(c))}
-        (\rref{R-PAYABLE-CONTRACT}).
+  \item $\sx{payable}(e)$ é uma forma à parte: aceita $e : \alpha \in \mathcal{A}$ ou o
+        literal 0 e produz $\taddrp$; outros literais e inteiros não convertem
+        (\texttt{type/payable-literal}, \texttt{type/payable-from-uint160}). O \texttt{solc}
+        também aceita \texttt{payable(c)} para contratos com \texttt{receive}; o MiniSol exige
+        \texttt{payable(address(c))} (\rref{R-PAYABLE-CONTRACT}).
+  \item $\taddrp$ converte implicitamente para $\taddr$ (CI-Pay), e não o contrário
+        (\texttt{type/address-to-payable}); de $\taddrp$, só há conversão explícita para
+        $\taddr$ (\texttt{type/payable-to-uint160}). A chave de um mapeamento não pode ser
+        $\taddrp$ (\texttt{type/payable-mapping-key}).
 \end{itemize}
 
 \subsection{Operadores}
