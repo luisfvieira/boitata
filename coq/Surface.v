@@ -31,12 +31,17 @@
       [SsPlaceholder].
 
     - [address payable] é [SyAddrPay] e [payable(e)] é [SxPayable];
-      [address(this)] chega como [SxEnv EvThis] (o [this] sozinho tem tipo
-      de contrato, que ainda não está no fragmento); [e.balance] é
+      [address(this)] chega como [SxEnv EvThis]; [e.balance] é
       [SxBalance]; o construtor pode ser [payable] ([sk_payable]).
 
+    - tipos de contrato são [SyNamed D], com [D] um contrato ou uma interface
+      do programa; uma interface é um [scontract] com [sc_iface] e só
+      funções [external] sem corpo; [this] é [SxThis]; [D(a)] é
+      [SxConv (SyNamed D) a]; a chamada externa é [SxExt] (expressão) ou
+      [SsExt] (comando).
+
     O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5,
-    6 e 7 da F3b).
+    6, 7 e 8a da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -88,7 +93,10 @@ Inductive sexpr : Type :=
         constantes de [e] já substituídas; só a elaboração produz este
         construtor (ADR 0015) *)
 | SxPayable (e : sexpr)                  (** [payable(e)] *)
-| SxBalance (e : sexpr).                 (** [e.balance] *)
+| SxBalance (e : sexpr)                  (** [e.balance] *)
+| SxThis                                 (** [this], de tipo [contract C] (ADR 0018) *)
+| SxExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr).
+    (** [e0.f{value: ev}(args)]: chamada externa *)
 
 (** ** Comandos *)
 
@@ -117,7 +125,9 @@ Inductive sstmt : Type :=
 | SsMod (ps : list (ident * sty)) (args : list sexpr) (body : list sstmt)
     (** instância de modificador com o [_] já substituído; só a elaboração
         produz este construtor e o seguinte (ADR 0016) *)
-| SsPlace (ss : list sstmt).               (** o [_] substituído pelo restante da cadeia *)
+| SsPlace (ss : list sstmt)                (** o [_] substituído pelo restante da cadeia *)
+| SsExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr).
+    (** chamada externa como comando *)
 
 (** ** Declarações *)
 
@@ -189,7 +199,8 @@ Record scontract : Type := mkSContract {
   sc_ctor : option sctor_decl;
   sc_events : list sevent_decl;
   sc_errors : list serror_decl;
-  sc_mods : list smod_decl
+  sc_mods : list smod_decl;
+  sc_iface : bool                      (** [interface]: só assinaturas [external] (ADR 0018) *)
 }.
 
 Definition sprogram : Type := list scontract.
@@ -220,6 +231,9 @@ Section SexprInd.
   Hypothesis HConst : forall x t e, P e -> P (SxConst x t e).
   Hypothesis HPayable : forall e, P e -> P (SxPayable e).
   Hypothesis HBalance : forall e, P e -> P (SxBalance e).
+  Hypothesis HThis : P SxThis.
+  Hypothesis HExt : forall e0 f ev args, P e0 -> (forall e, ev = Some e -> P e) ->
+    Forall P args -> P (SxExt e0 f ev args).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
     match e with
@@ -251,6 +265,19 @@ Section SexprInd.
     | SxConst x t e1 => HConst x t e1 (sexpr_ind' e1)
     | SxPayable e1 => HPayable e1 (sexpr_ind' e1)
     | SxBalance e1 => HBalance e1 (sexpr_ind' e1)
+    | SxThis => HThis
+    | SxExt e0 f ev args =>
+        HExt e0 f ev args (sexpr_ind' e0)
+          (match ev as o return (forall e, o = Some e -> P e) with
+           | Some e1 => fun e H => match H in _ = o return match o with Some e' => P e' | None => True end with
+                                   | eq_refl => sexpr_ind' e1 end
+           | None => fun e H => match H with end
+           end)
+          ((fix go (l : list sexpr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (sexpr_ind' a) (go l')
+              end) args)
     end.
 End SexprInd.
 
@@ -279,6 +306,7 @@ Section SstmtInd.
   Hypothesis HPlaceholder : P SsPlaceholder.
   Hypothesis HMod : forall ps args body, Forall P body -> P (SsMod ps args body).
   Hypothesis HPlace : forall ss, Forall P ss -> P (SsPlace ss).
+  Hypothesis HExt : forall e0 f ev args, P (SsExt e0 f ev args).
 
   Fixpoint sstmt_ind' (s : sstmt) : P s :=
     let fix go (l : list sstmt) : Forall P l :=
@@ -310,5 +338,6 @@ Section SstmtInd.
     | SsPlaceholder => HPlaceholder
     | SsMod ps args body => HMod ps args body (go body)
     | SsPlace ss => HPlace ss (go ss)
+    | SsExt e0 f ev args => HExt e0 f ev args
     end.
 End SstmtInd.

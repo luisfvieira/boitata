@@ -40,6 +40,9 @@ module SolPbt.Core.Examples
   , timelockSource
     -- ** Ether e payable (incremento 7 da F3b)
   , crowdfundSource
+    -- ** Chamadas externas (incremento 8a da F3b): um programa com vários contratos
+  , vaultSource
+  , vaultWithdraw
   ) where
 
 import SolPbt.Core.Build
@@ -613,3 +616,61 @@ crowdfundSource = withModifiers
     , st "deadline" =: add timestamp (var "duration")
     , st "seed" =: msgValue
     ])))
+
+-- | @examples/Vault.sol@ (ADR 0018): a interface @IReceiver@, o cofre e dois
+-- clientes, @Saver@ e @Attacker@. É um programa com vários contratos e uma
+-- interface; crie o mundo com 'SolPbt.Core.World.newWorldFromSource'.
+vaultSource :: Sprogram
+vaultSource =
+  [ interface "IReceiver" [extFun "onWithdraw" [("amount", uint256)] [] Payable]
+  , withEvents [event "Withdrawn" [(addressT, True), (uint256, False)]]
+      [customError "Insufficient" [uint256, uint256]]
+    $ contract "Vault"
+      [ stateVar Public (mapping addressT uint256) "balances" Nothing
+      , stateVar Public uint256 "totalDeposits" Nothing ]
+      [ fun "deposit" [] [] External Payable
+          [ st "balances" ! sender +=: msgValue
+          , st "totalDeposits" +=: msgValue ]
+      , vaultWithdraw
+          [ st "balances" ! sender =: sub (var "b") (var "amount")
+          , st "totalDeposits" -=: var "amount"
+          , extSV (conv (named "IReceiver") sender) "onWithdraw" (var "amount") [var "amount"] ]
+      , fun "held" [] [("", uint256)] External View [ret (balanceE self)] ]
+      Nothing
+  , contract "Saver"
+      [ immutable Public (named "Vault") "vault" Nothing
+      , stateVar Public uint256 "received" Nothing ]
+      [ fun "save" [] [] External Payable [extSV (st "vault") "deposit" msgValue []]
+      , fun "take" [("amount", uint256)] [] External Nonpayable
+          [extS (st "vault") "withdraw" [var "amount"]]
+      , fun "onWithdraw" [("amount", uint256)] [] External Payable
+          [st "received" +=: msgValue]
+      , fun "saved" [] [("", uint256)] External View
+          [ret (extCall (st "vault") "balances" [self])]
+      , fun "savedViaThis" [] [("", uint256)] External View
+          [ret (extCall thisE "saved" [])] ]
+      (Just (ctor [("v", named "Vault")] [st "vault" =: var "v"]))
+  , contract "Attacker"
+      [ immutable Public (named "Vault") "vault" Nothing
+      , stateVar Public uint256 "reentries" Nothing
+      , stateVar Public uint256 "stolen" Nothing ]
+      [ fun "attack" [] [] External Payable
+          [ extSV (st "vault") "deposit" msgValue []
+          , extS (st "vault") "withdraw" [msgValue] ]
+      , fun "onWithdraw" [("amount", uint256)] [] External Payable
+          [ st "stolen" +=: msgValue
+          , ifThen (eq (st "reentries") (lit 0))
+              [ st "reentries" +=: lit 1
+              , extS (st "vault") "withdraw" [var "amount"] ] ] ]
+      (Just (ctor [("v", named "Vault")] [st "vault" =: var "v"]))
+  ]
+
+-- | @Vault.withdraw@, com o trecho depois da verificação do saldo dado: no
+-- exemplo, os efeitos e depois o pagamento; o motor PBT testa a ordem
+-- trocada (hs/solpbt-pbt/test).
+vaultWithdraw :: [Sstmt] -> Sfun_decl
+vaultWithdraw rest = fun "withdraw" [("amount", uint256)] [] External Nonpayable
+  ( [ decl uint256 "b" (st "balances" ! sender)
+    , ifThen (lt (var "b") (var "amount")) [revertE "Insufficient" [var "b", var "amount"]] ]
+    <> rest
+    <> [emit "Withdrawn" [sender, var "amount"]] )

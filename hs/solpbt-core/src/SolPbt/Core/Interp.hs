@@ -43,8 +43,14 @@ module SolPbt.Core.Interp
   , E.Smod_inv
   , E.Scontract (..)
   , E.Sprogram
+  , E.Xtable
   , elaborate
+  , xtableOf
+  , progOk
+  , ifaceOk
+  , isContract
   , elabContract
+  , elabContractIn
   , elabVar
   , elabFun
   , elabCtor
@@ -214,15 +220,36 @@ typecheck = E.typecheck
 elaborate :: E.Sprogram -> Maybe E.Program
 elaborate = E.elaborate
 
--- | Elaboração de um contrato, sem a checagem de tipos final. Com as funções
--- abaixo, localiza a declaração que não se elabora.
+-- | A interface externa de cada contrato e interface do programa, que a
+-- elaboração consulta nas chamadas externas (ADR 0018).
+xtableOf :: E.Sprogram -> E.Xtable
+xtableOf = E.xtable_of
+
+-- | Nomes de contratos e interfaces distintos e interfaces bem formadas.
+progOk :: E.Sprogram -> Bool
+progOk = E.prog_ok
+
+ifaceOk :: E.Xtable -> E.Scontract -> Bool
+ifaceOk = E.iface_ok
+
+-- | Contrato (e não interface).
+isContract :: E.Scontract -> Bool
+isContract = E.is_contract
+
+-- | Elaboração de um contrato isolado (um programa só com ele), sem a
+-- checagem de tipos final.
 elabContract :: E.Scontract -> Maybe E.Contract
-elabContract = E.elab_contract
+elabContract c = E.elab_contract (E.xtable_of [c]) c
+
+-- | Elaboração de um contrato com a tabela de interfaces do programa. Com as
+-- funções abaixo, localiza a declaração que não se elabora.
+elabContractIn :: E.Xtable -> E.Scontract -> Maybe E.Contract
+elabContractIn = E.elab_contract
 
 -- | Cabeçalho de um contrato: variáveis e assinaturas com os tipos resolvidos,
 -- que a elaboração das expressões consulta ('Nothing' se um tipo não se
 -- resolve).
-header :: E.Scontract -> Maybe E.Contract
+header :: E.Xtable -> E.Scontract -> Maybe E.Contract
 header = E.header
 
 -- | Declarações de tipos do contrato bem formadas (nomes distintos, R-SHADOW).
@@ -242,20 +269,20 @@ constsOk = E.consts_ok
 
 -- | A declaração, se constante, é bem formada (dados o contrato original, o
 -- preparado e o cabeçalho deste).
-constOk :: E.Scontract -> E.Scontract -> E.Contract -> E.Svar_decl -> Bool
+constOk :: E.Xtable -> E.Scontract -> E.Scontract -> E.Contract -> E.Svar_decl -> Bool
 constOk = E.const_ok
 
 -- | Um tipo da forma concreta resolvido com as declarações do contrato.
-resolveTy :: E.Scontract -> E.Sty -> Maybe E.Ty
+resolveTy :: E.Xtable -> E.Scontract -> E.Sty -> Maybe E.Ty
 resolveTy = E.resolve
 
-elabVar :: E.Scontract -> E.Contract -> E.Svar_decl -> Maybe E.Var_decl
+elabVar :: E.Xtable -> E.Scontract -> E.Contract -> E.Svar_decl -> Maybe E.Var_decl
 elabVar = E.elab_var
 
-elabFun :: E.Scontract -> E.Contract -> E.Sfun_decl -> Maybe E.Fun_decl
+elabFun :: E.Xtable -> E.Scontract -> E.Contract -> E.Sfun_decl -> Maybe E.Fun_decl
 elabFun = E.elab_fun
 
-elabCtor :: E.Scontract -> E.Contract -> E.Sctor_decl -> Maybe E.Ctor_decl
+elabCtor :: E.Xtable -> E.Scontract -> E.Contract -> E.Sctor_decl -> Maybe E.Ctor_decl
 elabCtor = E.elab_ctor
 
 -- | Checagens por declaração, usadas para localizar um erro de tipo.

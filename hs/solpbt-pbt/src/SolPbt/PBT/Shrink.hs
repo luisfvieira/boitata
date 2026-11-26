@@ -64,6 +64,7 @@ shrinkValue _ (TBytes _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
 shrinkValue _ (TEnum _ _) (DVal (VInt z)) = map (DVal . VInt) (shrinkIntegral z)
 shrinkValue actors TAddress (DVal (VInt a)) = map (DVal . VInt) (earlierActors actors a)
 shrinkValue actors TAddrPay d = shrinkValue actors TAddress d
+shrinkValue actors (TContract _) d = shrinkValue actors TAddress d
 shrinkValue _ TBool (DVal (VBool True)) = [DVal (VBool False)]
 shrinkValue actors (TDArray et) (DArr ds) =
   [DArr [] | length ds > 1]
@@ -90,6 +91,7 @@ sequenceCost actors xs = (length xs, sum (map callCost xs))
     argCost (TMem t) d = argCost t d
     argCost TAddress (DVal (VInt a)) = rank a
     argCost TAddrPay (DVal (VInt a)) = rank a
+    argCost (TContract _) (DVal (VInt a)) = rank a
     argCost _ (DVal (VInt z)) = abs z
     argCost _ (DVal (VBool b)) = if b then 1 else 0
     argCost (TStruct _ fs) (DTup ds) = sum (zipWith argCost fs ds)

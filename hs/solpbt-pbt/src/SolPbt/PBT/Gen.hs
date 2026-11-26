@@ -72,6 +72,7 @@ genValue env (TInt n) = DVal . VInt <$> genInt (envUints env) n
 genValue env (TBytes m) = DVal . VInt <$> genUint (envUints env) (8 * m)
 genValue env TAddress = DVal . VInt <$> genAddress env
 genValue env TAddrPay = genValue env TAddress
+genValue env (TContract _) = genValue env TAddress
 genValue _ (TEnum _ n) =
   DVal . VInt <$> frequency [(1, elements [0, n - 1]), (2, choose (0, n - 1))]
 genValue env (TMem t) = genValue env t

@@ -10,6 +10,7 @@ import {Catalog} from "examples/Catalog.sol";
 import {FeeVault} from "examples/FeeVault.sol";
 import {Timelock} from "examples/Timelock.sol";
 import {Crowdfund} from "examples/Crowdfund.sol";
+import {Vault, Saver, Attacker, IReceiver} from "examples/Vault.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -721,5 +722,112 @@ contract ExamplesF3bCrowdfundTest is Base {
         require(c.isBeneficiary(carol) && !c.isBeneficiary(bob), "address payable == address");
         vm.prank(bob);
         require(c.payee() == bob, "payable(msg.sender)");
+    }
+}
+
+/// O Vault com a ordem trocada (paga antes de debitar), a variante que o motor PBT testa.
+contract VaultReentrant {
+    mapping(address => uint256) public balances;
+    uint256 public totalDeposits;
+
+    error Insufficient(uint256 balance, uint256 amount);
+
+    event Withdrawn(address indexed who, uint256 amount);
+
+    function deposit() external payable {
+        balances[msg.sender] += msg.value;
+        totalDeposits += msg.value;
+    }
+
+    function withdraw(uint256 amount) external {
+        uint256 b = balances[msg.sender];
+        if (b < amount) revert Insufficient(b, amount);
+        IReceiver(msg.sender).onWithdraw{value: amount}(amount);
+        balances[msg.sender] = b - amount;
+        totalDeposits -= amount;
+        emit Withdrawn(msg.sender, amount);
+    }
+}
+
+/// Resultados de hs/solpbt-core/test (vaultTests) e o contraexemplo de hs/solpbt-pbt/test.
+contract ExamplesF3bVaultTest is Base {
+    Vault internal v;
+    Saver internal s;
+    Attacker internal t;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+
+    bytes32 internal constant WITHDRAWN = keccak256("Withdrawn(address,uint256)");
+
+    function setUp() public {
+        vm.deal(alice, 1000);
+        vm.deal(bob, 1000);
+        v = new Vault();
+        s = new Saver(v);
+        t = new Attacker(v);
+        vm.prank(alice);
+        s.save{value: 100}();
+    }
+
+    function test_vaultDeploy() public view {
+        require(address(s.vault()) == address(v) && address(t.vault()) == address(v), "immutables");
+        require(v.balances(address(s)) == 100 && v.totalDeposits() == 100, "deposit");
+        require(address(v).balance == 100 && alice.balance == 900 && address(s).balance == 0, "ether");
+    }
+
+    function test_vaultTake() public {
+        vm.recordLogs();
+        vm.prank(alice);
+        s.take(30);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].topics[0] == WITHDRAWN, "event");
+        require(logs[0].topics[1] == bytes32(uint256(uint160(address(s)))), "indexed who");
+        require(same(logs[0].data, abi.encode(uint256(30))), "event data");
+        require(s.received() == 30 && v.balances(address(s)) == 70, "paid");
+        require(address(s).balance == 30 && address(v).balance == 70, "ether");
+        require(s.saved() == 70 && s.savedViaThis() == 70, "getter via interface and this.f()");
+    }
+
+    function test_vaultBubbling() public {
+        expectRevert(address(s), abi.encodeCall(s.take, (101)),
+            abi.encodeWithSelector(Vault.Insufficient.selector, 100, 101));
+    }
+
+    function test_vaultFromEoa() public {
+        vm.prank(alice);
+        (bool ok, bytes memory ret) = address(v).call(abi.encodeCall(v.withdraw, (0)));
+        require(!ok && ret.length == 0, "hook without code");
+    }
+
+    function test_vaultReentrancyReverts() public {
+        vm.prank(bob);
+        (bool ok, bytes memory ret) = address(t).call{value: 10}(abi.encodeCall(t.attack, ()));
+        require(!ok && same(ret, abi.encodeWithSelector(Vault.Insufficient.selector, 0, 10)), "bubbled");
+        require(bob.balance == 1000 && t.stolen() == 0 && address(v).balance == 100, "unchanged");
+    }
+
+    function test_vaultReentrancyZero() public {
+        vm.recordLogs();
+        vm.prank(bob);
+        t.attack();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 2, "two withdrawals");
+        require(logs[0].topics[1] == bytes32(uint256(uint160(address(t)))), "inner first");
+        require(t.reentries() == 1, "reentered once");
+    }
+
+    /// O contraexemplo do motor PBT: um depósito de 1 wei e attack{value: 1} quebram
+    /// "soma dos saldos = totalDeposits" na variante com a ordem trocada.
+    function test_vaultReentrantCounterexample() public {
+        VaultReentrant r = new VaultReentrant();
+        Attacker a = new Attacker(Vault(address(r)));
+        vm.prank(bob);
+        r.deposit{value: 1}();
+        vm.prank(alice);
+        a.attack{value: 1}();
+        require(a.stolen() == 2, "paid twice");
+        require(r.balances(bob) == 1 && r.balances(address(a)) == 0, "balances");
+        require(r.totalDeposits() == 0, "total decreased twice");
+        require(address(r).balance == r.totalDeposits(), "ether matches total");
     }
 }

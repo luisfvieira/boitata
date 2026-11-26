@@ -76,6 +76,7 @@ renderArg :: Labels -> Ty -> Dval -> String
 renderArg ls (TMem t) d = renderArg ls t d
 renderArg ls TAddress (DVal (VInt a)) = if a == 0 then "address(0)" else renderAddr ls a
 renderArg ls TAddrPay d = renderArg ls TAddress d
+renderArg ls (TContract _) d = renderArg ls TAddress d
 renderArg _ (TUint n) (DVal (VInt z))
   | z == 2 ^ n - 1 = "type(uint" <> show n <> ").max"
 renderArg ls (TStruct s fs) (DTup ds) =

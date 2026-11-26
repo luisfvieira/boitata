@@ -98,9 +98,13 @@ identificador & recurso \\
         primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009), o
         incremento 3a, arrays, structs e enums em storage (ADR~0011), o 3b, a memória
         (ADR~0012), o 3c, os valores profundos na fronteira da ABI (ADR~0013), e o 4, os
-        eventos e os erros customizados (ADR~0014), e o 5, as constantes e as imutáveis
-        (ADR~0015). O
-        restante entra em incrementos, na ordem do ADR~0006. A elaboração da forma concreta
+        eventos e os erros customizados (ADR~0014), o 5, as constantes e as imutáveis
+        (ADR~0015), o 6, os modificadores (ADR~0016), o 7, ether e \kw{payable}
+        (ADR~0017), e o 8a, as chamadas externas de alto nível (ADR~0018). O
+        restante entra em incrementos, na ordem do ADR~0006: o 8b traz \texttt{receive},
+        \texttt{fallback}, \kw{try}/\kw{catch} e a chamada de baixo nível. Interfaces na
+        forma concreta de Rocq ainda só declaram funções, e uma assinatura chamada de outro
+        contrato não pode ter structs nem enums dele (nomes qualificados). A elaboração da forma concreta
         para a anotada está em Rocq (ADR~0010), e cada incremento seguinte a estende.
         $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada, funções com mais de
         um retorno esperam as tuplas, eventos e erros de nível de arquivo ou qualificados
