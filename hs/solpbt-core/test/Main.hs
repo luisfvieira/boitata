@@ -25,6 +25,7 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "Registry (F3b: arrays, structs e enums em storage)" registryTests
   , testGroup "Ledger (F3b: memória)" ledgerTests
   , testGroup "Payroll (F3b: valores profundos na fronteira ABI)" payrollTests
+  , testGroup "Catalog (F3b: eventos e erros customizados)" catalogTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -458,6 +459,81 @@ payrollTests =
     q f args = query alice a f args
     fanoutWorld = either (error . renderTypeError) id (newWorldFromSource [fanout])
 
+-- * Catalog (examples/Catalog.sol; confirmados em ExamplesF3bCatalogTest)
+
+entryV :: Address -> Integer -> Dval
+entryV who v = structV [address who, uint v]
+
+catalogWorld :: (Address, World)
+catalogWorld = case deploy alice "Catalog" [uint 100] (world [catalog]) of
+  (Success [], a, w) -> (a, w)
+  (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+
+catalogTests :: [TestTree]
+catalogTests =
+  [ testCase "o construtor emite Created" $ do
+      lastEvents w0 @?= [Event a "Created" [address alice, uint 100]]
+      worldLog w0 @?= lastEvents w0
+  , testCase "register: evento com struct e parâmetros indexed" $ do
+      let (o, w1) = call alice a "register" [uint 5] w0
+      o @?= Success [uint 1]
+      lastEvents w1 @?= [Event a "Registered" [address alice, uint 1, entryV alice 5]]
+      q "entries" [uint 1] w1 @?= Success [address alice, uint 5]
+  , testCase "register acima do limite: erro customizado com struct, sem eventos" $ do
+      let (o, w1) = call alice a "register" [uint 101] w0
+      o @?= Reverted (RevertCustom "TooLarge((address,uint64),uint64)" [entryV alice 101, uint 100])
+      lastEvents w1 @?= []
+      q "count" [] w1 @?= Success [uint 0]
+  , testCase "update: require com erro customizado" $ do
+      let (_, w1) = call alice a "register" [uint 5] w0
+      q "update" [uint 9, uint 7] w1 @?= Reverted (RevertCustom "Unknown(uint32)" [uint 9])
+      query bob a "update" [uint 1, uint 7] w1
+        @?= Reverted (RevertCustom "NotOwner(address,address)" [address bob, address alice])
+      let (o, w2) = call alice a "update" [uint 1, uint 7] w1
+      o @?= Success []
+      lastEvents w2 @?= [Event a "Registered" [address alice, uint 1, entryV alice 7]]
+  , testCase "registerMany: eventos em ordem de emissão, array indexed" $ do
+      let (_, w1) = call alice a "register" [uint 5] w0
+          (o, w2) = call bob a "registerMany" [arrayV [uint 1, uint 2, uint 3]] w1
+      o @?= Success [uint 6]
+      lastEvents w2 @?=
+        [ Event a "Registered" [address bob, uint 2, entryV bob 1]
+        , Event a "Registered" [address bob, uint 3, entryV bob 2]
+        , Event a "Registered" [address bob, uint 4, entryV bob 3]
+        , Event a "Batch" [arrayV [uint 2, uint 3, uint 4], uint 6] ]
+      length (worldLog w2) @?= 6
+  , testCase "registerMany com um valor grande demais reverte tudo, sem eventos" $ do
+      let (o, w1) = call bob a "registerMany" [arrayV [uint 1, uint 200]] w0
+      o @?= Reverted (RevertCustom "TooLarge((address,uint64),uint64)" [entryV bob 200, uint 100])
+      lastEvents w1 @?= []
+      worldLog w1 @?= worldLog w0
+      q "count" [] w1 @?= Success [uint 0]
+  , testCase "emitir custa fuel: um objeto compartilhado conta em cada posição" $ do
+      let (o, f, wf) = deploy alice "FanoutEmit" [] fanoutEmitWorld
+      o @?= Success []
+      let (o1, w1) = call alice f "fan" [uint 3] wf
+      o1 @?= Success []
+      lastEvents w1 @?= [Event f "Fan" [arrayV (replicate 3 (arrayV (replicate 3 (uint 0))))]]
+      fst (call alice f "fan" [uint 2000] wf) @?= OutOfFuel
+  ]
+  where
+    (a, w0) = catalogWorld
+    q f args = query alice a f args
+    fanoutEmitWorld = either (error . renderTypeError) id (newWorldFromSource [fanoutEmit])
+
+-- | Emite um array de @n@ referências ao mesmo array de @n@ zeros.
+fanoutEmit :: Scontract
+fanoutEmit = withEvents [event "Fan" [(dynArray (dynArray uint256), False)]] []
+  $ contract "FanoutEmit" []
+  [ fun "fan" [("n", uint256)] [] Public Nonpayable
+      [ decl (memory (dynArray uint256)) "x" (new uint256 (var "n"))
+      , decl (memory (dynArray (dynArray uint256))) "r" (new (dynArray uint256) (var "n"))
+      , decl uint256 "i" (lit 0)
+      , while (lt (var "i") (var "n")) [ var "r" ! var "i" =: var "x", var "i" +=: lit 1 ]
+      , emit "Fan" [var "r"]
+      ] ]
+  Nothing
+
 -- | Um array de @n@ referências ao mesmo array de @n@ zeros.
 fanout :: Scontract
 fanout = contract "Fanout" [] [fan "fan" [] (var "r"), fan "fanLength" [("", uint256)] (lengthE (var "r"))]
@@ -479,7 +555,7 @@ fanout = contract "Fanout" [] [fan "fan" [] (var "r"), fan "fanLength" [("", uin
 -- tipo de retorno dados ('Nothing' se não se elabora).
 elabRet :: [(String, Sty)] -> Sty -> Sexpr -> Maybe Expr
 elabRet ps t e = case elabContract (contract "T" [] [fun "f" ps [("", t)] Public Pure [ret e]] Nothing) of
-  Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SReturn (Just e')]] _) -> Just e'
+  Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SReturn (Just e')]] _ _ _) -> Just e'
   _ -> Nothing
 
 -- | Elabora e cria o mundo para um contrato com uma única função.
@@ -544,7 +620,7 @@ elabTests =
              [fun "f" [("a", uint8)] [("r", uint8)] Public Pure
                [unchecked [var "r" =: add (var "a") (lit 1)]]] Nothing] of
         Right w -> case worldProgram w of
-          [I.MkContract _ _ [MkFun _ _ _ _ _ [SUnchecked [SAssign _ e]]] _] ->
+          [I.MkContract _ _ [MkFun _ _ _ _ _ [SUnchecked [SAssign _ e]]] _ _ _] ->
             e @?= EBin BAdd a8 Wrap (EVar "a") (ELit a8 (VInt 1))
           _ -> assertFailure "forma inesperada"
         Left e -> assertFailure (renderTypeError e)
@@ -569,7 +645,7 @@ elabTests =
              , fun "h" [] [("", uint256)] Public View [ret (lengthE (st "ps"))] ]) of
         Just (I.MkContract _ _ [ MkFun _ _ _ _ _ [SReturn (Just e1)]
                                , MkFun _ _ _ _ _ [SReturn (Just e2)]
-                               , MkFun _ _ _ _ _ [SReturn (Just e3)] ] _) -> do
+                               , MkFun _ _ _ _ _ [SReturn (Just e3)] ] _ _ _) -> do
           e1 @?= EField (EArrIdx (EState "ps") (EVar "i")) 0
           e2 @?= ELit sT (VInt 2)
           e3 @?= ELength (EState "ps")
@@ -665,7 +741,7 @@ elabTests =
   , testCase "a cópia de storage para memória é explícita na forma anotada" $
       case elabContract (memCase [fun "f" [] [("", uint256)] Public View
              [decl (memory outer) "m" (st "stored"), ret (field (var "m") "a")]]) of
-        Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SDecl _ "m" (Just e), _]] _) ->
+        Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SDecl _ "m" (Just e), _]] _ _ _) ->
           e @?= EToMem outerT (EState "stored")
         r -> assertFailure (show r)
     -- Valores profundos na fronteira ABI (incremento 3c).
@@ -701,8 +777,69 @@ elabTests =
         [struct "S" [("xs", dynArray uint256), ("m", mapping uint256 uint256)]] []
         [stateVar Public (named "S") "s" Nothing] [] Nothing]
         `rejectsWith` IllTypedContract "C" ["s"]
+    -- Eventos e erros customizados (incremento 4): os casos do corpus tests/minisol.
+  , testCase "accept/31-events-errors: structs e arrays, indexed, construtor, storage copiado" $
+      assertRightW (newWorldFromSource [withEvents
+        [ event "Created" [(addressT, True)]
+        , event "Stored" [(uint256, True), (named "Item", False), (arrayOf uint8 2, False)]
+        , event "Keys" [(dynArray uint256, True)]
+        , event "Nothing" [] ]
+        [ customError "Missing" [uint256], customError "Invalid" [named "Item", uint8] ]
+        $ contractT "EventsErrors"
+        [struct "Item" [("owner", addressT), ("tags", dynArray (uintN 64))]] []
+        [stateVar Internal (mapping uint256 (named "Item")) "items" Nothing]
+        [ fun "store" [("key", uint256), ("tags", memory (dynArray (uintN 64)))] [] Public Nonpayable
+            [ decl (memory (named "Item")) "it" (structE "Item" [sender, var "tags"])
+            , ifThen (eq (lengthE (var "tags")) (lit 0)) [revertE "Invalid" [var "it", lit 1]]
+            , st "items" ! var "key" =: var "it"
+            , decl0 (memory (arrayOf uint8 2)) "pair"
+            , emit "Stored" [var "key", st "items" ! var "key", var "pair"] ]
+        , fun "check" [("key", uint256)] [("", addressT)] Public View
+            [ requireE (ne (field (st "items" ! var "key") "owner") addressZero) "Missing" [var "key"]
+            , ret (field (st "items" ! var "key") "owner") ]
+        , fun "keys" [("ks", memory (dynArray uint256))] [] Public Nonpayable
+            [ emit "Keys" [var "ks"], emit "Nothing" [] ] ]
+        (Just (ctor [] [emit "Created" [sender]]))])
+  , testCase "type/four-indexed: no máximo três parâmetros indexed" $
+      newWorldFromSource [evCase [event "E" (replicate 4 (uint256, True))] [] []]
+        `rejectsWith` IllTypedContract "C" ["E"]
+  , testCase "type/event-param-mapping e type/error-param-mapping" $ do
+      let s = [struct "S" [("m", mapping uint256 uint256)]]
+      newWorldFromSource [withEvents [event "E" [(named "S", False)]] [] (contractT "C" s [] [] [] Nothing)]
+        `rejectsWith` IllTypedContract "C" ["E"]
+      newWorldFromSource [withEvents [] [customError "Er" [named "S"]] (contractT "C" s [] [] [] Nothing)]
+        `rejectsWith` IllTypedContract "C" ["Er"]
+  , testCase "type/event-function-same-name e type/event-error-same-name" $ do
+      newWorldFromSource [evCase [event "f" []] [] [fun "f" [] [] Public Nonpayable []]]
+        `rejectsWith` ElaborationFailed "C" ["tipos"]
+      newWorldFromSource [evCase [event "E" []] [customError "E" []] []]
+        `rejectsWith` ElaborationFailed "C" ["tipos"]
+  , testCase "type/emit-error e type/view-emits" $ do
+      newWorldFromSource [evCase [] [customError "Er" []] [fun "f" [] [] Public Nonpayable [emit "Er" []]]]
+        `rejectsWith` ElaborationFailed "C" ["f"]
+      newWorldFromSource [evCase [event "E" []] [] [fun "f" [] [] Public View [emit "E" []]]]
+        `rejectsWith` IllTypedContract "C" ["f"]
+  , testCase "restrict/indexed-reference-effect: R-INDEXED-REF" $ do
+      let bumpF = fun "bump" [("a", memory (dynArray (uintN 64)))] [("", uint256)] Internal Pure
+            [var "a" ! lit 0 =: lit 9, ret (lit 1)]
+          body args = [ decl (memory (dynArray (uintN 64))) "a" (new (uintN 64) (lit 1))
+                      , emit "E" args ]
+          withIdx ix = evCase [event "E" [(dynArray (uintN 64), ix), (uint256, False)]] []
+      newWorldFromSource [withIdx True [bumpF, fun "f" [] [] Public Nonpayable
+          (body [var "a", callE "bump" [var "a"]])]]
+        `rejectsWith` IllTypedContract "C" ["f"]
+      -- sem indexed, ou sem efeito no irmão, o programa é aceito
+      assertRightW (newWorldFromSource [withIdx False [bumpF, fun "f" [] [] Public Nonpayable
+          (body [var "a", callE "bump" [var "a"]])]])
+      assertRightW (newWorldFromSource [withIdx True [bumpF, fun "f" [] [] Public Nonpayable
+          (body [var "a", lit 1])]])
+  , testCase "restrict/shadow-event: local com o nome de um evento" $
+      newWorldFromSource [evCase [event "E" []] []
+          [fun "f" [] [("", uint256)] Public Pure [decl uint256 "E" (lit 1), ret (var "E")]]]
+        `rejectsWith` IllTypedContract "C" ["f"]
   ]
   where
+    evCase evs ers fs = withEvents evs ers (contract "C" [] fs Nothing)
     inner = named "Inner"
     outer = named "Outer"
     innerT = TStruct "Inner" [TUint 256]

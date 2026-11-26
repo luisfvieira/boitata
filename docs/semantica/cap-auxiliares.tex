@@ -130,7 +130,8 @@ MiniSol usa uma ABI \emph{abstrata} sobre valores profundos.
 \paragraph{Tipos canônicos e assinaturas.} $\mathsf{can}(\tau)$ é o tipo ABI de $\tau$:
 $\taddr$ para $\taddrp$ e contratos; $\tuint{8}$ para enums; tuplas para structs;
 componente a componente para arrays; e o próprio tipo nos demais casos. A assinatura de uma
-função, getter ou erro é $\mathsf{sig}(f) = f(\mathsf{can}(\tau_1), \dots, \mathsf{can}(\tau_n))$.
+função, getter ou erro é $\mathsf{sig}(f) = f(\mathsf{can}(\tau_1), \dots, \mathsf{can}(\tau_n))$
+[Events: \texttt{test\_customErrorSignature}].
 Duas funções com a mesma assinatura têm o mesmo seletor, e o despacho compara assinaturas
 (a colisão de seletores de 4 bytes não é modelada).
 

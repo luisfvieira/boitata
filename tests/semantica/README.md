@@ -21,8 +21,9 @@ registrado na seção de fidelidade da especificação.
 | `Storage.t.sol` | ponteiros pendentes, `push`/`pop`, `delete` com mapeamentos, cópias, limites, getter fora do comprimento |
 | `Memory.t.sol` | compartilhamento, cópias storage↔memory, `delete` em memory, valores padrão, alocação, elementos distintos, construtor de struct, retornos em memory, gravação em campos |
 | `Abi.t.sol` | valores profundos na fronteira da ABI: validação de cada componente de um argumento, retornos com objetos compartilhados, getter de struct com campo struct, construtor com struct e array |
+| `Events.t.sol` | eventos e erros customizados: codificação depois de todos os argumentos, tópico de argumento indexed de tipo referência (diverge entre os geradores), assinatura canônica, structs e arrays em eventos, ordem do log, revert descarta eventos, eventos no construtor |
 | `Control.t.sol` | modificadores e `return`, `require`, dados de revert, laços, ordem de inicialização |
 | `Calls.t.sol` | chamadas externas, bubbling, `try`/`catch`, valor, `STATICCALL`, decodificação, despacho, contas sem código, construção, eventos |
 | `Examples.t.sol` | resultados das derivações à mão dos exemplos (Adoption, MyToken, Bank) |
-| `ExamplesF3b.t.sol` | resultados que os testes Haskell esperam do interpretador extraído para `ValueTypes` (tipos valor e operadores do primeiro incremento da F3b) `Registry` (arrays, structs e enums em storage, incremento 3a) `Ledger` (memória, incremento 3b) e `Payroll` (valores profundos na fronteira da ABI, incremento 3c) |
+| `ExamplesF3b.t.sol` | resultados que os testes Haskell esperam do interpretador extraído para `ValueTypes` (tipos valor e operadores do primeiro incremento da F3b) `Registry` (arrays, structs e enums em storage, incremento 3a) `Ledger` (memória, incremento 3b), `Payroll` (valores profundos na fronteira da ABI, incremento 3c) e `Catalog` (eventos e erros customizados, incremento 4) |
 | `ExamplesM1.t.sol` | resultados que os testes Haskell da F4 esperam do interpretador extraído para MyTokenM1 e AdoptionM1; contraexemplos que o motor PBT da F8 encontra nas variantes com bugs plantados (`test_m1Bug*`) |

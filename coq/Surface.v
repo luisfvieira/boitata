@@ -21,7 +21,11 @@
       struct [S(e1, ..., en)] chega como uma chamada ([SxCall]) com o nome
       da struct.
 
-    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a e 3b da F3b).
+    - eventos e erros customizados são declarados no contrato; [emit],
+      [revert E(...)] e [require(c, E(...))] são comandos próprios.
+
+    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c e 4
+    da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -87,7 +91,10 @@ Inductive sstmt : Type :=
 | SsAssert (e : sexpr)
 | SsDelete (lv : sexpr)
 | SsPush (lv : sexpr) (e : option sexpr)
-| SsPop (lv : sexpr).
+| SsPop (lv : sexpr)
+| SsEmit (ev : ident) (args : list sexpr)
+| SsRevertErr (er : ident) (args : list sexpr)
+| SsRequireErr (e : sexpr) (er : ident) (args : list sexpr).
 
 (** ** Declarações *)
 
@@ -122,13 +129,26 @@ Record sctor_decl : Type := mkSCtor {
   sk_body : list sstmt
 }.
 
+(** Eventos e erros: os parâmetros não indicam localização (ADR 0014). *)
+Record sevent_decl : Type := mkSEvent {
+  sev_name : ident;
+  sev_params : list (sty * bool)       (** tipo e [indexed] *)
+}.
+
+Record serror_decl : Type := mkSError {
+  ser_name : ident;
+  ser_params : list sty
+}.
+
 Record scontract : Type := mkSContract {
   sc_name : ident;
   sc_structs : list sstruct_decl;
   sc_enums : list senum_decl;
   sc_vars : list svar_decl;
   sc_funs : list sfun_decl;
-  sc_ctor : option sctor_decl
+  sc_ctor : option sctor_decl;
+  sc_events : list sevent_decl;
+  sc_errors : list serror_decl
 }.
 
 Definition sprogram : Type := list scontract.
@@ -206,6 +226,9 @@ Section SstmtInd.
   Hypothesis HDelete : forall lv, P (SsDelete lv).
   Hypothesis HPush : forall lv e, P (SsPush lv e).
   Hypothesis HPop : forall lv, P (SsPop lv).
+  Hypothesis HEmit : forall ev args, P (SsEmit ev args).
+  Hypothesis HRevertErr : forall er args, P (SsRevertErr er args).
+  Hypothesis HRequireErr : forall e er args, P (SsRequireErr e er args).
 
   Fixpoint sstmt_ind' (s : sstmt) : P s :=
     let fix go (l : list sstmt) : Forall P l :=
@@ -231,5 +254,8 @@ Section SstmtInd.
     | SsDelete lv => HDelete lv
     | SsPush lv e => HPush lv e
     | SsPop lv => HPop lv
+    | SsEmit ev args => HEmit ev args
+    | SsRevertErr er args => HRevertErr er args
+    | SsRequireErr e er args => HRequireErr e er args
     end.
 End SstmtInd.

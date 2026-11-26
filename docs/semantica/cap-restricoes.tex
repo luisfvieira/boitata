@@ -66,6 +66,18 @@ Além disso, as subexpressões de qualquer alvo têm $\eff = 0$ (regra L-Idx). A
 dependeria de \texttt{k} ser lido antes ou depois de \texttt{f}. O programador escreve
 \texttt{uint r = f(); m[k] = r;}.
 
+\paragraph{\rdef{R-INDEXED-REF}.} Em $\sx{emit}\ \mathit{ev}(e_1, \dots, e_n)$, se algum
+$e_j$ tem $\eff(e_j) = 1$, nenhum outro argumento $e_i$ ($i \neq j$) corresponde a um
+parâmetro \kw{indexed} de tipo referência. O tópico de um parâmetro assim é o hash do
+conteúdo do objeto, e os geradores o calculam em momentos diferentes: o legado avalia os
+argumentos \kw{indexed} antes dos demais e calcula o hash logo, e o via-IR avalia da esquerda
+para a direita e calcula o hash no fim [Events: \texttt{test\_indexedReferenceTopic}]. Com
+\texttt{emit E(a, bump(a))}, em que \texttt{a} é um array em memória \kw{indexed} e
+\texttt{bump} escreve nele, R-EFFECTS aceita o grupo (\texttt{a} é uma local estável), mas os
+tópicos diferem (caso \texttt{restrict/indexed-reference-effect}). Os argumentos não
+indexados e os de um erro customizado são codificados depois de todos avaliados, nos dois
+geradores [Events: \texttt{test\_emitAfterArguments}, \texttt{test\_customErrorAfterArguments}].
+
 \paragraph{Consequências.} Com a elaboração de \texttt{op=}
 (seção~\ref{sec:elaboracao}), as regras acima produzem exatamente o comportamento desejado:
 \begin{itemize}[nosep]
@@ -103,6 +115,7 @@ identificador & restrição (e motivo) \\
 \endhead
 \rref{R-EFFECTS} & Disciplina de efeitos em grupos não ordenados (seção~\ref{sec:disciplina}). \\
 \rref{R-SIMPLE-TARGET} & Lado direito com efeito exige alvo simples (seção~\ref{sec:disciplina}). \\
+\rref{R-INDEXED-REF} & Argumento \kw{indexed} de tipo referência não tem irmão com efeito (seção~\ref{sec:disciplina}). \\
 \rdef{R-ASSIGN-STMT} & Atribuição, atribuição composta, \tm{++}, \tm{-{}-} e \kw{delete} só como comandos, nunca dentro de expressões (\texttt{x = y = 1}, \texttt{a[i++]}). \\
 \rdef{R-EXPR-STMT} & Um comando-expressão deve ser uma chamada (\texttt{x + 1;} é rejeitado). \\
 \rdef{R-TUPLE} & Tuplas só em \kw{return}, em declarações com desestruturação e em atribuições com desestruturação; nesta última, os alvos são nomes distintos de variáveis. Sem tuplas aninhadas. \\

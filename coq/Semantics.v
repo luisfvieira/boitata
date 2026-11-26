@@ -6,7 +6,8 @@
     as premissas são avaliadas em ordem, e um revert interrompe a regra com o
     estado daquele ponto. O estado devolvido com um revert é descartado pela
     fronteira de atomicidade (a transação). O estado dos juízos de uma
-    transação é [Σ = (h, σ)] ([mstate]): o heap e o estado global.
+    transação é [Σ = (h, σ)] ([mstate]): o heap, o estado global e o log da
+    transação (ADR 0014).
 
     Juízos (com [F] o contexto do quadro, fixo numa chamada interna):
     - [eval_expr F rho sg e r sg']     expressões, [r : xres value];
@@ -142,7 +143,7 @@ Inductive eval_expr (F : frame)
     eval_expr F rho sg e (XOk (VPtr s ks)) sg1 ->
     read_storage (ms_st sg1) (fr_this F) s ks = Some sv ->
     alloc_sv t sv (ms_heap sg1) = Some (v, h') ->
-    eval_expr F rho sg (EToMem t e) (XOk v) (mkMS h' (ms_st sg1))
+    eval_expr F rho sg (EToMem t e) (XOk v) (mkMS h' (ms_st sg1) (ms_log sg1))
 | E_ToMemRev : forall rho sg t e err sg1,
     eval_expr F rho sg e (XRev err) sg1 ->
     eval_expr F rho sg (EToMem t e) (XRev err) sg1
@@ -151,7 +152,7 @@ Inductive eval_expr (F : frame)
 | E_Struct : forall rho sg t args vs sg1 r h',
     eval_list F rho sg args (XOk vs) sg1 ->
     h_alloc (HObj t vs) (ms_heap sg1) = (r, h') ->
-    eval_expr F rho sg (EStruct t args) (XOk (VRef r)) (mkMS h' (ms_st sg1))
+    eval_expr F rho sg (EStruct t args) (XOk (VRef r)) (mkMS h' (ms_st sg1) (ms_log sg1))
 | E_StructRev : forall rho sg t args err sg1,
     eval_list F rho sg args (XRev err) sg1 ->
     eval_expr F rho sg (EStruct t args) (XRev err) sg1
@@ -160,7 +161,7 @@ Inductive eval_expr (F : frame)
     eval_expr F rho sg e (XOk (VInt n)) sg1 ->
     alloc_ok n = true ->
     alloc_new t n (ms_heap sg1) = (v, h') ->
-    eval_expr F rho sg (ENew t e) (XOk v) (mkMS h' (ms_st sg1))
+    eval_expr F rho sg (ENew t e) (XOk v) (mkMS h' (ms_st sg1) (ms_log sg1))
 | E_NewBig : forall rho sg t e n sg1,
     eval_expr F rho sg e (XOk (VInt n)) sg1 ->
     alloc_ok n = false ->
@@ -261,14 +262,14 @@ with call_fun (F : frame)
 | Call_Ok : forall sg f vs fd rho0 h0 o rhof sg' rets,
     find_fun (c_funs (fr_contract F)) f = Some fd ->
     init_locals (fd_params fd) (fd_rets fd) vs (ms_heap sg) = Some (rho0, h0) ->
-    exec_stmt F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg)) (SBlock (fd_body fd)) o rhof sg' ->
+    exec_stmt F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg) (ms_log sg)) (SBlock (fd_body fd)) o rhof sg' ->
     (o = ONorm \/ o = ORet) ->
     get_rets rhof (fd_rets fd) = Some rets ->
     call_fun F sg f vs (XOk rets) sg'
 | Call_Rev : forall sg f vs fd rho0 h0 err rhof sg',
     find_fun (c_funs (fr_contract F)) f = Some fd ->
     init_locals (fd_params fd) (fd_rets fd) vs (ms_heap sg) = Some (rho0, h0) ->
-    exec_stmt F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg)) (SBlock (fd_body fd)) (ORev err) rhof sg' ->
+    exec_stmt F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg) (ms_log sg)) (SBlock (fd_body fd)) (ORev err) rhof sg' ->
     call_fun F sg f vs (XRev err) sg'
 
 with exec_stmt (F : frame)
@@ -281,7 +282,7 @@ with exec_stmt (F : frame)
     exec_stmt F ys rho sg (SDecl t x (Some e)) (ORev err) rho sg1
 | S_Decl0 : forall ys rho sg t x v h',
     local_zero t (ms_heap sg) = (v, h') ->
-    exec_stmt F ys rho sg (SDecl t x None) ONorm (SMap.set rho x v) (mkMS h' (ms_st sg))
+    exec_stmt F ys rho sg (SDecl t x None) ONorm (SMap.set rho x v) (mkMS h' (ms_st sg) (ms_log sg))
 | S_Assign : forall ys rho sg lv e v sg1 l sg2 rho' sg3,
     eval_expr F rho sg e (XOk v) sg1 ->
     eval_place F rho sg1 lv (XOk l) sg2 ->
@@ -383,7 +384,7 @@ with exec_stmt (F : frame)
     read_storage (ms_st sg1) (fr_this F) s ks = Some sv ->
     push_sv None sv = Some (Some sv') ->
     update_storage (ms_st sg1) (fr_this F) s ks (fun _ => Some sv') = Some st2 ->
-    exec_stmt F ys rho sg (SPush lv None) ONorm rho (mkMS (ms_heap sg1) st2)
+    exec_stmt F ys rho sg (SPush lv None) ONorm rho (mkMS (ms_heap sg1) st2 (ms_log sg1))
 | S_Push0Full : forall ys rho sg lv s ks sg1 sv,
     eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
     read_storage (ms_st sg1) (fr_this F) s ks = Some sv ->
@@ -396,7 +397,7 @@ with exec_stmt (F : frame)
     read_storage (ms_st sg2) (fr_this F) s ks = Some sv ->
     push_sv (Some y) sv = Some (Some sv') ->
     update_storage (ms_st sg2) (fr_this F) s ks (fun _ => Some sv') = Some st3 ->
-    exec_stmt F ys rho sg (SPush lv (Some e)) ONorm rho (mkMS (ms_heap sg2) st3)
+    exec_stmt F ys rho sg (SPush lv (Some e)) ONorm rho (mkMS (ms_heap sg2) st3 (ms_log sg2))
 | S_PushFull : forall ys rho sg lv e s ks sg1 v sg2 y sv,
     eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
     eval_expr F rho sg1 e (XOk v) sg2 ->
@@ -417,7 +418,7 @@ with exec_stmt (F : frame)
     read_storage (ms_st sg1) (fr_this F) s ks = Some sv ->
     pop_sv sv = Some (Some sv') ->
     update_storage (ms_st sg1) (fr_this F) s ks (fun _ => Some sv') = Some st2 ->
-    exec_stmt F ys rho sg (SPop lv) ONorm rho (mkMS (ms_heap sg1) st2)
+    exec_stmt F ys rho sg (SPop lv) ONorm rho (mkMS (ms_heap sg1) st2 (ms_log sg1))
 | S_PopEmpty : forall ys rho sg lv s ks sg1 sv,
     eval_expr F rho sg lv (XOk (VPtr s ks)) sg1 ->
     read_storage (ms_st sg1) (fr_this F) s ks = Some sv ->
@@ -426,6 +427,44 @@ with exec_stmt (F : frame)
 | S_PopRev : forall ys rho sg lv err sg1,
     eval_expr F rho sg lv (XRev err) sg1 ->
     exec_stmt F ys rho sg (SPop lv) (ORev err) rho sg1
+(** S-Emit: os argumentos são avaliados e tomados como valores profundos no
+    fim; o evento vai para o fim do log (ADR 0014). *)
+| S_Emit : forall ys rho sg ev args vs sg1 ed,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    find_event (c_events (fr_contract F)) ev = Some ed ->
+    exec_stmt F ys rho sg (SEmit ev args) ONorm rho
+      (emit_log sg1 (fr_this F) ev (prof_args (ms_heap sg1) (map fst (ev_params ed)) vs))
+| S_EmitRev : forall ys rho sg ev args err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SEmit ev args) (ORev err) rho sg1
+(** S-Rev e S-Req com erro customizado: [Custom(sig, d⃗)]. Em [require], os
+    argumentos são avaliados mesmo com a condição verdadeira
+    ([test_requireEvaluatesArguments]). *)
+| S_RevertErr : forall ys rho sg er args vs sg1 ed,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    find_error (c_errors (fr_contract F)) er = Some ed ->
+    exec_stmt F ys rho sg (SRevertErr er args)
+      (ORev (RCustom (err_sig ed) (prof_args (ms_heap sg1) (er_params ed) vs))) rho sg1
+| S_RevertErrRev : forall ys rho sg er args err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SRevertErr er args) (ORev err) rho sg1
+| S_RequireErrT : forall ys rho sg e er args sg1 vs sg2,
+    eval_expr F rho sg e (XOk (VBool true)) sg1 ->
+    eval_list F rho sg1 args (XOk vs) sg2 ->
+    exec_stmt F ys rho sg (SRequireErr e er args) ONorm rho sg2
+| S_RequireErrF : forall ys rho sg e er args sg1 vs sg2 ed,
+    eval_expr F rho sg e (XOk (VBool false)) sg1 ->
+    eval_list F rho sg1 args (XOk vs) sg2 ->
+    find_error (c_errors (fr_contract F)) er = Some ed ->
+    exec_stmt F ys rho sg (SRequireErr e er args)
+      (ORev (RCustom (err_sig ed) (prof_args (ms_heap sg2) (er_params ed) vs))) rho sg2
+| S_RequireErrRev1 : forall ys rho sg e er args err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SRequireErr e er args) (ORev err) rho sg1
+| S_RequireErrRev2 : forall ys rho sg e er args b sg1 err sg2,
+    eval_expr F rho sg e (XOk (VBool b)) sg1 ->
+    eval_list F rho sg1 args (XRev err) sg2 ->
+    exec_stmt F ys rho sg (SRequireErr e er args) (ORev err) rho sg2
 
 with exec_stmts (F : frame)
   : list ident -> locals -> mstate -> list stmt -> outcome -> locals -> mstate -> Prop :=
@@ -464,7 +503,7 @@ Inductive exec_inits (F : frame) : mstate -> list var_decl -> xres unit -> mstat
     vd_init vd = Some e ->
     eval_expr F SMap.empty sg e (XOk v) sg1 ->
     write_storage (ms_st sg1) (fr_this F) (vd_name vd) [] v = Some st2 ->
-    exec_inits F (mkMS (ms_heap sg1) st2) vds r sg' ->
+    exec_inits F (mkMS (ms_heap sg1) st2 (ms_log sg1)) vds r sg' ->
     exec_inits F sg (vd :: vds) r sg'
 | I_InitRev : forall sg vd vds e err sg1,
     vd_init vd = Some e ->
@@ -503,7 +542,7 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
 | Tx_NoCode : forall sg from to f args b,
     tx_valid_common sg from b && valid_addr to = true ->
     has_code sg to = false ->
-    exec_tx P sg (TxCall from to f args b) (TxSuccess []) sg
+    exec_tx P sg (TxCall from to f args b) (TxSuccess [] []) sg
 (** M3: função [public]/[external]. *)
 | Tx_Fun : forall sg from to f args b acc cn C fd vs h0 rets sg',
     tx_valid_common sg from b && valid_addr to = true ->
@@ -513,9 +552,9 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
     dispatch C f = Some (EntFun fd) ->
     dvals_ok (fd_params fd) args = true ->
     alloc_args (fd_params fd) args empty_heap = (vs, h0) ->
-    call_fun (mkFrame to C from b) (mkMS h0 sg) f vs (XOk rets) sg' ->
+    call_fun (mkFrame to C from b) (mkMS h0 sg []) f vs (XOk rets) sg' ->
     exec_tx P sg (TxCall from to f args b)
-      (TxSuccess (prof_rets (ms_heap sg') (fd_rets fd) rets)) (ms_st sg')
+      (TxSuccess (prof_rets (ms_heap sg') (fd_rets fd) rets) (ms_log sg')) (ms_st sg')
 | Tx_FunRev : forall sg from to f args b acc cn C fd vs h0 err sg',
     tx_valid_common sg from b && valid_addr to = true ->
     ZMap.get sg to = Some acc ->
@@ -524,7 +563,7 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
     dispatch C f = Some (EntFun fd) ->
     dvals_ok (fd_params fd) args = true ->
     alloc_args (fd_params fd) args empty_heap = (vs, h0) ->
-    call_fun (mkFrame to C from b) (mkMS h0 sg) f vs (XRev err) sg' ->
+    call_fun (mkFrame to C from b) (mkMS h0 sg []) f vs (XRev err) sg' ->
     exec_tx P sg (TxCall from to f args b) (TxReverted err) sg
 (** Argumentos que não decodificam para os tipos do chamado. *)
 | Tx_FunBadArgs : forall sg from to f args b acc cn C fd,
@@ -544,7 +583,7 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
     dispatch C f = Some (EntGetter vd) ->
     read_storage sg to (vd_name vd) [] = Some sv ->
     getter_read (vd_type vd) sv args = Some (XOk vs) ->
-    exec_tx P sg (TxCall from to f args b) (TxSuccess vs) sg
+    exec_tx P sg (TxCall from to f args b) (TxSuccess vs []) sg
 | Tx_GetterRev : forall sg from to f args b acc cn C vd sv err,
     tx_valid_common sg from b && valid_addr to = true ->
     ZMap.get sg to = Some acc ->
@@ -580,17 +619,17 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
     find_contract P c = Some C ->
     dvals_ok (ctor_params C) args = true ->
     exec_inits (mkFrame a C from b)
-      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))))
+      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
       (c_vars C) (XOk tt) sg1 ->
     alloc_args (ctor_params C) args (ms_heap sg1) = (vs, h1) ->
-    exec_ctor (mkFrame a C from b) (mkMS h1 (ms_st sg1)) (c_ctor C) vs (XOk tt) sg2 ->
-    exec_tx P sg (TxDeploy from a c args b) (TxSuccess []) (set_code (ms_st sg2) a c)
+    exec_ctor (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs (XOk tt) sg2 ->
+    exec_tx P sg (TxDeploy from a c args b) (TxSuccess [] (ms_log sg2)) (set_code (ms_st sg2) a c)
 | Tx_DeployInitRev : forall sg from a c args b C err sg1,
     tx_valid_common sg from b && valid_addr a && negb (has_code sg a) = true ->
     find_contract P c = Some C ->
     dvals_ok (ctor_params C) args = true ->
     exec_inits (mkFrame a C from b)
-      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))))
+      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
       (c_vars C) (XRev err) sg1 ->
     exec_tx P sg (TxDeploy from a c args b) (TxReverted err) sg
 | Tx_DeployCtorRev : forall sg from a c args b C sg1 vs h1 err sg2,
@@ -598,8 +637,8 @@ Inductive exec_tx (P : program) : state -> tx -> tx_result -> state -> Prop :=
     find_contract P c = Some C ->
     dvals_ok (ctor_params C) args = true ->
     exec_inits (mkFrame a C from b)
-      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))))
+      (mkMS empty_heap (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
       (c_vars C) (XOk tt) sg1 ->
     alloc_args (ctor_params C) args (ms_heap sg1) = (vs, h1) ->
-    exec_ctor (mkFrame a C from b) (mkMS h1 (ms_st sg1)) (c_ctor C) vs (XRev err) sg2 ->
+    exec_ctor (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs (XRev err) sg2 ->
     exec_tx P sg (TxDeploy from a c args b) (TxReverted err) sg.

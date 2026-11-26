@@ -138,7 +138,8 @@ o & ::= & \sx{norm} \mid \sx{brk} \mid \sx{cont} \mid \sx{ret} \mid \sx{rev}(\va
 \noindent Contas sem código ($\mathit{code} = \bot$) são EOAs, endereços nunca usados ou
 contratos \emph{em construção}: durante o construtor, o próprio contrato ainda não tem código
 [Calls: \texttt{test\_constructorCalls}]. O log $L$ acumula os eventos emitidos, e um revert o
-restaura junto com o resto do estado [Calls: \texttt{test\_eventsRolledBack}]. Em
+restaura junto com o resto do estado [Calls: \texttt{test\_eventsRolledBack}; Events:
+\texttt{test\_revertDiscardsEvents}]. Em
 $\Phi$, $\mathit{blk}$ contém \texttt{block.timestamp}, \texttt{block.number} e
 \texttt{block.prevrandao}, fixos durante a transação; $\mathit{static}$ indica se o quadro
 executa sob \texttt{STATICCALL}. O ambiente local $\rho : x \rightharpoonup v$ guarda as

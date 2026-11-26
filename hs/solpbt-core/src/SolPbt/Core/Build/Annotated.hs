@@ -233,5 +233,6 @@ fun = MkFun
 ctor :: [(String, Ty)] -> [Stmt] -> Ctor_decl
 ctor = MkCtor
 
+-- | Contrato sem eventos nem erros.
 contract :: String -> [Var_decl] -> [Fun_decl] -> Maybe Ctor_decl -> Contract
-contract = MkContract
+contract n vs fs k = MkContract n vs fs k [] []

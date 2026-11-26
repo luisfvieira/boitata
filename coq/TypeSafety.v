@@ -2295,12 +2295,12 @@ Section Safety.
         apply tenv_of_in.
         - destruct Hn as [Hn _]. exact Hn.
         - apply in_or_app. auto. }
-      assert (Hi0 : minv P F (mkMS h1 (ms_st sg))) by (split; [exact (proj1 Hi) | exact Hh1]).
-      specialize (IHs F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg))
+      assert (Hi0 : minv P F (mkMS h1 (ms_st sg) (ms_log sg))) by (split; [exact (proj1 Hi) | exact Hh1]).
+      specialize (IHs F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg) (ms_log sg))
                     (mkK (fd_rets fd) false false) _
                     (SBlock (fd_body fd)) _ mu Hwf (W_Block _ _ _ _ _ _ _ Hb) He0 Hrets Hi0)
         as IHb.
-      destruct (exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg)) (SBlock (fd_body fd)))
+      destruct (exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg) (ms_log sg)) (SBlock (fd_body fd)))
         as [[[o rhof] sg']| |]; auto.
       destruct IHb as [Hef [_ [Hout [Hi' Hx']]]]. simpl in Hx'.
       assert (Hx'' : hext (ms_heap sg) (ms_heap sg'))
@@ -2324,7 +2324,9 @@ Section Safety.
                      |k G Hl|k G Hl|k G Hk|k G y t e mu0 Hk Ht Heff
                      |k G e m mu0 Ht Heff|k G m|k G e mu0 Ht Heff
                      |k G lv t kd mu0 Hlv Hdk Hnm|k G lv et kd mu0 Hlv
-                     |k G lv et te kd mu0 e mu' Hlv Hcp Ht Heff Hsim|k G lv et kd mu0 Hlv]; simpl.
+                     |k G lv et te kd mu0 e mu' Hlv Hcp Ht Heff Hsim|k G lv et kd mu0 Hlv
+                     |k G ev args ed mu0 Hf Ha Hg Heff Hix|k G er args ed mu0 Hf Ha Hg Heff
+                     |k G e er args ed mu1 mu2 Ht Hf Ha Hg Heff]; simpl.
       + (* S-Decl0 *)
         destruct Hfr as [Hx _].
         destruct (afford n (local_cost t)); [|exact I].
@@ -2332,8 +2334,8 @@ Section Safety.
         destruct (local_zero_ok t _ (ms_heap sg) v h' Hw (proj2 Hi) Hz) as [Hh' [Hp' Hv]].
         pose proof (env_ok_hext _ _ _ _ _ (hpres_hext _ _ Hp') He) as He'.
         destruct (env_ok_set_fresh _ _ G rho x t v Hx Hv He') as [He1 He2].
-        assert (Hi' : minv P F (mkMS h' (ms_st sg))) by (split; [exact (proj1 Hi) | exact Hh']).
-        assert (Hx' : hext (ms_heap sg) (ms_heap (mkMS h' (ms_st sg))))
+        assert (Hi' : minv P F (mkMS h' (ms_st sg) (ms_log sg))) by (split; [exact (proj1 Hi) | exact Hh']).
+        assert (Hx' : hext (ms_heap sg) (ms_heap (mkMS h' (ms_st sg) (ms_log sg))))
           by (apply hpres_hext; exact Hp').
         fin.
       + (* S-Decl *)
@@ -2469,7 +2471,7 @@ Section Safety.
           destruct (update_storage_ok P F (ms_st sg1) s0 ks _ (fun _ => Some sv') (proj1 Hi1) Hpt)
             as [st2 [Hu Hi2]]; [intros; eauto|].
           rewrite Hu. simpl.
-          assert (Hi2' : minv P F (mkMS (ms_heap sg1) st2)) by (split; [exact Hi2 | exact (proj2 Hi1)]).
+          assert (Hi2' : minv P F (mkMS (ms_heap sg1) st2 (ms_log sg1))) by (split; [exact Hi2 | exact (proj2 Hi1)]).
           fin.
         * destruct IH1 as [_ [Hi1 Hx1]]. fin.
       + (* S-Push *)
@@ -2496,7 +2498,7 @@ Section Safety.
              destruct (update_storage_ok P F (ms_st sg2) s0 ks _ (fun _ => Some sv') (proj1 Hi2) Hpt)
                as [st3 [Hu Hi3]]; [intros; eauto|].
              rewrite Hu. simpl.
-             assert (Hi3' : minv P F (mkMS (ms_heap sg2) st3))
+             assert (Hi3' : minv P F (mkMS (ms_heap sg2) st3 (ms_log sg2)))
                by (split; [exact Hi3 | exact (proj2 Hi2)]).
              fin.
           -- destruct IH2 as [_ [Hi2 Hx2]]. fin.
@@ -2514,8 +2516,30 @@ Section Safety.
           destruct (update_storage_ok P F (ms_st sg1) s0 ks _ (fun _ => Some sv') (proj1 Hi1) Hpt)
             as [st2 [Hu Hi2]]; [intros; eauto|].
           rewrite Hu. simpl.
-          assert (Hi2' : minv P F (mkMS (ms_heap sg1) st2)) by (split; [exact Hi2 | exact (proj2 Hi1)]).
+          assert (Hi2' : minv P F (mkMS (ms_heap sg1) st2 (ms_log sg1))) by (split; [exact Hi2 | exact (proj2 Hi1)]).
           fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
+      + (* S-Emit: o log não tem invariante, e [prof] é total. *)
+        specialize (IHl F rho sg _ G args _ mu0 (ms_heap sg) Hwf Ha He (hext_refl _) Hi) as IHa.
+        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IHa as [Hvs [Hi1 Hx1]]. rewrite Hf.
+          destruct (dfits _ _); [|exact I]. fin.
+        * destruct IHa as [Hi1 Hx1]. fin.
+      + (* S-Rev com erro customizado *)
+        specialize (IHl F rho sg _ G args _ mu0 (ms_heap sg) Hwf Ha He (hext_refl _) Hi) as IHa.
+        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IHa as [Hvs [Hi1 Hx1]]. rewrite Hf.
+          destruct (dfits _ _); [|exact I]. fin.
+        * destruct IHa as [Hi1 Hx1]. fin.
+      + (* S-Req com erro customizado *)
+        specialize (IHe F rho sg _ G e TBool mu1 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
+        destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv [Hi1 Hx1]]. apply vtype_bool in Hv as [b ->]. simpl.
+          specialize (IHl F rho sg1 _ G args _ mu2 (ms_heap sg) Hwf Ha He Hx1 Hi1) as IHa.
+          destruct (eval_l n F rho sg1 args) as [[[vs|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
+          -- destruct IHa as [Hvs [Hi2 Hx2]]. destruct b; [fin|]. rewrite Hf.
+             destruct (dfits _ _); [fin|exact I].
+          -- destruct IHa as [Hi2 Hx2]. fin.
         * destruct IH1 as [_ [Hi1 Hx1]]. fin.
     (* sequências *)
     - intros F ys rho sg k G ss G' mu Hwf Hss He Hr Hi.
@@ -2654,7 +2678,7 @@ Section TxSafety.
   Lemma ctor_params_decl0 : forall C, wt_contract P C ->
     Forall (fun p => decl0_ok (snd p) = true) (ctor_params C).
   Proof.
-    intros C [_ [_ [_ [_ Hk]]]]. unfold ctor_params.
+    intros C [_ [_ [_ [_ [_ [_ Hk]]]]]]. unfold ctor_params.
     destruct (c_ctor C) as [cd|]; [|constructor]. destruct Hk as [[_ Hp] _]. exact Hp.
   Qed.
 
@@ -2671,7 +2695,7 @@ Section TxSafety.
     intros fuel F sg args Hwf Hi Ha. unfold ctor_params in Ha.
     destruct (c_ctor (fr_contract F)) as [cd|] eqn:Hc; simpl.
     - assert (Hcd : wt_ctor P (fr_contract F) cd).
-      { destruct Hwf as [[_ [_ [_ [_ Hk]]]] _]. rewrite Hc in Hk. exact Hk. }
+      { destruct Hwf as [[_ [_ [_ [_ [_ [_ Hk]]]]]] _]. rewrite Hc in Hk. exact Hk. }
       destruct Hcd as [[[Hn _] Hpw] [G' [mu Hb]]].
       pose proof Ha as Ha'.
       destruct (bind_params_spec (fr_contract F) (ms_heap sg) (cd_params cd) args SMap.empty
@@ -2730,11 +2754,11 @@ Section TxSafety.
           rewrite Hext in Hq. exact Hq. }
         destruct (alloc_args_ok C _ _ _ _ _ Hpd Hargs (heap_ok_empty C) Ea)
           as [Hh0 [_ Hargs']].
-        assert (Hi0 : minv P (mkFrame to C from b) (mkMS h0 sg))
+        assert (Hi0 : minv P (mkFrame to C from b) (mkMS h0 sg []))
           by (split; [exact Hi | exact Hh0]).
         pose proof (proj1 (proj2 (proj2 (proj2 (safety P (fuel))))) (mkFrame to C from b)
-                      (mkMS h0 sg) f vs fd Hwf Hf Hargs' Hi0) as Hs.
-        destruct (call fuel (mkFrame to C from b) (mkMS h0 sg) f vs)
+                      (mkMS h0 sg []) f vs fd Hwf Hf Hargs' Hi0) as Hs.
+        destruct (call fuel (mkFrame to C from b) (mkMS h0 sg []) f vs)
           as [[[rets|err] sg']| |]; auto.
         destruct (dfits _ _); auto.
         destruct Hs as [_ [[[_ Hso'] _] _]]. exact Hso'.
@@ -2764,7 +2788,7 @@ Section TxSafety.
       pose proof (contract_wt _ _ HC) as HwC.
       pose proof (frame_wf_tx a C from b HwC Hfrom Hb) as Hwf.
       set (sg0 := ZMap.set sg a (mkAccount None (default_storage (c_vars C)))).
-      assert (Hi0 : minv P (mkFrame a C from b) (mkMS empty_heap sg0)).
+      assert (Hi0 : minv P (mkFrame a C from b) (mkMS empty_heap sg0 [])).
       { split; [split|apply heap_ok_empty].
         - exists (mkAccount None (default_storage (c_vars C))). cbn [fr_this fr_contract ms_st].
           unfold sg0. rewrite ZMap.get_set_eq. repeat split; auto.
@@ -2773,19 +2797,19 @@ Section TxSafety.
         - intros a' acc cn Ha' Hcn. cbn [ms_st] in Ha'. unfold sg0 in Ha'.
           rewrite ZMap.get_set in Ha'.
           destruct (Z.eqb_spec a' a); [injection Ha' as <-; discriminate | eauto]. }
-      pose proof (inits_safe fuel (mkFrame a C from b) (c_vars C) (mkMS empty_heap sg0) Hwf
+      pose proof (inits_safe fuel (mkFrame a C from b) (c_vars C) (mkMS empty_heap sg0 []) Hwf
                     (fun vd H => H) Hi0) as Hin.
-      fold sg0. destruct (exec_inits_i fuel (mkFrame a C from b) (mkMS empty_heap sg0) (c_vars C))
+      fold sg0. destruct (exec_inits_i fuel (mkFrame a C from b) (mkMS empty_heap sg0 []) (c_vars C))
         as [[[u|err] sg1]| |]; auto.
       destruct (alloc_args (ctor_params C) args (ms_heap sg1)) as [vs h1] eqn:Ea.
       destruct (alloc_args_ok C _ _ _ _ _ (ctor_params_decl0 C HwC) Hargs (proj2 Hin) Ea)
         as [Hh1 [_ Hargs']].
-      assert (Hin1 : minv P (mkFrame a C from b) (mkMS h1 (ms_st sg1)))
+      assert (Hin1 : minv P (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)))
         by (split; [exact (proj1 Hin) | exact Hh1]).
-      pose proof (ctor_safe fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1)) vs Hwf Hin1 Hargs')
+      pose proof (ctor_safe fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) vs Hwf Hin1 Hargs')
         as Hct.
       simpl in Hct.
-      destruct (exec_ctor_i fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1)) (c_ctor C) vs)
+      destruct (exec_ctor_i fuel (mkFrame a C from b) (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs)
         as [[[u'|err] sg2]| |]; auto.
       destruct Hct as [[[acc [Ha2 [Hst2 _]]] Hso2] _]. simpl in Ha2.
       unfold set_code. rewrite Ha2.

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.27;
 
-import {Base} from "./Base.sol";
+import {Base, Vm} from "./Base.sol";
 import {ValueTypes} from "examples/ValueTypes.sol";
 import {Registry} from "examples/Registry.sol";
 import {Ledger} from "examples/Ledger.sol";
 import {Payroll} from "examples/Payroll.sol";
+import {Catalog} from "examples/Catalog.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -357,5 +358,116 @@ contract ExamplesF3bPayrollTest is Base {
             made := create(0, add(code, 0x20), mload(code))
         }
         require(made == address(0), "constructor with an invalid argument reverts");
+    }
+}
+
+/// Eventos e erros customizados (incremento 4, ADR 0014): examples/Catalog.sol. Cada teste tem
+/// um correspondente no grupo "Catalog" de hs/solpbt-core/test/Main.hs. O log abstrato guarda
+/// os valores dos parâmetros indexed; aqui eles são conferidos nos tópicos.
+contract ExamplesF3bCatalogTest is Base {
+    Catalog internal c;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+
+    bytes32 internal constant CREATED = keccak256("Created(address,uint64)");
+    bytes32 internal constant REGISTERED = keccak256("Registered(address,uint32,(address,uint64))");
+    bytes32 internal constant BATCH = keccak256("Batch(uint32[],uint64)");
+
+    function setUp() public {
+        vm.recordLogs();
+        vm.prank(alice);
+        c = new Catalog(100);
+    }
+
+    function topic(address a) internal pure returns (bytes32) {
+        return bytes32(uint256(uint160(a)));
+    }
+
+    function checkRegistered(Vm.Log memory l, address owner, uint32 id, uint64 value) internal view {
+        require(l.emitter == address(c) && l.topics.length == 3, "Registered: emitter and topics");
+        require(l.topics[0] == REGISTERED && l.topics[1] == topic(owner), "Registered: owner");
+        require(l.topics[2] == bytes32(uint256(id)), "Registered: id");
+        require(keccak256(l.data) == keccak256(abi.encode(Catalog.Entry(owner, value))), "Registered: entry");
+    }
+
+    function register(address who, uint64 value) internal returns (uint32) {
+        vm.prank(who);
+        return c.register(value);
+    }
+
+    function test_catalogDeploy() public {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].emitter == address(c), "one event from the constructor");
+        require(logs[0].topics[0] == CREATED && logs[0].topics[1] == topic(alice), "Created(alice, ...)");
+        require(abi.decode(logs[0].data, (uint64)) == 100, "limit");
+    }
+
+    function test_catalogRegister() public {
+        vm.getRecordedLogs();
+        require(register(alice, 5) == 1, "returns the id");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1, "one event");
+        checkRegistered(logs[0], alice, 1, 5);
+        (address owner, uint64 value) = c.entries(1);
+        require(owner == alice && value == 5, "stored");
+    }
+
+    function test_catalogTooLarge() public {
+        vm.getRecordedLogs();
+        vm.prank(alice);
+        expectRevert(address(c), abi.encodeCall(c.register, (101)),
+            abi.encodeWithSelector(Catalog.TooLarge.selector, Catalog.Entry(alice, 101), uint64(100)));
+        require(vm.getRecordedLogs().length == 0, "no events");
+        require(c.count() == 0, "count unchanged");
+    }
+
+    function test_catalogUpdate() public {
+        register(alice, 5);
+        expectRevert(address(c), abi.encodeCall(c.update, (9, 7)),
+            abi.encodeWithSelector(Catalog.Unknown.selector, uint32(9)));
+        vm.prank(bob);
+        expectRevert(address(c), abi.encodeCall(c.update, (1, 7)),
+            abi.encodeWithSelector(Catalog.NotOwner.selector, bob, alice));
+        vm.getRecordedLogs();
+        vm.prank(alice);
+        c.update(1, 7);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1, "one event");
+        checkRegistered(logs[0], alice, 1, 7);
+    }
+
+    function test_catalogRegisterMany() public {
+        register(alice, 5);
+        vm.getRecordedLogs();
+        uint64[] memory values = new uint64[](3);
+        values[0] = 1;
+        values[1] = 2;
+        values[2] = 3;
+        vm.prank(bob);
+        require(c.registerMany(values) == 6, "total");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 4, "three Registered and one Batch");
+        checkRegistered(logs[0], bob, 2, 1);
+        checkRegistered(logs[1], bob, 3, 2);
+        checkRegistered(logs[2], bob, 4, 3);
+        uint32[] memory ids = new uint32[](3);
+        ids[0] = 2;
+        ids[1] = 3;
+        ids[2] = 4;
+        require(logs[3].topics[0] == BATCH && logs[3].topics[1] == keccak256(abi.encodePacked(ids)),
+            "Batch: indexed array as the hash of its elements");
+        require(abi.decode(logs[3].data, (uint64)) == 6, "Batch: total");
+    }
+
+    function test_catalogRegisterManyReverts() public {
+        vm.getRecordedLogs();
+        uint64[] memory values = new uint64[](2);
+        values[0] = 1;
+        values[1] = 200;
+        vm.prank(bob);
+        expectRevert(address(c), abi.encodeCall(c.registerMany, (values)),
+            abi.encodeWithSelector(Catalog.TooLarge.selector, Catalog.Entry(bob, 200), uint64(100)));
+        require(vm.getRecordedLogs().length == 0, "no events");
+        require(c.count() == 0, "count unchanged");
     }
 }

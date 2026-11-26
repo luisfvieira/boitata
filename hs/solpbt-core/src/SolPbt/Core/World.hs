@@ -15,6 +15,8 @@ module SolPbt.Core.World
   , worldState
   , worldBlock
   , worldFuel
+  , worldLog
+  , lastEvents
   , TypeError (..)
   , renderTypeError
   , newWorld
@@ -48,6 +50,8 @@ module SolPbt.Core.World
   , Outcome (..)
   , Revert (..)
   , renderOutcome
+  , Event (..)
+  , renderEvent
   , isSuccess
   , deployAt
   , deploy
@@ -74,8 +78,11 @@ module SolPbt.Core.World
   ) where
 
 import Control.Exception (Exception, throw)
+import Data.Foldable (toList)
 import Data.List (find, nub)
 import qualified Data.Map.Strict as Map
+import Data.Sequence (Seq, (><))
+import qualified Data.Sequence as Seq
 import Numeric (showHex)
 import SolPbt.Core.Interp hiding (Result (..))
 import qualified SolPbt.Core.Interp as Interp
@@ -88,7 +95,16 @@ data World = World
   , worldBlock :: Block
   , worldFuel :: Integer
   , worldNextAddress :: Address
+  , worldEvents :: Seq Event
+  , lastEvents :: [Event]
+    -- ^ eventos da última transação executada (vazio se ela reverteu, foi
+    -- inválida ou esgotou o fuel)
   }
+
+-- | Todos os eventos emitidos pelas transações bem-sucedidas, em ordem: o log
+-- global @L@ da especificação (ADR 0014).
+worldLog :: World -> [Event]
+worldLog = toList . worldEvents
 
 -- | Por que o programa foi rejeitado. O type checker é booleano (T4); a
 -- localização do erro usa as checagens por declaração extraídas.
@@ -115,7 +131,7 @@ renderTypeError (IllTypedContract c ds) = "contrato " <> c <> ": declarações m
 -- | Cria o mundo vazio para um programa, se ele for bem tipado.
 newWorld :: Program -> Either TypeError World
 newWorld p
-  | typecheck p = Right (World p emptyState defaultBlock defaultFuel firstAddress)
+  | typecheck p = Right (World p emptyState defaultBlock defaultFuel firstAddress Seq.empty [])
   | length (nub names) /= length names = Left (DuplicateContracts dups)
   | otherwise = case [c | c <- p, not (checkContract p c)] of
       (c : _) -> Left (IllTypedContract (cName c) (badDecls c))
@@ -123,17 +139,19 @@ newWorld p
   where
     names = map cName p
     dups = nub [n | n <- names, length (filter (== n) names) > 1]
-    badDecls c@(MkContract _ vs fs k) =
+    badDecls c@(MkContract _ vs fs k evs ers) =
       [vdName v | v <- vs, not (checkVar c v)]
       <> [fdName f | f <- fs, not (checkFun p c f)]
       <> ["constructor" | Just cd <- [k], not (checkCtor p c cd)]
+      <> [n | e@(MkEvent n _) <- evs, not (checkEvent e)]
+      <> [n | e@(MkError n _) <- ers, not (checkError e)]
 
 -- | Cria o mundo vazio para um programa na sintaxe concreta: elabora cada
 -- contrato (ADR 0010) e cria o mundo com a forma anotada.
 newWorldFromSource :: Sprogram -> Either TypeError World
 newWorldFromSource sp = traverse elab sp >>= newWorld
   where
-    elab c@(MkSContract n _ _ vs fs k) = case elabContract c of
+    elab c@(MkSContract n _ _ vs fs k _ _) = case elabContract c of
       Just c' -> Right c'
       Nothing -> Left (ElaborationFailed n bad)
       where
@@ -163,14 +181,14 @@ withFuel :: Integer -> World -> World
 withFuel f w = w {worldFuel = f}
 
 cName :: Contract -> String
-cName (MkContract n _ _ _) = n
+cName (MkContract n _ _ _ _ _) = n
 
 vdName :: Var_decl -> String
 vdName (MkVar n _ _ _) = n
 
 -- | Variáveis de estado de um contrato, com os tipos, na ordem de declaração.
 stateVariables :: Contract -> [(String, Ty)]
-stateVariables (MkContract _ vs _ _) = [(n, t) | MkVar n t _ _ <- vs]
+stateVariables (MkContract _ vs _ _ _ _) = [(n, t) | MkVar n t _ _ <- vs]
 
 fdName :: Fun_decl -> String
 fdName (MkFun n _ _ _ _ _) = n
@@ -243,7 +261,22 @@ data Revert
   = RevertEmpty            -- ^ sem dados (ex.: argumento inválido, função inexistente)
   | RevertError String     -- ^ @Error(string)@
   | RevertPanic Integer    -- ^ @Panic(uint256)@
+  | RevertCustom String [Dval]
+    -- ^ erro customizado: a assinatura canônica (@Bad(uint256,(address,uint64))@)
+    -- e os argumentos
   deriving (Eq, Show)
+
+-- | Um evento emitido: o contrato emissor, o nome do evento e os argumentos
+-- (inclusive os @indexed@, pelo valor; os tópicos do EVM não são modelados).
+data Event = Event
+  { eventEmitter :: Address
+  , eventName :: String
+  , eventArgs :: [Dval]
+  }
+  deriving (Eq, Show)
+
+renderEvent :: Event -> String
+renderEvent (Event _ n ds) = n <> "(" <> commaSep (map renderValue ds) <> ")"
 
 data Outcome
   = Success [Dval]
@@ -265,6 +298,8 @@ renderOutcome (Reverted (RevertPanic c)) =
   "revert Panic(0x" <> showHex c "" <> ")" <> maybe "" (\d -> ": " <> d) (lookup c panics)
   where
     panics = [(0x01, "assert falhou"), (0x11, "estouro aritmético"), (0x12, "divisão por zero")]
+renderOutcome (Reverted (RevertCustom sig ds)) =
+  "revert " <> takeWhile (/= '(') sig <> "(" <> commaSep (map renderValue ds) <> ")"
 renderOutcome Invalid = "transação inválida"
 renderOutcome OutOfFuel = "fuel esgotado"
 
@@ -281,19 +316,27 @@ instance Exception InterpreterStuck
 
 execute :: Tx -> World -> (Outcome, World)
 execute t w = case interpTx (worldFuel w) (worldProgram w) (worldState w) t of
-  Interp.Ok (r, sg) -> (toOutcome r, w {worldState = sg})
-  Interp.OutOfFuel -> (OutOfFuel, w)
+  Interp.Ok (r, sg) ->
+    let evs = case r of
+          TxSuccess _ l -> [Event a n ds | MkLog a n ds <- l]
+          _ -> []
+    in ( toOutcome r
+       , w { worldState = sg
+           , worldEvents = if null evs then worldEvents w else worldEvents w >< Seq.fromList evs
+           , lastEvents = evs } )
+  Interp.OutOfFuel -> (OutOfFuel, w {lastEvents = []})
   Interp.Stuck -> throw (InterpreterStuck (describe t))
   where
     describe (TxCall f a fn _ _) = "chamada " <> fn <> " de " <> show f <> " para " <> show a
     describe (TxDeploy f a c _ _) = "implantação de " <> c <> " por " <> show f <> " em " <> show a
 
 toOutcome :: Tx_result -> Outcome
-toOutcome (TxSuccess vs) = Success vs
+toOutcome (TxSuccess vs _) = Success vs
 toOutcome (TxReverted e) = Reverted (case e of
   RNone -> RevertEmpty
   RError m -> RevertError m
-  RPanic c -> RevertPanic c)
+  RPanic c -> RevertPanic c
+  RCustom sig ds -> RevertCustom sig ds)
 toOutcome TxInvalid = Invalid
 
 -- | Implanta o contrato @c@ em @addr@, com remetente @from@.
@@ -415,7 +458,7 @@ data EntrySig = EntrySig
 -- | Funções @public@/@external@ e getters das variáveis @public@, como o
 -- despacho do interpretador ('dispatch') as vê.
 externalInterface :: Contract -> [EntrySig]
-externalInterface c@(MkContract _ vs fs _) =
+externalInterface c@(MkContract _ vs fs _ _ _) =
   [ EntrySig n FunctionEntry (map snd ps) (map snd rs) m
   | MkFun n ps rs _ m _ <- fs, isFun (dispatch c n) ]
   <> [ EntrySig n GetterEntry keys rets View

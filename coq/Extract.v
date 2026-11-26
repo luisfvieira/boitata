@@ -24,7 +24,7 @@ Extraction "../hs/solpbt-core/extracted/Extracted.hs"
   (* semântica funcional *)
   interp_tx eval_e exec_s call
   (* type checker *)
-  typecheck check_contract check_fun check_var check_ctor type_of check_stmt
+  typecheck check_contract check_fun check_var check_ctor check_event check_error type_of check_stmt
   (* elaboração (ADR 0010) *)
   elaborate elab_program elab_contract header elab_var elab_fun elab_ctor tdecls_ok resolve
   (* valores e estado *)

@@ -3,6 +3,7 @@ module Main (main) where
 import Data.List (isInfixOf)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
+import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..))
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Gen (GenEnv (..), genValue, uintEdges)
@@ -18,6 +19,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "assert" assertTests
   , testGroup "motor" engineTests
   , testGroup "valores profundos (ADR 0013)" deepTests
+  , testGroup "eventos (ADR 0014)" eventTests
   ]
 
 -- * Atores e campanhas
@@ -282,3 +284,44 @@ deepTests =
   ]
   where
     payment who amt = structV [address who, uint amt]
+
+-- * Eventos
+
+-- | O Catalog com um bug: @update@ emite o evento antes de gravar, e o evento
+-- leva o valor antigo.
+catalogStale :: Contract
+catalogStale = elaborated (replaceUpdate catalogSource)
+  where
+    replaceUpdate (MkSContract n ss es vs fs k evs ers) =
+      MkSContract n ss es vs (map stale fs) k evs ers
+    stale (MkSFun "update" ps rs vis m body) =
+      let (pre, rest) = splitAt 3 body in MkSFun "update" ps rs vis m (pre <> reverse rest)
+    stale f = f
+
+-- | Todo evento @Registered@ da última chamada mostra a entrada gravada.
+catalogCampaign :: Contract -> Campaign
+catalogCampaign c =
+  let (a, w) = deployAlone c "Catalog" [uint 100]
+      inv = invariant "Registered mostra a entrada gravada" $ \v ->
+        and [ query alice a "entries" [i] v == Success (case e of DTup fs -> fs; _ -> [])
+            | Event _ "Registered" [_, i, e] <- lastEvents v ]
+  in (campaign w [a] actors [inv]) {campaignLabels = labels <> [(a, "catalog")]}
+
+eventTests :: [TestTree]
+eventTests =
+  [ testCase "o Catalog correto satisfaz o invariante sobre os eventos" $
+      assertBool "passa" (isPassed (checkWithSeed 5 defaultConfig (catalogCampaign catalog)))
+  , testCase "o evento com o valor antigo é encontrado e reduzido a duas chamadas" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig (catalogCampaign catalogStale)
+        failure r @?= Just (InvariantBroken "Registered mostra a entrada gravada")
+        case map (shape . fst) (steps r) of
+          [first, final] -> do
+            assertBool ("registra uma entrada com valor 0: " <> show first) $
+              first `elem` [(alice, "register", [uint 0]), (alice, "registerMany", [arrayV [uint 0]])]
+            final @?= (alice, "update", [uint 1, uint 1])
+          other -> assertFailure ("esperava duas chamadas: " <> show other))
+        seeds
+  , testCase "o relatório mostra um erro customizado pelo nome" $
+      renderOutcome (Reverted (RevertCustom "Unknown(uint32)" [uint 9])) @?= "revert Unknown(9)"
+  ]

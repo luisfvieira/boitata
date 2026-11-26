@@ -611,6 +611,19 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
 | ES_Pop : forall k G lv t lv' mu,
     elab_e D C (k_unck k) G lv (RExp t lv') mu ->
     elab_s D C k G (SsPop lv) (SPop lv') G
+| ES_Emit : forall k G ev args ed args' mu,
+    find_event (c_events C) ev = Some ed ->
+    elab_as D C (k_unck k) G args (map fst (ev_params ed)) args' mu ->
+    elab_s D C k G (SsEmit ev args) (SEmit ev args') G
+| ES_RevertErr : forall k G er args ed args' mu,
+    find_error (c_errors C) er = Some ed ->
+    elab_as D C (k_unck k) G args (er_params ed) args' mu ->
+    elab_s D C k G (SsRevertErr er args) (SRevertErr er args') G
+| ES_RequireErr : forall k G e e' er args ed args' mu,
+    elab_to_rel D C (k_unck k) G e TBool e' ->
+    find_error (c_errors C) er = Some ed ->
+    elab_as D C (k_unck k) G args (er_params ed) args' mu ->
+    elab_s D C k G (SsRequireErr e er args) (SRequireErr e' er args') G
 
 with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
 | ESS_Nil : forall k G, elab_ss D C k G [] [] G
@@ -642,10 +655,34 @@ Definition hdr_fun (c : scontract) (f : sfun_decl) : option fun_decl :=
   | _, _ => None
   end.
 
+(** Parâmetros de eventos e erros não indicam localização e são tratados
+    como memória (seção "Tipos"): um tipo referência vira [TMem]. *)
+Definition resolve_ev (c : scontract) (t : sty) : option ty :=
+  match resolve c t with
+  | Some t' => Some (if is_value_type t' then t' else TMem t')
+  | None => None
+  end.
+
+Definition hdr_event (c : scontract) (d : sevent_decl) : option event_decl :=
+  match map_opt (fun p => match resolve_ev c (fst p) with
+                          | Some t => Some (t, snd p)
+                          | None => None
+                          end) (sev_params d) with
+  | Some ps => Some (mkEvent (sev_name d) ps)
+  | None => None
+  end.
+
+Definition hdr_error (c : scontract) (d : serror_decl) : option error_decl :=
+  match map_opt (resolve_ev c) (ser_params d) with
+  | Some ts => Some (mkError (ser_name d) ts)
+  | None => None
+  end.
+
 Definition header (c : scontract) : option contract :=
-  match map_opt (hdr_var c) (sc_vars c), map_opt (hdr_fun c) (sc_funs c) with
-  | Some vs, Some fs => Some (mkContract (sc_name c) vs fs None)
-  | _, _ => None
+  match map_opt (hdr_var c) (sc_vars c), map_opt (hdr_fun c) (sc_funs c),
+        map_opt (hdr_event c) (sc_events c), map_opt (hdr_error c) (sc_errors c) with
+  | Some vs, Some fs, Some evs, Some ers => Some (mkContract (sc_name c) vs fs None evs ers)
+  | _, _, _, _ => None
   end.
 
 (** Nomes de locais declarados num comando. *)
@@ -673,7 +710,8 @@ Definition type_names (c : scontract) : list ident :=
     campos e membros de enum distintos, e nenhuma local com o nome de um tipo
     (R-SHADOW). *)
 Definition tdecls_ok (c : scontract) : bool :=
-  nodupb (type_names c ++ map sv_name (sc_vars c) ++ map sf_name (sc_funs c))
+  nodupb (type_names c ++ map sv_name (sc_vars c) ++ map sf_name (sc_funs c)
+          ++ map sev_name (sc_events c) ++ map ser_name (sc_errors c))
   && forallb (fun d => nodupb (map fst (st_fields d))) (sc_structs c)
   && forallb (fun d => nodupb (en_members d)) (sc_enums c)
   && forallb (fun x => negb (existsb (String.eqb x) (type_names c))) (local_names c).
@@ -709,6 +747,8 @@ Definition elab_contract_rel (c : scontract) (c' : contract) : Prop :=
   c_name c' = sc_name c /\
   Forall2 (elab_var_rel c H) (sc_vars c) (c_vars c') /\
   Forall2 (elab_fun_rel c H) (sc_funs c) (c_funs c') /\
+  c_events c' = c_events H /\
+  c_errors c' = c_errors H /\
   match sc_ctor c, c_ctor c' with
   | None, None => True
   | Some k, Some k' => elab_ctor_rel c H k k'
@@ -1011,6 +1051,33 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
       | Some (RExp _ lv', _) => Some (SPop lv', G)
       | _ => None
       end
+  | SsEmit ev args =>
+      match find_event (c_events C) ev with
+      | Some ed =>
+          match elab_args (elab_exp D C u G) args (map fst (ev_params ed)) with
+          | Some (args', _) => Some (SEmit ev args', G)
+          | None => None
+          end
+      | None => None
+      end
+  | SsRevertErr er args =>
+      match find_error (c_errors C) er with
+      | Some ed =>
+          match elab_args (elab_exp D C u G) args (er_params ed) with
+          | Some (args', _) => Some (SRevertErr er args', G)
+          | None => None
+          end
+      | None => None
+      end
+  | SsRequireErr e er args =>
+      match elab_to D C u G e TBool, find_error (c_errors C) er with
+      | Some e', Some ed =>
+          match elab_args (elab_exp D C u G) args (er_params ed) with
+          | Some (args', _) => Some (SRequireErr e' er args', G)
+          | None => None
+          end
+      | _, _ => None
+      end
   end.
 
 Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_decl :=
@@ -1057,7 +1124,8 @@ Definition elab_contract (c : scontract) : option contract :=
               | None => Some None
               | Some k => match elab_ctor c H k with Some k' => Some (Some k') | None => None end
               end with
-        | Some vs, Some fs, Some k => Some (mkContract (sc_name c) vs fs k)
+        | Some vs, Some fs, Some k =>
+            Some (mkContract (sc_name c) vs fs k (c_events H) (c_errors H))
         | _, _, _ => None
         end
     | None => None
@@ -1304,6 +1372,20 @@ Proof.
     + some_inv. eapply ES_Push0. apply elab_exp_sound. exact E.
   - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
     some_inv. econstructor. apply elab_exp_sound. exact E.
+  - destruct (find_event (c_events C) ev) as [ed|] eqn:Ef; [|discriminate].
+    destruct (elab_args (elab_exp D C (k_unck k) G) args (map fst (ev_params ed)))
+      as [[args' mu]|] eqn:Ea; [|discriminate].
+    some_inv. eapply ES_Emit; [exact Ef | apply elab_args_correct; exact Ea].
+  - destruct (find_error (c_errors C) er) as [ed|] eqn:Ef; [|discriminate].
+    destruct (elab_args (elab_exp D C (k_unck k) G) args (er_params ed))
+      as [[args' mu]|] eqn:Ea; [|discriminate].
+    some_inv. eapply ES_RevertErr; [exact Ef | apply elab_args_correct; exact Ea].
+  - destruct (elab_to D C (k_unck k) G e TBool) as [e'|] eqn:E; [|discriminate].
+    destruct (find_error (c_errors C) er) as [ed|] eqn:Ef; [|discriminate].
+    destruct (elab_args (elab_exp D C (k_unck k) G) args (er_params ed))
+      as [[args' mu]|] eqn:Ea; [|discriminate].
+    some_inv. eapply ES_RequireErr; [now apply elab_to_correct | exact Ef
+                                    | apply elab_args_correct; exact Ea].
 Qed.
 
 Theorem elab_stmt_complete : forall D C,
@@ -1406,7 +1488,8 @@ Proof.
       * now apply elab_ctor_correct.
     + intro. some_inv. split; [reflexivity|]. exists H. simpl.
       repeat split; auto; [now apply Hv | now apply Hf].
-  - destruct c' as [n vs fs k']. simpl. intros (_ & H0 & Eh0 & -> & H1 & H2 & H3).
+  - destruct c' as [n vs fs k' evs ers]. simpl.
+    intros (_ & H0 & Eh0 & -> & H1 & H2 & -> & -> & H3).
     injection Eh0 as <-.
     apply Hv in H1. apply Hf in H2. rewrite H1, H2.
     destruct (sc_ctor c) as [k|], k' as [k'|]; try contradiction; [|reflexivity].

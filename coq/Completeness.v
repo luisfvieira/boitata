@@ -29,7 +29,7 @@ Proof. intros. apply dfits_ge. pose proof (dsizes_nonneg ds). lia. Qed.
 (** O fuel extra que uma alocação ou cópia cobra ([afford]). *)
 Ltac extra_fuel :=
   match goal with
-  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) (TxSuccess ?ds, _) =>
+  | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) (TxSuccess ?ds _, _) =>
       constr:((Z.to_nat (dsizes args) + Z.to_nat (dsizes ds))%nat)
   | |- eventually (fun m => interp_tx m _ _ (TxCall _ _ _ ?args _)) _ =>
       constr:(Z.to_nat (dsizes args))
@@ -47,6 +47,15 @@ Ltac extra_fuel :=
   | H : eval_place _ ?rho _ _ (XOk ?l) ?sg1
     |- eventually (fun m => exec_s m _ _ ?rho _ (SDelete _)) _ =>
       constr:(Z.to_nat (delete_cost rho sg1 l))
+  | H : eval_list _ _ _ _ (XOk ?vs) ?sg1, H2 : find_event _ _ = Some ?ed
+    |- eventually (fun m => exec_s m _ _ _ _ (SEmit _ _)) _ =>
+      constr:(Z.to_nat (dsizes (prof_args (ms_heap sg1) (map fst (ev_params ed)) vs)))
+  | H : eval_list _ _ _ _ (XOk ?vs) ?sg1, H2 : find_error _ _ = Some ?ed
+    |- eventually (fun m => exec_s m _ _ _ _ (SRevertErr _ _)) _ =>
+      constr:(Z.to_nat (dsizes (prof_args (ms_heap sg1) (er_params ed) vs)))
+  | H : eval_list _ _ _ _ (XOk ?vs) ?sg1, H2 : find_error _ _ = Some ?ed
+    |- eventually (fun m => exec_s m _ _ _ _ (SRequireErr _ _ _)) _ =>
+      constr:(Z.to_nat (dsizes (prof_args (ms_heap sg1) (er_params ed) vs)))
   | _ => constr:(0%nat)
   end.
 
@@ -81,6 +90,7 @@ Ltac comp_tac :=
           | H : ?x = false |- context [?x] => rewrite H
           | H : ?x = (_, _) |- context [?x] => rewrite H
           | |- context [afford ?k ?c] => rewrite (afford_ge k c) by lia
+          | |- context [dfits ?ds (Z.of_nat ?k)] => rewrite (dfits_nat ds k) by lia
           end; simpl);
   try match goal with H : ?o <> ONorm |- _ => destruct o; try contradiction end;
   try reflexivity.

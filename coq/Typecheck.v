@@ -543,6 +543,40 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
       | Some (TDArray _, _, mu) => Some (G, mut_join mu MMut)
       | _ => None
       end
+  | SEmit ev args =>
+      match find_event (c_events C) ev with
+      | Some ed =>
+          if group_ok C args && forallb (effects_ok C) args && indexed_ok C (ev_params ed) args
+          then
+            match check_args (type_of C u G) args (map fst (ev_params ed)) with
+            | Some mu => Some (G, mut_join mu MMut)
+            | None => None
+            end
+          else None
+      | None => None
+      end
+  | SRevertErr er args =>
+      match find_error (c_errors C) er with
+      | Some ed =>
+          if group_ok C args && forallb (effects_ok C) args then
+            match check_args (type_of C u G) args (er_params ed) with
+            | Some mu => Some (G, mu)
+            | None => None
+            end
+          else None
+      | None => None
+      end
+  | SRequireErr e er args =>
+      match find_error (c_errors C) er with
+      | Some ed =>
+          if group_ok C (e :: args) && forallb (effects_ok C) (e :: args) then
+            match type_of C u G e, check_args (type_of C u G) args (er_params ed) with
+            | Some (TBool, mu1), Some mu2 => Some (G, mut_join mu1 mu2)
+            | _, _ => None
+            end
+          else None
+      | None => None
+      end
   end.
 
 Definition check_stmts (P : program) (C : contract) : kctx -> tenv -> list stmt
@@ -651,6 +685,27 @@ Proof.
   - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | |et|] kd] mu1]|] eqn:El;
       try discriminate.
     some_eq. eapply W_Pop. apply lv_type_of_correct; exact El.
+  - destruct (find_event (c_events C) ev) as [ed|] eqn:Ef; [|discriminate].
+    destruct (group_ok C args) eqn:Hg; [|discriminate].
+    destruct (forallb (effects_ok C) args) eqn:He; [|discriminate].
+    destruct (indexed_ok C (ev_params ed) args) eqn:Hi; [|discriminate]. simpl in Hc.
+    destruct (check_args (type_of C (k_unck k) G) args (map fst (ev_params ed)))
+      as [mu1|] eqn:Ea; [|discriminate].
+    some_eq. econstructor; eauto. now apply check_args_correct.
+  - destruct (find_error (c_errors C) er) as [ed|] eqn:Ef; [|discriminate].
+    destruct (group_ok C args) eqn:Hg; [|discriminate].
+    destruct (forallb (effects_ok C) args) eqn:He; [|discriminate]. simpl in Hc.
+    destruct (check_args (type_of C (k_unck k) G) args (er_params ed))
+      as [mu1|] eqn:Ea; [|discriminate].
+    some_eq. econstructor; eauto. now apply check_args_correct.
+  - destruct (find_error (c_errors C) er) as [ed|] eqn:Ef; [|discriminate].
+    match type of Hc with context [if ?c then _ else _] => destruct c eqn:Hg; [|discriminate] end.
+    apply andb_true_iff in Hg as [Hg He].
+    destruct (type_of C (k_unck k) G e) as [[[] mu1]|] eqn:Et; try discriminate.
+    destruct (check_args (type_of C (k_unck k) G) args (er_params ed))
+      as [mu2|] eqn:Ea; [|discriminate].
+    some_eq. eapply W_RequireErr; [now apply type_of_sound | exact Ef
+                                  | now apply check_args_correct | exact Hg | exact He].
 Qed.
 
 Ltac rw_all :=
@@ -680,6 +735,9 @@ Proof.
             destruct (eff C e) eqn:?; [rewrite (H eq_refl)|]; simpl
         end;
     try reflexivity.
+  (* W_RequireErr: [forallb] sobre [e :: args] já aparece simplificado. *)
+  all: match goal with H : forallb _ (_ :: _) = true |- _ =>
+         simpl in H; apply andb_true_iff in H as [? ?] end; rw_all; reflexivity.
 Qed.
 
 Corollary check_stmts_correct : forall P C k G ss G' mu,
@@ -766,12 +824,30 @@ Definition check_var (C : contract) (vd : var_decl) : bool :=
             end
      end.
 
+Definition check_event (ed : event_decl) : bool :=
+  forallb (fun p => decl0_ok (fst p)) (ev_params ed)
+  && Nat.leb (List.length (filter snd (ev_params ed))) 3.
+
+Definition check_error (ed : error_decl) : bool :=
+  forallb decl0_ok (er_params ed).
+
+Lemma check_event_spec : forall ed, check_event ed = true <-> wt_event ed.
+Proof.
+  intros. unfold check_event, wt_event. rewrite andb_true_iff, forallb_Forall, Nat.leb_le.
+  tauto.
+Qed.
+
+Lemma check_error_spec : forall ed, check_error ed = true <-> wt_error ed.
+Proof. intros. unfold check_error, wt_error. apply forallb_Forall. Qed.
+
 Definition check_contract (P : program) (C : contract) : bool :=
   nodupb (member_names C)
   && forallb (fun x => match find_contract P x with None => true | Some _ => false end)
        (member_names C)
   && forallb (check_var C) (c_vars C)
   && forallb (check_fun P C) (c_funs C)
+  && forallb check_event (c_events C)
+  && forallb check_error (c_errors C)
   && match c_ctor C with None => true | Some cd => check_ctor P C cd end.
 
 Definition typecheck (P : program) : bool :=
@@ -821,14 +897,19 @@ Proof.
                <-> match c_ctor C with None => True | Some cd => wt_ctor P C cd end).
   { destruct (c_ctor C); [apply check_ctor_spec | tauto]. }
   rewrite Hc. split.
-  - intros [[[[Hn Hx] Hv] Hf] Hk].
-    split; [exact Hn|]. split; [|split; [|split]].
+  - intros [[[[[[Hn Hx] Hv] Hf] He] Hr] Hk].
+    split; [exact Hn|]. split; [|split; [|split; [|split; [|split]]]].
     + intros x Hin. specialize (Hx x Hin). now destruct (find_contract P x).
     + intros vd Hin. now apply check_var_spec, Hv.
     + intros fd Hin. now apply check_fun_spec, Hf.
+    + intros ed Hin. now apply check_event_spec, He.
+    + intros ed Hin. now apply check_error_spec, Hr.
     + exact Hk.
-  - intros [Hn [Hx [Hv [Hf Hk]]]].
-    split; [|exact Hk]. split; [|intros fd Hin; now apply check_fun_spec, Hf].
+  - intros [Hn [Hx [Hv [Hf [He [Hr Hk]]]]]].
+    split; [|exact Hk].
+    split; [|intros ed Hin; now apply check_error_spec, Hr].
+    split; [|intros ed Hin; now apply check_event_spec, He].
+    split; [|intros fd Hin; now apply check_fun_spec, Hf].
     split; [|intros vd Hin; now apply check_var_spec, Hv].
     split; [exact Hn|]. intros x Hin. now rewrite (Hx x Hin).
 Qed.

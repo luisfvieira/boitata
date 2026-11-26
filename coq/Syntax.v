@@ -170,7 +170,10 @@ Inductive stmt : Type :=
 | SAssert (e : expr)
 | SDelete (lv : expr)
 | SPush (lv : expr) (e : option expr)      (** [lv.push(e)] ou [lv.push()] *)
-| SPop (lv : expr).
+| SPop (lv : expr)
+| SEmit (ev : ident) (args : list expr)    (** [emit ev(args)] *)
+| SRevertErr (er : ident) (args : list expr)            (** [revert er(args)] *)
+| SRequireErr (e : expr) (er : ident) (args : list expr). (** [require(e, er(args))] *)
 
 (** ** Declarações *)
 
@@ -201,11 +204,26 @@ Record ctor_decl : Type := mkCtor {
   cd_body : list stmt
 }.
 
+(** Eventos e erros customizados (ADR 0014). Os tipos dos parâmetros estão
+    na forma das locais: tipos valor ou referências em memória ([TMem]). Cada
+    parâmetro de evento traz a marca [indexed]. *)
+Record event_decl : Type := mkEvent {
+  ev_name : ident;
+  ev_params : list (ty * bool)
+}.
+
+Record error_decl : Type := mkError {
+  er_name : ident;
+  er_params : list ty
+}.
+
 Record contract : Type := mkContract {
   c_name : ident;
   c_vars : list var_decl;
   c_funs : list fun_decl;
-  c_ctor : option ctor_decl
+  c_ctor : option ctor_decl;
+  c_events : list event_decl;
+  c_errors : list error_decl
 }.
 
 Definition program : Type := list contract.
@@ -222,6 +240,18 @@ Fixpoint find_var (vs : list var_decl) (s : ident) : option var_decl :=
   match vs with
   | [] => None
   | vd :: vs' => if String.eqb (vd_name vd) s then Some vd else find_var vs' s
+  end.
+
+Fixpoint find_event (es : list event_decl) (ev : ident) : option event_decl :=
+  match es with
+  | [] => None
+  | ed :: es' => if String.eqb (ev_name ed) ev then Some ed else find_event es' ev
+  end.
+
+Fixpoint find_error (es : list error_decl) (er : ident) : option error_decl :=
+  match es with
+  | [] => None
+  | ed :: es' => if String.eqb (er_name ed) er then Some ed else find_error es' er
   end.
 
 Fixpoint find_contract (P : program) (c : ident) : option contract :=
@@ -311,6 +341,9 @@ Section StmtInd.
   Hypothesis HDelete : forall lv, P (SDelete lv).
   Hypothesis HPush : forall lv e, P (SPush lv e).
   Hypothesis HPop : forall lv, P (SPop lv).
+  Hypothesis HEmit : forall ev args, P (SEmit ev args).
+  Hypothesis HRevertErr : forall er args, P (SRevertErr er args).
+  Hypothesis HRequireErr : forall e er args, P (SRequireErr e er args).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -335,5 +368,8 @@ Section StmtInd.
     | SDelete lv => HDelete lv
     | SPush lv e => HPush lv e
     | SPop lv => HPop lv
+    | SEmit ev args => HEmit ev args
+    | SRevertErr er args => HRevertErr er args
+    | SRequireErr e er args => HRequireErr e er args
     end.
 End StmtInd.
