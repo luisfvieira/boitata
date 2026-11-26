@@ -24,7 +24,12 @@
     Incremento 3b da F3b (ADR 0012): memória. [TMem τ] é uma referência para
     um objeto em memória de tipo [τ] (o [τ@memory] da especificação), e só
     aparece no topo de um tipo; um tipo referência sem marcador denota
-    storage. A cópia de storage para memória é explícita ([EToMem]). *)
+    storage. A cópia de storage para memória é explícita ([EToMem]).
+
+    Incremento 6 da F3b (ADR 0016): modificadores. A elaboração expande a
+    cadeia de modificadores de cada função no corpo dela: [SMod] é uma
+    instância de modificador e [SPlace] é o seu [_], que contém o restante da
+    cadeia e o corpo da função. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -173,7 +178,14 @@ Inductive stmt : Type :=
 | SPop (lv : expr)
 | SEmit (ev : ident) (args : list expr)    (** [emit ev(args)] *)
 | SRevertErr (er : ident) (args : list expr)            (** [revert er(args)] *)
-| SRequireErr (e : expr) (er : ident) (args : list expr). (** [require(e, er(args))] *)
+| SRequireErr (e : expr) (er : ident) (args : list expr) (** [require(e, er(args))] *)
+| SMod (ps : list (ident * ty)) (args : list expr) (body : list stmt)
+    (** instância de modificador: liga os parâmetros [ps] aos argumentos e
+        executa o corpo, em que o [_] já é um [SPlace]; um [return] no corpo
+        encerra só a instância *)
+| SPlace (ss : list stmt).
+    (** o [_] de um modificador: executa o restante da cadeia ([ss]); um
+        [return] em [ss] volta para depois do [_] *)
 
 (** ** Declarações *)
 
@@ -347,6 +359,8 @@ Section StmtInd.
   Hypothesis HEmit : forall ev args, P (SEmit ev args).
   Hypothesis HRevertErr : forall er args, P (SRevertErr er args).
   Hypothesis HRequireErr : forall e er args, P (SRequireErr e er args).
+  Hypothesis HMod : forall ps args body, Forall P body -> P (SMod ps args body).
+  Hypothesis HPlace : forall ss, Forall P ss -> P (SPlace ss).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -374,5 +388,7 @@ Section StmtInd.
     | SEmit ev args => HEmit ev args
     | SRevertErr er args => HRevertErr er args
     | SRequireErr e er args => HRequireErr e er args
+    | SMod ps args body => HMod ps args body (go body)
+    | SPlace ss => HPlace ss (go ss)
     end.
 End StmtInd.

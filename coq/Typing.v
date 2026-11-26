@@ -37,16 +37,26 @@ Definition mut_of (m : mutability) : mut :=
 Definition tenv : Type := SMap.t ty.
 
 (** Contexto de comando κ: retornos da função (nomes e tipos), dentro de um
-    laço, dentro de [unchecked]. *)
+    laço, dentro de [unchecked], no corpo do construtor e, no corpo de uma
+    instância de modificador, os retornos e o [k_ctor] da função, que o [_]
+    restaura (ADR 0016). *)
 Record kctx : Type := mkK {
   k_rets : list (ident * ty);
   k_loop : bool;
   k_unck : bool;
-  k_ctor : bool          (** no corpo do próprio construtor (L-Imut) *)
+  k_ctor : bool;         (** no corpo do próprio construtor (L-Imut) *)
+  k_mod : option (list (ident * ty) * bool)
 }.
 
-Definition set_loop (k : kctx) : kctx := mkK (k_rets k) true (k_unck k) (k_ctor k).
-Definition set_unck (k : kctx) : kctx := mkK (k_rets k) (k_loop k) true (k_ctor k).
+Definition set_loop (k : kctx) : kctx := mkK (k_rets k) true (k_unck k) (k_ctor k) (k_mod k).
+Definition set_unck (k : kctx) : kctx := mkK (k_rets k) (k_loop k) true (k_ctor k) (k_mod k).
+
+(** O corpo de um modificador ([κ = mod]): sem retornos, fora de laço e de
+    [unchecked], e sem atribuir imutáveis ([type/immutable-in-modifier]). *)
+Definition kmod (k : kctx) : kctx := mkK [] false false false (Some (k_rets k, k_ctor k)).
+
+(** O [_]: o contexto da função. *)
+Definition kplace (rs : list (ident * ty)) (c : bool) : kctx := mkK rs false false c None.
 
 Definition mode_of (unck : bool) : mode := if unck then Wrap else Chk.
 
@@ -395,6 +405,12 @@ Definition is_simple (lv : expr) : bool :=
 Definition not_decl (s : stmt) : bool :=
   match s with SDecl _ _ _ => false | _ => true end.
 
+Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
+  match ps with
+  | [] => G
+  | (x, t) :: ps' => tenv_of (SMap.set G x t) ps'
+  end.
+
 (** ** Comandos: [wt_stmt P C κ Γ s Γ' μ] *)
 
 Inductive wt_stmt (P : program) (C : contract)
@@ -512,6 +528,26 @@ Inductive wt_stmt (P : program) (C : contract)
     group_ok C (e :: args) = true ->
     forallb (effects_ok C) (e :: args) = true ->
     wt_stmt P C k G (SRequireErr e er args) G (mut_join mu1 mu2)
+(** F-Fun, item 3, e F-Mod: os argumentos formam um grupo (R-EFFECTS) e são
+    tipados no ambiente do ponto de aplicação; os parâmetros são frescos; o
+    corpo é tipado com [κ = mod]. *)
+| W_Mod : forall k G ps args body mu1 G' mu2,
+    NoDup (map fst ps) ->
+    Forall (fun p => fresh P C G (fst p)) ps ->
+    Forall (fun p => wf_lty (snd p) = true) ps ->
+    args_typed C (k_unck k) G args (map snd ps) mu1 ->
+    group_ok C args = true ->
+    forallb (effects_ok C) args = true ->
+    wt_stmts P C (kmod k) (tenv_of G ps) body G' mu2 ->
+    wt_stmt P C k G (SMod ps args body) G (mut_join mu1 mu2)
+(** O [_] só ocorre no corpo de um modificador, fora de laços
+    (R-PLACEHOLDER) e de [unchecked] ([type/placeholder-unchecked]). *)
+| W_Place : forall k G ss rs c G' mu,
+    k_mod k = Some (rs, c) ->
+    k_loop k = false ->
+    k_unck k = false ->
+    wt_stmts P C (kplace rs c) G ss G' mu ->
+    wt_stmt P C k G (SPlace ss) G mu
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -527,12 +563,6 @@ with wt_stmts_mut := Induction for wt_stmts Sort Prop.
 Combined Scheme wt_mutind from wt_stmt_mut, wt_stmts_mut.
 
 (** ** Declarações *)
-
-Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
-  match ps with
-  | [] => G
-  | (x, t) :: ps' => tenv_of (SMap.set G x t) ps'
-  end.
 
 (** Parâmetros e retornos: nomes distintos e livres e tipos bem formados.
     Parâmetros e retornos são tipos valor ou referências em memória
@@ -558,7 +588,7 @@ Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
   Forall (fun p => ret_ty_ok (fd_vis fd) (snd p) = true) (fd_rets fd) /\
   List.length (fd_rets fd) <= 1 /\
   exists G' mu,
-    wt_stmts P C (mkK (fd_rets fd) false false false)
+    wt_stmts P C (mkK (fd_rets fd) false false false None)
       (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) G' mu /\
     mut_le mu (mut_of (fd_mut fd)) = true.
 
@@ -566,7 +596,7 @@ Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
 Definition wt_ctor (P : program) (C : contract) (cd : ctor_decl) : Prop :=
   params_ok P C (cd_params cd) /\
   exists G' mu,
-    wt_stmts P C (mkK [] false false true) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
+    wt_stmts P C (mkK [] false false true None) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
 
 (** F-Var. O getter de uma variável pública devolve algum valor
     ([type/getter-all-members-omitted]), e cada retorno é um tipo valor ou

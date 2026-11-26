@@ -1837,8 +1837,14 @@ Section Safety.
   Definition out_ok (k : kctx) (o : outcome) : Prop :=
     k_loop k = false -> o <> OBrk /\ o <> OCont.
 
+  (** Os retornos da função em execução: os de [κ] e, no corpo de um
+      modificador, os que o [_] restaura (ADR 0016). No corpo de um
+      modificador, [κ] não tem retornos, e [ys] são os da função. *)
   Definition rets_ok (k : kctx) (ys : list ident) (G : tenv) : Prop :=
-    ys = map fst (k_rets k) /\ (forall y t, In (y, t) (k_rets k) -> SMap.get G y = Some t).
+    (k_rets k <> [] -> ys = map fst (k_rets k)) /\
+    (forall y t, In (y, t) (k_rets k) -> SMap.get G y = Some t) /\
+    (forall rs c, k_mod k = Some (rs, c) ->
+       (rs <> [] -> ys = map fst rs) /\ (forall y t, In (y, t) rs -> SMap.get G y = Some t)).
 
   Definition safe_e (n : nat) : Prop :=
     forall F rho sg u G e t mu h0,
@@ -1928,7 +1934,23 @@ Section Safety.
   Lemma rets_ok_ext : forall k ys G G',
     (forall x t, SMap.get G x = Some t -> SMap.get G' x = Some t) ->
     rets_ok k ys G -> rets_ok k ys G'.
-  Proof. intros k ys G G' Hext [Hys Hr]. split; auto. Qed.
+  Proof.
+    intros k ys G G' Hext [Hys [Hr Hm]]. refine (conj Hys (conj (fun y t H => Hext _ _ (Hr y t H)) _)).
+    intros rs c E. destruct (Hm rs c E) as [A B]. split; auto.
+  Qed.
+
+  Lemma out_catch : forall k k' o,
+    out_ok k' o -> k_loop k' = false -> out_ok k (catch_ret o).
+  Proof. intros k k' o H Hl _. destruct (H Hl). destruct o; simpl; split; congruence. Qed.
+
+  Lemma fresh_params_ext : forall C G ps,
+    Forall (fun p => fresh P C G (fst p)) ps ->
+    forall x t, SMap.get G x = Some t -> SMap.get (tenv_of G ps) x = Some t.
+  Proof.
+    intros C G ps Hf x t Hx. rewrite tenv_of_notin; [exact Hx|]. intro Hin.
+    apply in_map_iff in Hin as [[y ty] [Hy Hin]]. simpl in Hy. subst y.
+    rewrite Forall_forall in Hf. destruct (Hf _ Hin) as [Hg _]. simpl in Hg. congruence.
+  Qed.
 
   (** A origem de uma atribuição tem o tipo que o lugar avaliado aceita. *)
   Lemma assign_place : forall F rho sg n C u G lv t te kd mu l sg' v,
@@ -2289,15 +2311,16 @@ Section Safety.
       destruct (init_locals_ok P (fr_contract F) (fd_params fd) (fd_rets fd) vs (ms_heap sg)
                   Hn Hrt' Hvs (proj2 Hi)) as [rho0 [h1 [Hinit [He0 [Hh1 Hp1]]]]].
       rewrite Hinit.
-      assert (Hrets : rets_ok (mkK (fd_rets fd) false false false) (map fst (fd_rets fd))
+      assert (Hrets : rets_ok (mkK (fd_rets fd) false false false None) (map fst (fd_rets fd))
                         (tenv_of SMap.empty (fd_params fd ++ fd_rets fd))).
-      { split; [reflexivity|]. intros y t Hin. simpl in Hin.
+      { split; [intros _; reflexivity|]. split; [|intros ? ? Hmd; discriminate Hmd].
+        intros y t Hin. simpl in Hin.
         apply tenv_of_in.
         - destruct Hn as [Hn _]. exact Hn.
         - apply in_or_app. auto. }
       assert (Hi0 : minv P F (mkMS h1 (ms_st sg) (ms_log sg))) by (split; [exact (proj1 Hi) | exact Hh1]).
       specialize (IHs F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg) (ms_log sg))
-                    (mkK (fd_rets fd) false false false) _
+                    (mkK (fd_rets fd) false false false None) _
                     (SBlock (fd_body fd)) _ mu Hwf (W_Block _ _ _ _ _ _ _ Hb) He0 Hrets Hi0)
         as IHb.
       destruct (exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h1 (ms_st sg) (ms_log sg)) (SBlock (fd_body fd)))
@@ -2306,11 +2329,11 @@ Section Safety.
       assert (Hx'' : hext (ms_heap sg) (ms_heap sg'))
         by (eapply hext_trans; [apply hpres_hext; exact Hp1 | exact Hx']).
       destruct o; simpl; auto.
-      + destruct (get_rets_ok _ _ (fd_rets fd) _ rhof Hef (proj2 Hrets)) as [vals [Hg Hv]].
+      + destruct (get_rets_ok _ _ (fd_rets fd) _ rhof Hef (proj1 (proj2 Hrets))) as [vals [Hg Hv]].
         rewrite Hg. simpl. auto.
       + destruct (Hout eq_refl); congruence.
       + destruct (Hout eq_refl); congruence.
-      + destruct (get_rets_ok _ _ (fd_rets fd) _ rhof Hef (proj2 Hrets)) as [vals [Hg Hv]].
+      + destruct (get_rets_ok _ _ (fd_rets fd) _ rhof Hef (proj1 (proj2 Hrets))) as [vals [Hg Hv]].
         rewrite Hg. simpl. auto.
     (* comandos *)
     - intros F ys rho sg k G s G' mu Hwf Hs He Hr Hi.
@@ -2326,7 +2349,9 @@ Section Safety.
                      |k G lv t kd mu0 Hlv Hdk Hnm|k G lv et kd mu0 Hlv
                      |k G lv et te kd mu0 e mu' Hlv Hcp Ht Heff Hsim|k G lv et kd mu0 Hlv
                      |k G ev args ed mu0 Hf Ha Hg Heff Hix|k G er args ed mu0 Hf Ha Hg Heff
-                     |k G e er args ed mu1 mu2 Ht Hf Ha Hg Heff]; simpl.
+                     |k G e er args ed mu1 mu2 Ht Hf Ha Hg Heff
+                     |k G ps args body mu1 G1 mu2 Hnd Hfr Hwl Ha Hg Heff Hb
+                     |k G ss rs c G1 mu0 Hm Hl Hu Hss]; simpl.
       + (* S-Decl0 *)
         destruct Hfr as [Hx _].
         destruct (afford n (local_cost t)); [|exact I].
@@ -2425,8 +2450,8 @@ Section Safety.
       + fin.
       + specialize (IHe F rho sg _ G e t mu0 (ms_heap sg) Hwf Ht He (hext_refl _) Hi) as IH1.
         destruct (eval_e n F rho sg e) as [[[v|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
-        * destruct IH1 as [Hv [Hi1 Hx1]]. destruct Hr as [Hys Hrin].
-          rewrite Hk in Hys. simpl in Hys. subst ys.
+        * destruct IH1 as [Hv [Hi1 Hx1]]. destruct Hr as [Hys [Hrin _]].
+          rewrite Hk in Hys. simpl in Hys. rewrite (Hys ltac:(discriminate)). 
           assert (Hy : SMap.get G y = Some t) by (apply Hrin; rewrite Hk; simpl; auto).
           pose proof (env_ok_set_typed _ _ G rho y t v Hy Hv (env_ok_hext _ _ _ _ _ Hx1 He)).
           fin.
@@ -2541,6 +2566,44 @@ Section Safety.
              destruct (dfits _ _); [fin|exact I].
           -- destruct IHa as [Hi2 Hx2]. fin.
         * destruct IH1 as [_ [Hi1 Hx1]]. fin.
+      + (* S-Mod *)
+        specialize (IHl F rho sg _ G args _ mu1 (ms_heap sg) Hwf Ha He (hext_refl _) Hi) as IHa.
+        destruct (eval_l n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IHa as [Hvs [Hi1 Hx1]].
+          destruct (bind_params_spec (fr_contract F) (ms_heap sg1) ps vs rho Hvs Hnd)
+            as [rho1 [Hbd [Hout Hin]]].
+          rewrite Hbd.
+          pose proof (fresh_params_ext _ G ps Hfr) as Hext.
+          pose proof (env_ok_hext _ _ _ _ _ Hx1 He) as He1.
+          assert (He2 : env_ok (fr_contract F) (ms_heap sg1) (tenv_of G ps) rho1).
+          { intros x t Hx. apply tenv_of_inv in Hx as [Hx|Hx]; [eauto|].
+            rewrite Hout; [eauto|]. intro Hxin.
+            apply in_map_iff in Hxin as [[y ty] [Hy Hyin]].
+            simpl in Hy. subst y. rewrite Forall_forall in Hfr.
+            destruct (Hfr _ Hyin) as [Hg' _]. simpl in Hg'. congruence. }
+          assert (Hr1 : rets_ok (kmod k) ys (tenv_of G ps)).
+          { destruct Hr as [Hys [Hrin _]]. split; [intro Hne; exfalso; apply Hne; reflexivity|].
+            split; [intros y t []|]. intros rs c Hk. unfold kmod in Hk. simpl in Hk.
+            injection Hk as <- <-. split; [exact Hys|]. intros y t Hy. apply Hext, Hrin, Hy. }
+          specialize (IHss F ys rho1 sg1 (kmod k) (tenv_of G ps) body G1 mu2 Hwf Hb He2 Hr1 Hi1)
+            as IHb.
+          destruct (exec_ss n F ys rho1 sg1 body) as [[[o rho'] sg']| |]; simpl in *; try tauto.
+          destruct IHb as [He' [_ [Ho [Hi' Hx']]]].
+          pose proof (env_ok_restrict _ _ G rho rho'
+                        (env_ok_hext _ _ _ _ _ Hx' He1) (env_ok_mono _ _ _ _ _ Hext He')) as Hr'.
+          refine (conj Hr' (conj (fun _ => Hr') (conj (out_catch k (kmod k) o Ho eq_refl)
+                                                   (conj Hi' _)))). hx.
+        * destruct IHa as [Hi1 Hx1]. fin.
+      + (* S-Placeholder *)
+        assert (Hr1 : rets_ok (kplace rs c) ys G).
+        { destruct Hr as [_ [_ Hmod]]. destruct (Hmod rs c Hm) as [Hys Hrin].
+          refine (conj Hys (conj Hrin _)). intros ? ? Hn. discriminate Hn. }
+        specialize (IHss F ys rho sg (kplace rs c) G ss G1 mu0 Hwf Hss He Hr1 Hi) as IHb.
+        destruct (exec_ss n F ys rho sg ss) as [[[o rho'] sg']| |]; simpl in *; try tauto.
+        destruct IHb as [He' [_ [Ho [Hi' Hx']]]].
+        pose proof (env_ok_restrict _ _ G rho rho' (env_ok_hext _ _ _ _ _ Hx' He) He') as Hr'.
+        exact (conj Hr' (conj (fun _ => Hr') (conj (out_catch k (kplace rs c) o Ho eq_refl)
+                                                (conj Hi' Hx')))).
     (* sequências *)
     - intros F ys rho sg k G ss G' mu Hwf Hss He Hr Hi.
       assert (Hnb : forall o, o <> OBrk -> o <> OCont -> out_ok k o) by (intros; split; auto).
@@ -2704,10 +2767,10 @@ Section TxSafety.
       assert (He0 : env_ok (fr_contract F) (ms_heap sg) (tenv_of SMap.empty (cd_params cd)) rho0).
       { intros x t Hx. apply tenv_of_inv in Hx as [Hx|Hx]; eauto.
         rewrite SMap.get_empty in Hx. discriminate. }
-      assert (Hr : rets_ok (mkK [] false false true) [] (tenv_of SMap.empty (cd_params cd)))
-        by (split; [reflexivity | intros y t []]).
+      assert (Hr : rets_ok (mkK [] false false true None) [] (tenv_of SMap.empty (cd_params cd)))
+        by (split; [reflexivity | split; [intros y t [] | intros ? ? Hm; discriminate Hm]]).
       pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (safety P fuel))))) F [] rho0 sg
-                    (mkK [] false false true) _ (SBlock (cd_body cd)) _ mu Hwf
+                    (mkK [] false false true None) _ (SBlock (cd_body cd)) _ mu Hwf
                     (W_Block _ _ _ _ _ _ _ Hb) He0 Hr Hi) as Hs.
       destruct (exec_s fuel F [] rho0 sg (SBlock (cd_body cd))) as [[[o rho'] sg']| |];
         auto.

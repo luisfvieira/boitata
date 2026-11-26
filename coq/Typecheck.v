@@ -420,6 +420,48 @@ Proof.
     destruct t; auto. exfalso. eapply H2; reflexivity.
 Qed.
 
+Fixpoint nodupb (l : list string) : bool :=
+  match l with
+  | [] => true
+  | x :: l' => negb (existsb (String.eqb x) l') && nodupb l'
+  end.
+
+Lemma nodupb_spec : forall l, nodupb l = true <-> NoDup l.
+Proof.
+  induction l as [|x l IH]; simpl.
+  - split; constructor.
+  - rewrite andb_true_iff, negb_true_iff, IH. split.
+    + intros [Hx Hl]. constructor; auto. intro Hin.
+      assert (existsb (String.eqb x) l = true) by
+        (apply existsb_exists; exists x; split; auto; apply String.eqb_refl).
+      congruence.
+    + intro H. inversion H; subst. split; auto.
+      destruct (existsb (String.eqb x) l) eqn:E; auto.
+      apply existsb_exists in E as [y [Hy Heq]]. apply String.eqb_eq in Heq. subst. contradiction.
+Qed.
+
+Lemma forallb_Forall : forall {A} (f : A -> bool) l,
+  forallb f l = true <-> Forall (fun x => f x = true) l.
+Proof. intros. rewrite forallb_forall, Forall_forall. tauto. Qed.
+
+(** Parâmetros de uma instância de modificador. *)
+Definition mod_params_b (P : program) (C : contract) (G : tenv) (ps : list (ident * ty)) : bool :=
+  nodupb (map fst ps) && forallb (fun p => fresh_b P C G (fst p)) ps
+  && forallb (fun p => wf_lty (snd p)) ps.
+
+Lemma mod_params_b_spec : forall P C G ps,
+  mod_params_b P C G ps = true <->
+  NoDup (map fst ps) /\ Forall (fun p => fresh P C G (fst p)) ps /\
+  Forall (fun p => wf_lty (snd p) = true) ps.
+Proof.
+  intros. unfold mod_params_b. rewrite !andb_true_iff, nodupb_spec, !forallb_Forall.
+  split; [intros [[H1 H2] H3] | intros [H1 [H2 H3]]].
+  - refine (conj H1 (conj _ H3)). eapply Forall_impl; [|exact H2].
+    intros a Ha. now apply fresh_b_spec.
+  - refine (conj (conj H1 _) H3). eapply Forall_impl; [|exact H2].
+    intros a Ha. now apply fresh_b_spec.
+Qed.
+
 Fixpoint check_seq (cs : kctx -> tenv -> stmt -> option (tenv * mut)) (k : kctx)
     (G : tenv) (ss : list stmt) : option (tenv * mut) :=
   match ss with
@@ -579,6 +621,25 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
           else None
       | None => None
       end
+  | SMod ps args body =>
+      if mod_params_b P C G ps && group_ok C args && forallb (effects_ok C) args then
+        match check_args (type_of C u G) args (map snd ps),
+              check_seq (check_stmt P C) (kmod k) (tenv_of G ps) body with
+        | Some mu1, Some (_, mu2) => Some (G, mut_join mu1 mu2)
+        | _, _ => None
+        end
+      else None
+  | SPlace ss =>
+      match k_mod k with
+      | Some (rs, c) =>
+          if negb (k_loop k) && negb (k_unck k) then
+            match check_seq (check_stmt P C) (kplace rs c) G ss with
+            | Some (_, mu) => Some (G, mu)
+            | None => None
+            end
+          else None
+      | None => None
+      end
   end.
 
 Definition check_stmts (P : program) (C : contract) : kctx -> tenv -> list stmt
@@ -712,6 +773,19 @@ Proof.
       as [mu2|] eqn:Ea; [|discriminate].
     some_eq. eapply W_RequireErr; [now apply type_of_sound | exact Ef
                                   | now apply check_args_correct | exact Hg | exact He].
+  - match type of Hc with context [if ?c then _ else _] => destruct c eqn:Hb; [|discriminate] end.
+    apply andb_true_iff in Hb as [Hb He]. apply andb_true_iff in Hb as [Hp Hg].
+    apply mod_params_b_spec in Hp as [Hn [Hf Hw]].
+    destruct (check_args (type_of C (k_unck k) G) args (map snd ps)) as [mu1|] eqn:Ea;
+      [|discriminate].
+    destruct (check_seq (check_stmt P C) (kmod k) (tenv_of G ps) body) as [[G1 mu2]|] eqn:Eb;
+      [|discriminate].
+    some_eq. eapply W_Mod; eauto. now apply check_args_correct. eapply check_seq_sound; eauto.
+  - destruct (k_mod k) as [[rs c]|] eqn:Em; [|discriminate].
+    destruct (k_loop k) eqn:El; [discriminate|]. destruct (k_unck k) eqn:Eu; [discriminate|].
+    simpl in Hc.
+    destruct (check_seq (check_stmt P C) (kplace rs c) G ss) as [[G1 mu1]|] eqn:E; [|discriminate].
+    some_eq. eapply W_Place; eauto. eapply check_seq_sound; eauto.
 Qed.
 
 Ltac rw_all :=
@@ -734,6 +808,9 @@ Proof.
     | H : args_typed _ _ _ _ _ _ |- _ => apply check_args_correct in H
     | H1 : delete_ok ?kd ?t = true, H2 : forall kt vt, ?t <> TMapping kt vt
       |- _ => pose proof (proj2 (deletable_spec kd t) (conj H1 H2)); clear H1 H2
+    | H1 : NoDup (map fst ?ps), H2 : Forall (fun p => fresh _ _ _ _) ?ps,
+      H3 : Forall (fun p => wf_lty _ = true) ?ps |- _ =>
+        pose proof (proj2 (mod_params_b_spec _ _ _ ps) (conj H1 (conj H2 H3))); clear H1 H2 H3
     end;
     rw_all;
     try match goal with
@@ -761,26 +838,6 @@ Qed.
 
 (** ** Declarações e programa *)
 
-Fixpoint nodupb (l : list string) : bool :=
-  match l with
-  | [] => true
-  | x :: l' => negb (existsb (String.eqb x) l') && nodupb l'
-  end.
-
-Lemma nodupb_spec : forall l, nodupb l = true <-> NoDup l.
-Proof.
-  induction l as [|x l IH]; simpl.
-  - split; constructor.
-  - rewrite andb_true_iff, negb_true_iff, IH. split.
-    + intros [Hx Hl]. constructor; auto. intro Hin.
-      assert (existsb (String.eqb x) l = true) by
-        (apply existsb_exists; exists x; split; auto; apply String.eqb_refl).
-      congruence.
-    + intro H. inversion H; subst. split; auto.
-      destruct (existsb (String.eqb x) l) eqn:E; auto.
-      apply existsb_exists in E as [y [Hy Heq]]. apply String.eqb_eq in Heq. subst. contradiction.
-Qed.
-
 Definition names_ok_b (P : program) (C : contract) (ps : list (ident * ty)) : bool :=
   nodupb (map fst ps) && forallb (fun p => name_free P C (fst p)) ps.
 
@@ -793,10 +850,6 @@ Qed.
 Definition params_ok_b (P : program) (C : contract) (ps : list (ident * ty)) : bool :=
   names_ok_b P C ps && forallb (fun p => decl0_ok (snd p)) ps.
 
-Lemma forallb_Forall : forall {A} (f : A -> bool) l,
-  forallb f l = true <-> Forall (fun x => f x = true) l.
-Proof. intros. rewrite forallb_forall, Forall_forall. tauto. Qed.
-
 Lemma params_ok_b_spec : forall P C ps, params_ok_b P C ps = true <-> params_ok P C ps.
 Proof.
   intros. unfold params_ok_b, params_ok. rewrite andb_true_iff, names_ok_b_spec,
@@ -808,7 +861,7 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
   && forallb (fun p => param_ty_ok (fd_vis fd) (snd p)) (fd_params fd)
   && forallb (fun p => ret_ty_ok (fd_vis fd) (snd p)) (fd_rets fd)
   && Nat.leb (List.length (fd_rets fd)) 1
-  && match check_stmts P C (mkK (fd_rets fd) false false false)
+  && match check_stmts P C (mkK (fd_rets fd) false false false None)
              (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) with
      | Some (_, mu) => mut_le mu (mut_of (fd_mut fd))
      | None => false
@@ -816,7 +869,7 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
 
 Definition check_ctor (P : program) (C : contract) (cd : ctor_decl) : bool :=
   params_ok_b P C (cd_params cd)
-  && match check_stmts P C (mkK [] false false true) (tenv_of SMap.empty (cd_params cd))
+  && match check_stmts P C (mkK [] false false true None) (tenv_of SMap.empty (cd_params cd))
              (cd_body cd) with
      | Some _ => true
      | None => false

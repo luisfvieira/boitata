@@ -169,12 +169,35 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
       ret (s :: ss)
     end.
 
+(** No corpo de um modificador não há retornos: [return e] vira [return]. *)
+Fixpoint mod_safe (s : stmt) : stmt :=
+  match s with
+  | SReturn (Some _) => SReturn None
+  | SBlock ss => SBlock (map mod_safe ss)
+  | SUnchecked ss => SUnchecked (map mod_safe ss)
+  | SIf e s1 s2 => SIf e (mod_safe s1) (mod_safe s2)
+  | SWhile e s1 => SWhile e (mod_safe s1)
+  | _ => s
+  end.
+
+(** Metade dos corpos de [f] vem dentro de uma instância de modificador
+    (ADR 0016), com comandos antes e depois do [_]. *)
+Definition gen_modified (bf : list stmt) : G (list stmt) :=
+  wrap <- arbitrary ;;
+  if wrap : bool then
+    pre <- gen_stmts 1 true [("mq", u8)] false 2000 2 ;;
+    post <- gen_stmts 1 true [("mq", u8)] false 3000 2 ;;
+    ret [SMod [("mq", u8)] [EVar "a"]
+              (map mod_safe pre ++ SPlace bf :: map mod_safe post)]
+  else ret bf.
+
 (** Contrato com estado fixo, uma função interna [g] (que pode recursar) e
     a função pública [f], chamada pela transação. Nomes de locais distintos
     entre as funções, para não violar R-SHADOW por acaso. *)
 Definition gen_contract : G contract :=
   bg <- gen_stmts 1 true [("p", u8); ("q", u8)] false 1000 3 ;;
-  bf <- gen_stmts 2 true [("a", u8); ("c", TBool); ("r", u8)] false 1 5 ;;
+  bf0 <- gen_stmts 2 true [("a", u8); ("c", TBool); ("r", u8)] false 1 5 ;;
+  bf <- gen_modified bf0 ;;
   ret (mkContract "QC"
     [ mkVar "x" u8 Public None false
     ; mkVar "y" i8 Public None false
@@ -203,12 +226,18 @@ Definition not_stuck {A : Type} (r : result A) : bool :=
 
 (** ** T3: programas bem tipados nunca ficam presos *)
 
+Definition has_mod (C : contract) : string :=
+  match find_fun (c_funs C) "f" with
+  | Some fd => match fd_body fd with SMod _ _ _ :: _ => "modificador, " | _ => "" end
+  | None => ""
+  end.
+
 Definition prop_safe (C : contract) (a : Z) (c : bool) : Checker :=
   let P := [C] in
   typecheck P ==>
     (match deploy P 50 with
     | Ok (TxSuccess _ _, sg) =>
-        collect (match call_f P 300 sg (a mod 256) c with
+        collect (has_mod C ++ match call_f P 300 sg (a mod 256) c with
                  | Ok (TxSuccess _ _, _) => "sucesso"
                  | Ok (TxReverted _, _) => "revert"
                  | Ok (TxInvalid, _) => "inválida"

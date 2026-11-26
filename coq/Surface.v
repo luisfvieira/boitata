@@ -26,8 +26,12 @@
 
     - variáveis de estado podem ser [constant] ou [immutable] ([sv_kind]).
 
-    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4 e
-    5 da F3b).
+    - modificadores são declarados no contrato ([sc_mods]) e aplicados a
+      funções e ao construtor ([sf_mods], [sk_mods]); o [_] é
+      [SsPlaceholder].
+
+    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5
+    e 6 da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -100,7 +104,12 @@ Inductive sstmt : Type :=
 | SsPop (lv : sexpr)
 | SsEmit (ev : ident) (args : list sexpr)
 | SsRevertErr (er : ident) (args : list sexpr)
-| SsRequireErr (e : sexpr) (er : ident) (args : list sexpr).
+| SsRequireErr (e : sexpr) (er : ident) (args : list sexpr)
+| SsPlaceholder                            (** [_], no corpo de um modificador *)
+| SsMod (ps : list (ident * sty)) (args : list sexpr) (body : list sstmt)
+    (** instância de modificador com o [_] já substituído; só a elaboração
+        produz este construtor e o seguinte (ADR 0016) *)
+| SsPlace (ss : list sstmt).               (** o [_] substituído pelo restante da cadeia *)
 
 (** ** Declarações *)
 
@@ -125,18 +134,30 @@ Record svar_decl : Type := mkSVar {
   sv_kind : vkind
 }.
 
+(** Aplicação de um modificador: o nome e os argumentos. *)
+Definition smod_inv : Type := ident * list sexpr.
+
 Record sfun_decl : Type := mkSFun {
   sf_name : ident;
   sf_params : list (ident * sty);
   sf_rets : list (ident * sty);
   sf_vis : visibility;
   sf_mut : mutability;
-  sf_body : list sstmt
+  sf_body : list sstmt;
+  sf_mods : list smod_inv              (** modificadores, na ordem de aplicação *)
 }.
 
 Record sctor_decl : Type := mkSCtor {
   sk_params : list (ident * sty);
-  sk_body : list sstmt
+  sk_body : list sstmt;
+  sk_mods : list smod_inv
+}.
+
+(** Modificador: parâmetros e corpo, com exatamente um [_]. *)
+Record smod_decl : Type := mkSMod {
+  smd_name : ident;
+  smd_params : list (ident * sty);
+  smd_body : list sstmt
 }.
 
 (** Eventos e erros: os parâmetros não indicam localização (ADR 0014). *)
@@ -158,7 +179,8 @@ Record scontract : Type := mkSContract {
   sc_funs : list sfun_decl;
   sc_ctor : option sctor_decl;
   sc_events : list sevent_decl;
-  sc_errors : list serror_decl
+  sc_errors : list serror_decl;
+  sc_mods : list smod_decl
 }.
 
 Definition sprogram : Type := list scontract.
@@ -241,6 +263,9 @@ Section SstmtInd.
   Hypothesis HEmit : forall ev args, P (SsEmit ev args).
   Hypothesis HRevertErr : forall er args, P (SsRevertErr er args).
   Hypothesis HRequireErr : forall e er args, P (SsRequireErr e er args).
+  Hypothesis HPlaceholder : P SsPlaceholder.
+  Hypothesis HMod : forall ps args body, Forall P body -> P (SsMod ps args body).
+  Hypothesis HPlace : forall ss, Forall P ss -> P (SsPlace ss).
 
   Fixpoint sstmt_ind' (s : sstmt) : P s :=
     let fix go (l : list sstmt) : Forall P l :=
@@ -269,5 +294,8 @@ Section SstmtInd.
     | SsEmit ev args => HEmit ev args
     | SsRevertErr er args => HRevertErr er args
     | SsRequireErr e er args => HRequireErr e er args
+    | SsPlaceholder => HPlaceholder
+    | SsMod ps args body => HMod ps args body (go body)
+    | SsPlace ss => HPlace ss (go ss)
     end.
 End SstmtInd.

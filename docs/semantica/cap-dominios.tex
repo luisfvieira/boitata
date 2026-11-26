@@ -20,8 +20,9 @@ relacional (uma execução que não termina simplesmente não tem derivação).
         $\mathsf{m} \in \{\mathsf{chk}, \mathsf{wrap}\}$ (\textsf{wrap} dentro de
         \kw{unchecked});
   \item cada chamada traz a assinatura do alvo;
-  \item as variáveis locais de modificadores foram renomeadas para nomes únicos por instância
-        de modificador (seção~\ref{sec:sem-modificadores}).
+  \item a cadeia de modificadores de cada função e do construtor está expandida no corpo
+        dele, com nomes únicos para os parâmetros e as locais de cada instância de
+        modificador (seção~\ref{sec:sem-modificadores}).
 \end{itemize}
 
 \paragraph{Fonte dos fatos.} Cada comportamento de execução usado nesta parte está confirmado
@@ -155,7 +156,8 @@ casos que \kw{catch} distingue são. $\sx{Custom}$ guarda a assinatura canônica
         Expressões não alteram $\rho$, porque atribuições são comandos (\rref{R-ASSIGN-STMT});
   \item lugares (seção~\ref{sec:lugares}): $\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma' \rangle$;
   \item comandos: $\Phi; \Psi \vdash \langle \mathit{st} \mid \rho, \Sigma \rangle \Downarrow \langle o \mid \rho', \Sigma' \rangle$,
-        em que $\Psi$ é a continuação do placeholder \texttt{\_} (seção~\ref{sec:sem-modificadores});
+        em que $\Psi = \langle \vec y \rangle$ são os nomes dos retornos da função em
+        execução, usados por \kwm{return} (seção~\ref{sec:sem-comandos});
   \item chamadas externas e transações: seções~\ref{sec:sem-externas} e~\ref{sec:transacoes}.
 \end{itemize}
 

@@ -18,7 +18,7 @@ wei quando se trata de ether ($1\ \text{ether} = 10^{18}$).
 \texttt{adopt} existe, $v = 0$ e $\mathsf{trad}$ devolve $[3]$. Com
 $\Phi = \langle D, \texttt{Adoption}, U, 0, \kwm{false}, \mathit{blk} \rangle$ e
 $\rho_0 = [\texttt{petId} \mapsto 3, y \mapsto 0]$, sendo $y$ o retorno sem nome, a
-cadeia $\Downarrow_{\mathsf{F}}$ sem modificadores (F-Corpo) executa o corpo:
+o juízo $\Downarrow_{\mathsf{F}}$ (F-Corpo) executa o corpo, que não tem modificadores:
 
 \begin{enumerate}[nosep]
   \item \texttt{require(petId <= 15, "invalid pet")}, por S-Req: E-Bin com E-Lugar(\texttt{petId})

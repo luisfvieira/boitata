@@ -91,13 +91,14 @@ incremento 3c, os valores profundos na fronteira da ABI: parâmetros e retornos 
 referência em funções públicas e no construtor, e getters que devolvem um campo struct
 (ADR~0013); e o incremento 4, os eventos e os erros customizados declarados no contrato,
 com \kw{emit}, \texttt{revert E(\dots)}, \texttt{require(c, E(\dots))}, o log e
-$\sx{Custom}$ (ADR~0014); e o incremento 5, as variáveis \kw{constant} e \kw{immutable}
-(ADR~0015). A
+$\sx{Custom}$ (ADR~0014); o incremento 5, as variáveis \kw{constant} e \kw{immutable}
+(ADR~0015); e o incremento 6, os modificadores, expandidos pela elaboração nas formas
+$\sx{mod}$ e $\sx{place}$ (ADR~0016). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar pelos modificadores.
+a começar por ether e \kw{payable}.
 
 \begin{center}
 \small
@@ -114,7 +115,7 @@ valores profundos, $\mathsf{trad}$, \textsf{aloca} e \textsf{prof} na fronteira,
   \texttt{State.v}: \texttt{dval}, \texttt{dval\_ok}, \texttt{alloc\_d}, \texttt{alloc\_args}, \texttt{prof}, \texttt{prof\_rets}, \texttt{sv\_prof}, \texttt{dfits} \\
 $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
   \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
-$\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
+$\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos (com S-Mod e S-Placeholder), transações &
   \texttt{Semantics.v}: \texttt{eval\_expr}, \texttt{eval\_place}, \texttt{call\_fun}, \texttt{exec\_stmt}, \texttt{exec\_tx} \\
 interpretador com fuel & \texttt{Interp.v}: \texttt{eval\_e}, \texttt{exec\_s}, \texttt{interp\_tx} \\
 log, S-Emit, $\sx{Custom}$, $\mathsf{sig}$ &
@@ -122,7 +123,7 @@ log, S-Emit, $\sx{Custom}$, $\mathsf{sig}$ &
 regras T-*, L-*, S-*, F-*, R-EFFECTS, R-INDEXED-REF, R-SHADOW, R-IMMUT-PURE & \texttt{Typing.v} \\
 type checker & \texttt{Typecheck.v}: \texttt{typecheck} \\
 sintaxe concreta, elaboração, $\mob$, $\convi$, $\ct$, literais & \texttt{Surface.v}; \texttt{Elab.v}: \texttt{elab\_e}, \texttt{elab\_s}, \texttt{elaborate};
-  constantes: \texttt{prep}, \texttt{const\_ok}; divisões avaliadas, R-CONST-EVAL: \texttt{div\_ok}, \texttt{ceval}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
+  constantes: \texttt{prep}, \texttt{const\_ok}; modificadores: \texttt{expand}, \texttt{mod\_check}; divisões avaliadas, R-CONST-EVAL: \texttt{div\_ok}, \texttt{ceval}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
 T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
 T2 e completude & \texttt{Completeness.v}: \texttt{exec\_tx\_det}, \texttt{interp\_tx\_complete} \\
 T3 & \texttt{TypeSafety.v}: \texttt{interp\_tx\_safe} \\

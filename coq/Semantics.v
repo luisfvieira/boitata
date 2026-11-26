@@ -465,6 +465,22 @@ with exec_stmt (F : frame)
     eval_expr F rho sg e (XOk (VBool b)) sg1 ->
     eval_list F rho sg1 args (XRev err) sg2 ->
     exec_stmt F ys rho sg (SRequireErr e er args) (ORev err) rho sg2
+(** S-Mod: os argumentos são avaliados na entrada da instância
+    [Modifiers: test_modifierArgsAtEntry] e ligados aos parâmetros; o corpo
+    executa como um bloco, e um [return] nele encerra só a instância. *)
+| S_Mod : forall ys rho sg ps args body vs sg1 rho1 o rho' sg',
+    eval_list F rho sg args (XOk vs) sg1 ->
+    bind_params rho ps vs = Some rho1 ->
+    exec_stmts F ys rho1 sg1 body o rho' sg' ->
+    exec_stmt F ys rho sg (SMod ps args body) (catch_ret o) (SMap.restrict rho' rho) sg'
+| S_ModRev : forall ys rho sg ps args body err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SMod ps args body) (ORev err) rho sg1
+(** S-Placeholder: o restante da cadeia; um [return] nele volta para depois
+    do [_] [Control: test_modifierReturn]. *)
+| S_Place : forall ys rho sg ss o rho' sg',
+    exec_stmts F ys rho sg ss o rho' sg' ->
+    exec_stmt F ys rho sg (SPlace ss) (catch_ret o) (SMap.restrict rho' rho) sg'
 
 with exec_stmts (F : frame)
   : list ident -> locals -> mstate -> list stmt -> outcome -> locals -> mstate -> Prop :=

@@ -16,6 +16,7 @@ module SolPbt.Core.Examples
   , payroll
   , catalog
   , feeVault
+  , timelock
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -34,13 +35,15 @@ module SolPbt.Core.Examples
   , catalogSource
     -- ** Constantes e imutáveis (incremento 5 da F3b)
   , feeVaultSource
+    -- ** Modificadores (incremento 6 da F3b)
+  , timelockSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
 myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger,
-  payroll, catalog, feeVault :: Contract
+  payroll, catalog, feeVault, timelock :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
@@ -51,6 +54,7 @@ ledger = elaborated ledgerSource
 payroll = elaborated payrollSource
 catalog = elaborated catalogSource
 feeVault = elaborated feeVaultSource
+timelock = elaborated timelockSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -467,4 +471,85 @@ feeVaultSource = withEvents
     ]))
   where
     u16 = uintN 16
+    u64 = uintN 64
+
+-- | @examples/Timelock.sol@: guardas com erros customizados, uma trava em volta
+-- do @_@, código depois do @_@ que roda mesmo quando o corpo faz @return@, um
+-- @return@ no modificador que pula o corpo, uma local do modificador que
+-- sobrevive ao corpo, um modificador numa função interna e outro no
+-- construtor.
+timelockSource :: Scontract
+timelockSource = withModifiers
+  [ modifier "onlyOwner" []
+      [ ifThen (ne sender (st "owner")) [revertE "NotOwner" [sender]], placeholder ]
+  , modifier "whenNotPaused" []
+      [ ifThen (st "paused") [revertE "Paused" []], placeholder ]
+  , modifier "nonReentrant" []
+      [ requireMsg (notE (st "locked")) "reentrant"
+      , st "locked" =: litBool True
+      , placeholder
+      , st "locked" =: litBool False
+      ]
+  , modifier "counted" [] [ placeholder, st "ops" +=: lit 1 ]
+  , modifier "skipZero" [("amount", uint256)]
+      [ ifThen (eq (var "amount") (lit 0)) [ret0], placeholder ]
+  , modifier "changesTotal" [("amount", uint256), ("up", boolT)]
+      [ decl uint256 "before" (st "total")
+      , placeholder
+      , ifS (var "up")
+          [requireMsg (eq (st "total") (add (var "before") (var "amount"))) "total"]
+          [requireMsg (eq (add (st "total") (var "amount")) (var "before")) "total"]
+      ]
+  , modifier "validDelay" [("d", u64)]
+      [ requireMsg (le (var "d") (lit 1000000)) "delay", placeholder ]
+  ]
+  $ withEvents
+  [ event "Deposited" [(addressT, True), (uint256, False), (uint256, False)]
+  , event "Withdrawn" [(addressT, True), (uint256, False)]
+  ]
+  [ customError "NotOwner" [addressT]
+  , customError "Paused" []
+  , customError "TooEarly" [uint256, uint256]
+  ]
+  $ contract "Timelock"
+  [ stateVar Public addressT "owner" (Just sender)
+  , stateVar Public boolT "paused" Nothing
+  , stateVar Private boolT "locked" Nothing
+  , stateVar Public u64 "delay" Nothing
+  , stateVar Public (mapping addressT uint256) "balances" Nothing
+  , stateVar Public (mapping addressT uint256) "unlockAt" Nothing
+  , stateVar Public uint256 "total" Nothing
+  , stateVar Public uint256 "ops" Nothing
+  ]
+  [ mods [ ("whenNotPaused", []), ("nonReentrant", []), ("skipZero", [var "amount"])
+         , ("changesTotal", [var "amount", litBool True]), ("counted", []) ]
+    $ fun "deposit" [("amount", uint256)] [("unlock", uint256)] External Nonpayable
+      [ var "unlock" =: add timestamp (st "delay")
+      , st "balances" ! sender +=: var "amount"
+      , st "unlockAt" ! sender =: var "unlock"
+      , st "total" +=: var "amount"
+      , emit "Deposited" [sender, var "amount", var "unlock"]
+      ]
+  , mods [("whenNotPaused", []), ("nonReentrant", []), ("counted", [])]
+    $ fun "withdraw" [] [("amount", uint256)] External Nonpayable
+      [ var "amount" =: (st "balances" ! sender)
+      , ifThen (eq (var "amount") (lit 0)) [ret (lit 0)]
+      , ifThen (lt timestamp (st "unlockAt" ! sender))
+          [revertE "TooEarly" [timestamp, st "unlockAt" ! sender]]
+      , callS "debit" [sender, var "amount"]
+      , emit "Withdrawn" [sender, var "amount"]
+      ]
+  , mods [("changesTotal", [var "amount", litBool False])]
+    $ fun "debit" [("who", addressT), ("amount", uint256)] [] Internal Nonpayable
+      [ st "balances" ! var "who" -=: var "amount"
+      , st "total" -=: var "amount"
+      ]
+  , mods [("onlyOwner", [])]
+    $ fun "setPaused" [("p", boolT)] [] External Nonpayable [ st "paused" =: var "p" ]
+  , mods [("onlyOwner", []), ("validDelay", [var "d"])]
+    $ fun "setDelay" [("d", u64)] [] External Nonpayable [ st "delay" =: var "d" ]
+  ]
+  (Just (ctorMods [("validDelay", [var "delay_"])] (ctor [("delay_", u64)]
+    [ st "delay" =: var "delay_" ])))
+  where
     u64 = uintN 64

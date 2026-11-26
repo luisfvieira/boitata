@@ -28,6 +28,8 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "Catalog (F3b: eventos e erros customizados)" catalogTests
   , testGroup "FeeVault (F3b: constantes e imutáveis)" feeVaultTests
   , testGroup "constantes e imutáveis: corpus e fatos de execução" constTests
+  , testGroup "Timelock (F3b: modificadores)" timelockTests
+  , testGroup "modificadores: corpus e fatos de execução" modTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -703,6 +705,258 @@ constTests =
 -- | Uma declaração [constant] com inicializador opcional (o builder exige um).
 rawConst :: String -> Sty -> Maybe Sexpr -> I.Svar_decl
 rawConst x t i = I.MkSVar x t Internal i I.VkConst
+
+-- * Timelock (examples/Timelock.sol; confirmados em ExamplesF3bTimelockTest)
+
+timelockTests :: [TestTree]
+timelockTests =
+  [ testCase "construtor: inicializador, modificador e corpo" $ do
+      q "owner" [] w0 @?= Success [address alice]
+      q "delay" [] w0 @?= Success [uint 100]
+      let (o, _, _) = deploy alice "Timelock" [uint 2000000] (world [timelock])
+      o @?= Reverted (RevertError "delay")
+  , testCase "skipZero: o return no modificador pula o corpo" $ do
+      let (o, w1) = call bob a "deposit" [uint 0] w0
+      o @?= Success [uint 0]
+      lastEvents w1 @?= []
+      q "ops" [] w1 @?= Success [uint 0]
+      q "total" [] w1 @?= Success [uint 0]
+  , testCase "deposit: a cadeia inteira" $ do
+      let (o, w1) = call bob a "deposit" [uint 50] w0
+      o @?= Success [uint 101]
+      lastEvents w1 @?= [Event a "Deposited" [address bob, uint 50, uint 101]]
+      q "balances" [address bob] w1 @?= Success [uint 50]
+      q "total" [] w1 @?= Success [uint 50]
+      q "ops" [] w1 @?= Success [uint 1]
+      q "unlockAt" [address bob] w1 @?= Success [uint 101]
+  , testCase "withdraw: counted roda depois do return do corpo" $ do
+      let (o, w1) = call carol a "withdraw" [] w0
+      o @?= Success [uint 0]
+      q "ops" [] w1 @?= Success [uint 1]
+  , testCase "withdraw: cedo demais, depois modificador numa função interna" $ do
+      let (_, w1) = call bob a "deposit" [uint 50] w0
+      query bob a "withdraw" [] w1
+        @?= Reverted (RevertCustom "TooEarly(uint256,uint256)" [uint 1, uint 101])
+      let (o, w2) = call bob a "withdraw" [] (warp 101 w1)
+      o @?= Success [uint 50]
+      lastEvents w2 @?= [Event a "Withdrawn" [address bob, uint 50]]
+      q "balances" [address bob] w2 @?= Success [uint 0]
+      q "total" [] w2 @?= Success [uint 0]
+      q "ops" [] w2 @?= Success [uint 2]
+      let (o3, w3) = call bob a "deposit" [uint 7] w2
+      o3 @?= Success [uint 201]
+      q "total" [] w3 @?= Success [uint 7]
+  , testCase "guardas do dono" $ do
+      query bob a "setPaused" [bool True] w0 @?= Reverted (RevertCustom "NotOwner(address)" [address bob])
+      let (_, w1) = call alice a "setPaused" [bool True] w0
+      query bob a "deposit" [uint 5] w1 @?= Reverted (RevertCustom "Paused()" [])
+      query alice a "setDelay" [uint 2000000] w0 @?= Reverted (RevertError "delay")
+      let (_, w2) = call alice a "setDelay" [uint 7] w0
+      q "delay" [] w2 @?= Success [uint 7]
+  ]
+  where
+    (a, w0) = case deploy alice "Timelock" [uint 100] (world [timelock]) of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query alice a f args
+
+-- * Modificadores (tests/semantica/test/Modifiers.t.sol, Control.t.sol e corpus)
+
+modTests :: [TestTree]
+modTests =
+  [ testCase "Control.t.sol: return no corpo e no modificador" $ do
+      let (o, a, w) = deploy alice "ModifierTarget" [] (worldS [modifierTarget])
+          run f args w' = call alice a f args w'
+      o @?= Success []
+      let (o1, w1) = run "earlyReturn" [] w
+      o1 @?= Success [uint 5]
+      query alice a "trace" [] w1 @?= Success [uint 1]
+      let (o2, w2) = run "skipped" [] w
+      o2 @?= Success [uint 0]
+      query alice a "trace" [] w2 @?= Success [uint 1]
+      let (o3, w3) = run "ordered" [uint 4] w
+      o3 @?= Success [uint 459]
+      query alice a "trace" [] w3 @?= Success [uint 4593]
+  , testCase "Modifiers.t.sol: argumentos, memória, storage, chamadas internas" $ do
+      let (o, a, w) = deploy alice "ModifierFacts" [] (worldS [modifierFacts])
+          q f args w' = query alice a f args w'
+          run f args w' = call alice a f args w'
+      o @?= Success []
+      q "seenByModifier" [] w @?= Success [uint 3]
+      q "argsAtEntry" [] w @?= Success [uint 5]
+      let (o1, w1) = run "argReadsReturn" [] w
+      o1 @?= Success [uint 9]
+      q "seenByModifier" [] w1 @?= Success [uint 1]
+      let (o2, w2) = run "memoryArg" [arrayV [uint 0, uint 0]] w
+      o2 @?= Success [uint 1122]
+      q "seenByModifier" [] w2 @?= Success [uint 22]
+      let (_, w3) = run "pushArr" [uint 1] w
+      q "storageCopied" [] w3 @?= Success [uint 1]
+      q "arr" [uint 0] w3 @?= Success [uint 1]
+      q "storagePointer" [] w @?= Success [uint 42]
+      q "callsInternal" [] w @?= Success [uint 12]
+      let (o4, w4) = run "skippedBody" [bool False] w
+      o4 @?= Success [uint 0]
+      q "s" [] w4 @?= Success [uint 0]
+      let (o5, w5) = run "skippedBody" [bool True] w
+      o5 @?= Success [uint 5]
+      q "s" [] w5 @?= Success [uint 8]
+      q "revertAfterBody" [] w @?= Reverted (RevertError "after")
+      let (o6, w6) = run "localSurvives" [] w
+      o6 @?= Success [uint 1]
+      q "seenByModifier" [] w6 @?= Success [uint 7]
+      q "twice" [] w @?= Success [uint 2]
+  , testCase "accept/33-modifiers" $
+      either (assertFailure . renderTypeError) (const (pure ())) (newWorldFromSource [modifiersAccept])
+  , testCase "accept: argumento lê retorno; mesmos nomes no modificador e na função" $ do
+      let ok c = either (assertFailure . renderTypeError) (const (pure ())) (newWorldFromSource [c])
+      ok $ withModifiers [modifier "m" [("a", uint256)] [decl uint256 "z" (var "a"), placeholder]]
+         $ contract "C" []
+           [ mods [("m", [var "r"]), ("m", [var "a"])]
+             $ fun "f" [("a", uint256)] [("r", uint256)] Public Pure [decl uint256 "z" (lit 1), var "r" =: var "z"] ]
+           Nothing
+  , testCase "type/modifier-without-placeholder e restrict/placeholder-twice (R-PLACEHOLDER)" $ do
+      src [modifier "m" [] [require (litBool True)]] [applied]
+        `rejects` ElaborationFailed "C" ["tipos"]
+      src [modifier "m" [] [placeholder, placeholder]] [applied]
+        `rejects` ElaborationFailed "C" ["tipos"]
+  , testCase "restrict/placeholder-in-loop e type/placeholder-unchecked" $ do
+      src [modifier "m" [] [while (litBool False) [placeholder]]] [applied]
+        `rejects` IllTypedContract "C" ["f", "modifier m"]
+      src [modifier "m" [] [unchecked [placeholder]]] [applied]
+        `rejects` IllTypedContract "C" ["f", "modifier m"]
+  , testCase "type/modifier-return-value e modificador não usado" $ do
+      src [modifier "m" [] [ret (lit 1), placeholder]] [applied]
+        `rejects` ElaborationFailed "C" ["f", "modifier m"]
+      src [modifier "m" [] [ret (lit 1), placeholder]] []
+        `rejects` ElaborationFailed "C" ["modifier m"]
+  , testCase "type/view-modifier-writes" $
+      newWorldFromSource [withModifiers [modifier "m" [] [var "x" =: lit 1, placeholder]]
+          (contract "C" [stateVar Internal uint256 "x" Nothing]
+             [mods [("m", [])] (fun "f" [] [] Public View [])] Nothing)]
+        `rejects` IllTypedContract "C" ["f"]
+  , testCase "type/immutable-in-modifier" $
+      newWorldFromSource [withModifiers [modifier "m" [] [var "x" =: lit 1, placeholder]]
+          (contract "C" [immutable Internal uint256 "x" Nothing] []
+             (Just (ctorMods [("m", [])] (ctor [] []))))]
+        `rejects` IllTypedContract "C" ["modifier m", "constructor"]
+  , testCase "type/placeholder-in-function, modifier-uses-function-param, aridade e nome desconhecido" $ do
+      src [] [fun "f" [] [] Public Nonpayable [placeholder]] `rejects` ElaborationFailed "C" ["f"]
+      newWorldFromSource [withModifiers [modifier "m" [] [require (gt (var "x") (lit 0)), placeholder]]
+          (contract "C" [] [mods [("m", [])] (fun "f" [("x", uint256)] [] Public Pure [])] Nothing)]
+        `rejects` ElaborationFailed "C" ["modifier m"]
+      src [modifier "m" [("a", uint256)] [placeholder]] [applied] `rejects` ElaborationFailed "C" ["f"]
+      src [] [applied] `rejects` ElaborationFailed "C" ["constantes ou modificadores"]
+  , testCase "type/modifier-function-same-name, restrict/shadow-modifier e shadow-modifier-param (R-SHADOW)" $ do
+      src [modifier "m" [] [placeholder]] [fun "m" [] [] Public Pure []]
+        `rejects` ElaborationFailed "C" ["tipos"]
+      src [modifier "m" [] [placeholder]] [fun "f" [] [] Public Pure [decl uint256 "m" (lit 1)]]
+        `rejects` ElaborationFailed "C" ["tipos"]
+      newWorldFromSource [withModifiers [modifier "m" [("s", uint256)] [placeholder]]
+          (contract "C" [stateVar Internal uint256 "s" Nothing] [] Nothing)]
+        `rejects` IllTypedContract "C" ["modifier m"]
+  ]
+  where
+    applied = mods [("m", [])] (fun "f" [] [] Public Pure [])
+    src ms fs = newWorldFromSource [withModifiers ms (contract "C" [] fs Nothing)]
+    rejects r err = case r of
+      Left e -> e @?= err
+      Right _ -> assertFailure "esperava erro"
+
+-- | @tests/minisol/accept/33-modifiers.sol@.
+modifiersAccept :: Scontract
+modifiersAccept = withModifiers
+  [ modifier "bump" [("by", uint256)]
+      [decl uint256 "before" (st "count"), st "count" =: add (var "before") (var "by"), placeholder]
+  , modifier "onlyIf" [("c", boolT)] [ifThen (var "c") [placeholder]]
+  , modifier "skipZero" [("a", uint256)] [ifThen (eq (var "a") (lit 0)) [ret0], placeholder]
+  , modifier "touch" [("p", named "S"), ("xs", memory (dynArray uint256))]
+      [field (var "p") "x" =: lengthE (var "xs"), placeholder]
+  , modifier "unused" [("a", uint256)] [requireMsg (gt (var "a") (st "count")) "unused", placeholder]
+  ]
+  $ contractT "Modifiers" [struct "S" [("x", uint256)]] []
+  [ stateVar Internal (named "S") "rec" Nothing
+  , stateVar Public uint256 "count" Nothing
+  ]
+  [ mods [("bump", [var "a"]), ("bump", [var "r"]), ("skipZero", [var "a"])]
+    $ fun "f" [("a", uint256)] [("r", uint256)] Public Nonpayable
+        [decl uint256 "before" (var "a"), var "r" =: add (var "before") (st "count")]
+  , mods [("touch", [st "rec", var "xs"]), ("onlyIf", [gt (lengthE (var "xs")) (lit 1)])]
+    $ fun "g" [("xs", memory (dynArray uint256))] [("", uint256)] Public Nonpayable
+        [ret (callE "helper" [lengthE (var "xs")])]
+  , mods [("bump", [var "n"])]
+    $ fun "helper" [("n", uint256)] [("", uint256)] Internal Nonpayable [ret (st "count")]
+  ]
+  (Just (ctorMods [("bump", [lit 2])] (ctor [] [])))
+
+-- | @tests/semantica/test/Control.t.sol@, contrato @ModifierTarget@.
+modifierTarget :: Scontract
+modifierTarget = withModifiers
+  [ modifier "after_" [("tag", uint256)] [placeholder, st "trace" =: add (mul (st "trace") (lit 10)) (var "tag")]
+  , modifier "skip" [] [ifThen (litBool True) [ret0], placeholder]
+  , modifier "before_" [("tag", uint256)] [st "trace" =: add (mul (st "trace") (lit 10)) (var "tag"), placeholder]
+  ]
+  $ contract "ModifierTarget" [stateVar Public uint256 "trace" Nothing]
+  [ mods [("after_", [lit 1])] $ fun "earlyReturn" [] [("", uint256)] External Nonpayable [ret (lit 5)]
+  , mods [("after_", [lit 1]), ("skip", [])]
+    $ fun "skipped" [] [("r", uint256)] External Nonpayable [var "r" =: lit 7, st "trace" =: lit 99]
+  , mods [("before_", [var "x"]), ("before_", [add (var "x") (lit 1)]), ("after_", [lit 3])]
+    $ fun "ordered" [("x", uint256)] [("", uint256)] External Nonpayable
+        [st "trace" =: add (mul (st "trace") (lit 10)) (lit 9), ret (st "trace")]
+  , fun "reset" [] [] External Nonpayable [st "trace" =: lit 0]
+  ]
+  Nothing
+
+-- | @tests/semantica/test/Modifiers.t.sol@, contrato @ModifierFacts@.
+modifierFacts :: Scontract
+modifierFacts = withModifiers
+  [ modifier "setS" [("v", uint256)] [st "s" =: var "v", placeholder]
+  , modifier "record" [("v", uint256)] [st "seenByModifier" =: var "v", placeholder]
+  , modifier "writeMem" [("p", memory (dynArray uint256))]
+      [var "p" ! lit 0 =: lit 11, placeholder, st "seenByModifier" =: (var "p" ! lit 1)]
+  , modifier "touchCopy" [("p", memory (dynArray uint256))] [var "p" ! lit 0 =: lit 99, placeholder]
+  , modifier "touchStorage" [("p", named "S")] [field (var "p") "x" =: lit 42, placeholder]
+  , modifier "onlyIf" [("c", boolT)] [ifThen (var "c") [placeholder]]
+  , modifier "failAfter" [] [placeholder, requireMsg (eq (st "s") (lit 0)) "after"]
+  , modifier "keepLocal" [] [decl uint256 "z" (lit 7), placeholder, st "seenByModifier" =: var "z"]
+  , modifier "bump" [] [st "count" +=: lit 1, placeholder]
+  ]
+  $ contractT "ModifierFacts" [struct "S" [("x", uint256)]] []
+  [ stateVar Public uint256 "s" Nothing
+  , stateVar Public (dynArray uint256) "arr" Nothing
+  , stateVar Internal (named "S") "rec" Nothing
+  , stateVar Public uint256 "seenInit" (Just (lit 3))
+  , stateVar Public uint256 "seenByModifier" Nothing
+  , stateVar Public uint256 "count" Nothing
+  ]
+  [ mods [("setS", [lit 5]), ("record", [st "s"])]
+    $ fun "argsAtEntry" [] [("", uint256)] External Nonpayable [ret (st "seenByModifier")]
+  , mods [("record", [add (var "r") (lit 1)])]
+    $ fun "argReadsReturn" [] [("r", uint256)] External Nonpayable [var "r" =: lit 9]
+  , mods [("writeMem", [var "p"])]
+    $ fun "memoryArg" [("p", memory (dynArray uint256))] [("", uint256)] External Nonpayable
+        [var "p" ! lit 1 =: lit 22, ret (add (mul (var "p" ! lit 0) (lit 100)) (var "p" ! lit 1))]
+  , mods [("touchCopy", [st "arr"])]
+    $ fun "storageCopied" [] [("", uint256)] External Nonpayable [ret (st "arr" ! lit 0)]
+  , fun "pushArr" [("v", uint256)] [] External Nonpayable [push (st "arr") (var "v")]
+  , mods [("touchStorage", [st "rec"])]
+    $ fun "storagePointer" [] [("", uint256)] External Nonpayable [ret (field (st "rec") "x")]
+  , mods [("bump", [])]
+    $ fun "internalTarget" [] [("", uint256)] Internal Nonpayable [ret (st "count")]
+  , fun "callsInternal" [] [("", uint256)] External Nonpayable
+      [ decl uint256 "first" (callE "internalTarget" [])
+      , decl uint256 "second" (callE "internalTarget" [])
+      , ret (add (mul (var "first") (lit 10)) (var "second"))
+      ]
+  , mods [("onlyIf", [var "c"])]
+    $ fun "skippedBody" [("c", boolT)] [("r", uint256)] External Nonpayable
+        [var "r" =: lit 5, st "s" =: lit 8]
+  , mods [("failAfter", [])] $ fun "revertAfterBody" [] [] External Nonpayable [st "s" =: lit 1]
+  , mods [("keepLocal", [])]
+    $ fun "localSurvives" [] [("", uint256)] External Nonpayable [decl uint256 "z" (lit 1), ret (var "z")]
+  , mods [("bump", []), ("bump", [])] $ fun "twice" [] [("", uint256)] External Nonpayable [ret (st "count")]
+  ]
+  (Just (ctorMods [("record", [st "seenInit"])] (ctor [] [])))
 
 worldS :: [Scontract] -> World
 worldS p = either (error . renderTypeError) id (newWorldFromSource p)

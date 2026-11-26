@@ -103,6 +103,12 @@ module SolPbt.Core.Build
   , event
   , customError
   , withEvents
+    -- * Modificadores
+  , modifier
+  , placeholder
+  , withModifiers
+  , mods
+  , ctorMods
     -- * Elaboração
   , elaborated
   ) where
@@ -332,24 +338,46 @@ immutable vis t x i = MkSVar x t vis i VkImmut
 -- sem nome usa o nome vazio.
 fun :: String -> [(String, Sty)] -> [(String, Sty)] -> Visibility -> Mutability -> [Sstmt]
     -> Sfun_decl
-fun = MkSFun
+fun n ps rs vis m body = MkSFun n ps rs vis m body []
 
 ctor :: [(String, Sty)] -> [Sstmt] -> Sctor_decl
-ctor = MkSCtor
+ctor ps body = MkSCtor ps body []
 
--- | Contrato sem declarações de tipos, eventos nem erros.
+-- | Contrato sem declarações de tipos, eventos, erros nem modificadores.
 contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
-contract n vs fs k = MkSContract n [] [] vs fs k [] []
+contract n vs fs k = MkSContract n [] [] vs fs k [] [] []
 
 -- | Contrato com structs e enums.
 contractT :: String -> [Sstruct_decl] -> [Senum_decl] -> [Svar_decl] -> [Sfun_decl]
           -> Maybe Sctor_decl -> Scontract
-contractT n ss es vs fs k = MkSContract n ss es vs fs k [] []
+contractT n ss es vs fs k = MkSContract n ss es vs fs k [] [] []
 
 -- | Acrescenta eventos e erros customizados a um contrato.
 withEvents :: [Sevent_decl] -> [Serror_decl] -> Scontract -> Scontract
-withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0) =
-  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers)
+withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0 ms) =
+  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers) ms
+
+-- | @modifier m(T1 q1, ...) { corpo }@: o corpo tem exatamente um
+-- 'placeholder' (ADR 0016).
+modifier :: String -> [(String, Sty)] -> [Sstmt] -> Smod_decl
+modifier = MkSMod
+
+-- | O @_@ de um modificador.
+placeholder :: Sstmt
+placeholder = SsPlaceholder
+
+-- | Acrescenta declarações de modificadores a um contrato.
+withModifiers :: [Smod_decl] -> Scontract -> Scontract
+withModifiers ms (MkSContract n ss es vs fs k evs ers ms0) =
+  MkSContract n ss es vs fs k evs ers (ms0 <> ms)
+
+-- | Aplica modificadores a uma função, na ordem dada: @mods [("m", [args])] f@.
+mods :: [(String, [Sexpr])] -> Sfun_decl -> Sfun_decl
+mods is (MkSFun n ps rs vis m body is0) = MkSFun n ps rs vis m body (is0 <> is)
+
+-- | Aplica modificadores ao construtor.
+ctorMods :: [(String, [Sexpr])] -> Sctor_decl -> Sctor_decl
+ctorMods is (MkSCtor ps body is0) = MkSCtor ps body (is0 <> is)
 
 -- | @event E(T1 [indexed], ...)@: cada parâmetro com o tipo e a marca
 -- @indexed@. Parâmetros não indicam localização (tipos referência são
@@ -376,4 +404,4 @@ elaborated c = case elabContract c of
   Just c' -> c'
   Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
   where
-    MkSContract name _ _ _ _ _ _ _ = c
+    MkSContract name _ _ _ _ _ _ _ _ = c

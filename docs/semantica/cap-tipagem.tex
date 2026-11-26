@@ -294,8 +294,11 @@ Os tipos em \kw{returns} devem ser \emph{idênticos} aos retornos da função ch
 menos uma. \kw{try} só se aplica a chamadas externas: \texttt{try f()} com $f$ interna é
 erro, e \texttt{try this.f()} é válido.
 
-\paragraph{Placeholder.} $\jcmd{\Gamma}{\_}{\Gamma}{\mpure}$ exige $\kappa = \mathsf{mod}$. A
-contagem de ocorrências é verificada na regra do modificador.
+\paragraph{Placeholder.} $\jcmd{\Gamma}{\_}{\Gamma}{\mpure}$ exige $\kappa = \mathsf{mod}$,
+fora de laços (\rref{R-PLACEHOLDER}) e fora de \kw{unchecked}
+(\texttt{type/placeholder-unchecked}); numa função, \texttt{\_} é um nome não declarado
+(\texttt{type/placeholder-in-function}). A contagem de ocorrências é verificada na regra do
+modificador.
 
 \subsection{Funções, modificadores e contratos}
 \label{sec:decls}
@@ -311,10 +314,13 @@ Seja $\usaval(\mathit{st})$ o predicado ``$\mathit{st}$ contém sintaticamente $
         tipo valor ou $\at{\tau}{\lmem}$ admissível; se $\mathit{vis} \in \{\sx{internal},
         \sx{private}\}$, parâmetros podem ser também $\at{\tau}{\lstor}$, e retornos não
         (\rref{R-STORAGE-RETURN});
-  \item para cada $\mathit{mi} = m(e_1, \dots, e_k)$, com $\mathcal{M}_C(m) = (\vec q,
-        \mathit{st}_m)$, os argumentos são tipados no ambiente dos parâmetros de $f$ com
-        $\theta_i \passa q_i$, e $\mu_{\mathit{mi}} = \bigsqcup_i \mu_i \sqcup
-        \mu(\mathit{st}_m)$;
+  \item para cada $\mathit{mi} = m(e_1, \dots, e_k)$, $m$ é um modificador declarado
+        (\texttt{type/modifier-unknown}) com $\mathcal{M}_C(m) = (\vec q, \mathit{st}_m)$ e
+        $|\vec q| = k$ (\texttt{type/modifier-wrong-arity}), os argumentos são tipados no
+        ambiente dos parâmetros e dos retornos nomeados de $f$ com $\theta_i \passa q_i$, e
+        $\mu_{\mathit{mi}} = \bigsqcup_i \mu_i \sqcup \mu(\mathit{st}_m)$
+        (\texttt{type/view-modifier-writes}, \texttt{type/pure-modifier-reads}). O mesmo
+        modificador pode ser aplicado mais de uma vez;
   \item o corpo é tipado com $\Gamma_0$ = parâmetros e retornos nomeados e
         $\kappa = (\mathsf{fun}(\mathit{vis}, \mu_d), \vec r)$, resultando em $\mu_b$;
   \item $\mu_b \sqcup \bigsqcup_j \mu_{\mathit{mi}_j} \sqsubseteq \overline{\mu_d}$ (o que o
@@ -327,10 +333,14 @@ Seja $\usaval(\mathit{st})$ o predicado ``$\mathit{st}$ contém sintaticamente $
 \end{enumerate}
 
 \paragraph{F-Mod.} Um modificador $\sx{mod}(m, \vec q, \mathit{st})$ é bem tipado quando os
-parâmetros são frescos, o corpo é tipado com $\kappa = \mathsf{mod}$ (sem retornos), e o
-corpo contém \emph{exatamente uma} ocorrência de \texttt{\_}, fora de qualquer laço
-(\rref{R-PLACEHOLDER}). O \texttt{solc} exige ao menos uma; com mais de uma, ou dentro de
-laços, os dois geradores de código divergem. A mutabilidade $\mu(\mathit{st})$ e
+parâmetros são frescos, o corpo é tipado com $\Gamma_0 = \vec q$ (o corpo não vê os
+parâmetros das funções a que se aplica: \texttt{type/modifier-uses-function-param}) e
+$\kappa = \mathsf{mod}$ (sem retornos, e sem atribuir imutáveis, mesmo num modificador do
+construtor: \texttt{type/immutable-in-modifier}), e o corpo contém \emph{exatamente uma}
+ocorrência de \texttt{\_}, fora de qualquer laço (\rref{R-PLACEHOLDER}). O \texttt{solc}
+exige ao menos uma (\texttt{type/modifier-without-placeholder}); com mais de uma, ou dentro
+de laços, os dois geradores de código divergem. Um modificador é conferido mesmo que nenhuma
+função o use (\texttt{type/modifier-unused-ill-typed}). A mutabilidade $\mu(\mathit{st})$ e
 $\usaval(\mathit{st})$ ficam registradas para F-Fun.
 
 \paragraph{F-Ctor, F-Recv, F-Fb.} O construtor é tipado como uma função \kw{public} sem
@@ -381,7 +391,7 @@ MiniSol avalia um pouco mais (\rref{R-CONST-EVAL}).
 \paragraph{F-Contrato.} Um contrato é bem tipado quando cada membro é bem tipado e todos os
 nomes declarados nele (variáveis, funções, modificadores, structs, enums, eventos e erros)
 são distintos entre si e dos nomes de nível de arquivo (\texttt{type/event-function-same-name},
-\texttt{type/event-error-same-name}). Não há sobrecarga de funções nem de
+\texttt{type/event-error-same-name}, \texttt{type/modifier-function-same-name}). Não há sobrecarga de funções nem de
 eventos (\rref{R-OVERLOAD}). Daí decorre que o getter de uma variável \kw{public} não colide
 com nenhuma função.
 
