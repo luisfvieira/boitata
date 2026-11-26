@@ -25,21 +25,24 @@ Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 n
   eventos e erros customizados ([ADR 0014](docs/decisoes/0014-f3b-eventos-erros.md)),
   constantes e imutáveis ([ADR 0015](docs/decisoes/0015-f3b-constantes-imutaveis.md)),
   modificadores ([ADR 0016](docs/decisoes/0016-f3b-modificadores.md)), ether e `payable`
-  ([ADR 0017](docs/decisoes/0017-f3b-ether-payable.md)) e chamadas externas de alto nível,
-  com reentrância ([ADR 0018](docs/decisoes/0018-f3b-chamadas-externas.md)).
+  ([ADR 0017](docs/decisoes/0017-f3b-ether-payable.md)), chamadas externas de alto nível,
+  com reentrância ([ADR 0018](docs/decisoes/0018-f3b-chamadas-externas.md)), e `receive`,
+  `fallback`, chamada de baixo nível e `try`/`catch`
+  ([ADR 0019](docs/decisoes/0019-f3b-baixo-nivel-try.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
   [`AdoptionM1`](examples/AdoptionM1.sol), [`ValueTypes`](examples/ValueTypes.sol),
   [`Registry`](examples/Registry.sol), [`Ledger`](examples/Ledger.sol),
   [`Payroll`](examples/Payroll.sol), [`Catalog`](examples/Catalog.sol),
   [`FeeVault`](examples/FeeVault.sol), [`Timelock`](examples/Timelock.sol),
-  [`Crowdfund`](examples/Crowdfund.sol) e [`Vault`](examples/Vault.sol), com os resultados
+  [`Crowdfund`](examples/Crowdfund.sol), [`Vault`](examples/Vault.sol) e
+  [`Bank`](examples/Bank.sol), com os resultados
   confirmados no EVM.
 - O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e
   [`MyTokenM1Unchecked`](examples/MyTokenM1Unchecked.sol), e a reentrância numa variante do
-  [`Vault`](examples/Vault.sol).
+  [`Vault`](examples/Vault.sol) e no banco vulnerável de [`Bank`](examples/Bank.sol).
 - O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
   abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).

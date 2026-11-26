@@ -29,7 +29,8 @@ de execução.
   ADR 0009; elaboração da forma concreta em `coq/Elab.v`: ADR 0010; arrays, structs e enums em
   storage: ADR 0011; memória: ADR 0012; valores profundos na fronteira da ABI: ADR 0013;
   eventos e erros customizados: ADR 0014; constantes e imutáveis: ADR 0015; modificadores:
-  ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018).
+  ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018;
+  `receive`, `fallback`, chamada de baixo nível e `try`: ADR 0019).
   O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.

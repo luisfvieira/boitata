@@ -129,6 +129,9 @@ Proof.
   intro P. apply sem_mutind; comp_tac.
   (* S_WhileT: o ∈ {norm, cont} *)
   all: try (destruct o; simpl in *; try discriminate; rewrite Hn by lia; reflexivity).
+  (* E_ExtRev, S_ExtRev: o revert vem de [CRev] ou de [CFail]. *)
+  all: try (match goal with H : cres_err ?r = Some _ |- _ =>
+              destruct r; simpl in H; inversion H; subst; reflexivity end).
   (* E_Struct: [simpl] expande [h_alloc] no interpretador. *)
   all: match goal with H : h_alloc _ _ = (_, _) |- _ =>
          unfold h_alloc in H; injection H as <- <-; reflexivity end.
@@ -203,6 +206,7 @@ Proof.
   destruct 1;
     repeat match goal with
     | H : call_fun _ _ _ _ _ _ _ |- _ => apply call_complete in H
+    | H : msg_call _ _ _ _ _ _ _ |- _ => apply msg_c_complete in H
     | H : exec_inits _ _ _ _ _ _ |- _ => apply exec_inits_complete in H
     | H : exec_ctor _ _ _ _ _ _ _ |- _ => apply exec_ctor_complete in H
     end;

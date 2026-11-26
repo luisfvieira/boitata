@@ -117,6 +117,7 @@ Proof.
     inversion H; subst;
     repeat match goal with
     | H : call _ _ _ _ _ _ = Ok _ |- _ => apply call_sound in H
+    | H : msg_c _ _ _ _ _ = Ok _ |- _ => apply msg_c_sound in H
     | H : exec_inits_i _ _ _ _ _ = Ok _ |- _ => apply exec_inits_sound in H
     | H : exec_ctor_i _ _ _ _ _ _ = Ok _ |- _ => apply exec_ctor_sound in H
     | u : unit |- _ => destruct u

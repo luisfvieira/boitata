@@ -203,9 +203,10 @@ Proof.
   - destruct ss; crush H; inversion H; subst; use_loc IHe IHp IHl IHc IHs IHss IHx IHm; chain.
   - crush H; inversion H; subst; use_loc IHe IHp IHl IHc IHs IHss IHx IHm; chain.
   - crush H; inversion H; subst; try apply pres_nc_refl; try apply transfer_pres_nc.
-    (* M3: o chamado executa na conta [m_to m], que tem código. *)
+    (* M3, M5 e M6: o chamado executa na conta [m_to m], que tem código. *)
     all: match goal with
          | Hc : call _ _ _ _ _ _ = Ok _ |- _ => apply IHc in Hc; simpl in Hc
+         | Hc : exec_s _ _ _ _ _ _ _ = Ok _ |- _ => apply IHs in Hc; simpl in Hc
          end;
       eapply pres_nc_trans; [apply transfer_pres_nc|];
       eapply pres_callee; [|eassumption]; now apply transfer_has_code.

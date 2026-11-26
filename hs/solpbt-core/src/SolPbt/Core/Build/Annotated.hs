@@ -235,4 +235,4 @@ ctor ps body = MkCtor ps body False
 
 -- | Contrato sem eventos nem erros.
 contract :: String -> [Var_decl] -> [Fun_decl] -> Maybe Ctor_decl -> Contract
-contract n vs fs k = MkContract n vs fs k [] []
+contract n vs fs k = MkContract n vs fs k [] [] Nothing Nothing

@@ -18,7 +18,12 @@
     mutabilidade anotada é [view]: a chamada é estática, e as escritas de [h]
     revertem (uma chamada com efeito quase sempre viola R-EFFECTS). Como
     comando, ela é sorteada entre [view], [nonpayable] e [payable] com valor
-    (o contrato paga a si mesmo). [h] pode chamar a si mesma (reentrância). *)
+    (o contrato paga a si mesmo). [h] pode chamar a si mesma (reentrância).
+
+    Desde o incremento 8b (ADR 0019): metade dos contratos tem [receive] e
+    metade [fallback]; os comandos incluem a chamada de baixo nível a si mesmo
+    (que executa [receive] ou [fallback], ou falha) e [try this.h(...)] com o
+    retorno ligado e cláusulas [Panic(x)] e geral. *)
 
 From QuickChick Require Import QuickChick.
 From Stdlib Require Import ZArith String List Bool.
@@ -182,6 +187,14 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
              ; (1, c <- e TBool ;; a <- e u8 ;; ret (SRequireErr c "Er" [a]))
              ; (1, v <- e u8 ;; ret (SReturn (Some v)))
              ; (if calls then 1 else 0, a <- e u8 ;; ret (SCall "g" [a]))
+             ; (if calls then 1 else 0, v <- e u8 ;;
+                   ret (SLow (LtDecl (fresh_name n)) (EEnv EvThis) (EConv u8 u256 v)))
+             ; (if calls then w else 0, a <- e u8 ;;
+                   b <- nested (("t" ++ fresh_name n, u8) :: G0) u (n * 10 + 5) 2 ;;
+                   c <- nested (("p" ++ fresh_name n, TUint 256) :: G0) u (n * 10 + 6) 1 ;;
+                   d <- nested G0 u (n * 10 + 7) 1 ;;
+                   ret (STry this_e "h" [u8] [u8] View None [a] [Some ("t" ++ fresh_name n)] b
+                          None (Some (Some ("p" ++ fresh_name n), c)) (Some d)))
              ; (if calls then 1 else 0, a <- e u8 ;; m <- gen_mut ;;
                    match ext_h m a with
                    | EExt e0 f ps rs m' ev args => ret (SExt e0 f ps rs m' ev args)
@@ -196,7 +209,11 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
                    ret (SWhile c (SBlock b)))
              ; (if u then 0 else w, b <- nested G0 true (n * 10 + 4) 2 ;;
                                      ret (SUnchecked b)) ] ;;
-      let G1 := match s with SDecl t x _ => (x, t) :: G0 | _ => G0 end in
+      let G1 := match s with
+                | SDecl t x _ => (x, t) :: G0
+                | SLow (LtDecl x) _ _ => (x, TBool) :: G0
+                | _ => G0
+                end in
       ss <- go G1 u (S n) len' ;;
       ret (s :: ss)
     end.
@@ -209,6 +226,9 @@ Fixpoint mod_safe (s : stmt) : stmt :=
   | SUnchecked ss => SUnchecked (map mod_safe ss)
   | SIf e s1 s2 => SIf e (mod_safe s1) (mod_safe s2)
   | SWhile e s1 => SWhile e (mod_safe s1)
+  | STry e0 f ps rs m ev args rets b ce cp ca =>
+      STry e0 f ps rs m ev args rets (map mod_safe b) (option_map (map mod_safe) ce)
+        (option_map (fun p => (fst p, map mod_safe (snd p))) cp) (option_map (map mod_safe) ca)
   | _ => s
   end.
 
@@ -229,6 +249,9 @@ Definition gen_modified (bf : list stmt) : G (list stmt) :=
 Definition gen_contract : G contract :=
   bg <- gen_stmts 1 true [("p", u8); ("q", u8)] false 1000 3 ;;
   bh <- gen_stmts 1 true [("hp", u8); ("hq", u8)] false 4000 3 ;;
+  br <- gen_stmts 1 true [] false 5000 2 ;;
+  bfb <- gen_stmts 1 false [] false 6000 2 ;;
+  hasr <- arbitrary ;; hasf <- arbitrary ;;
   bf0 <- gen_stmts 2 true [("a", u8); ("c", TBool); ("r", u8)] false 1 5 ;;
   bf <- gen_modified bf0 ;;
   ret (mkContract "QC"
@@ -243,7 +266,9 @@ Definition gen_contract : G contract :=
     ; mkFun "h" [("hp", u8)] [("hq", u8)] External Payable bh ]
     None
     [ mkEvent "E" [(u8, true); (TBool, false)] ]
-    [ mkError "Er" [u8] ]).
+    [ mkError "Er" [u8] ]
+    (if hasr : bool then Some (mkFun "receive" [] [] External Payable (map mod_safe br)) else None)
+    (if hasf : bool then Some (mkFun "fallback" [] [] External Payable (map mod_safe bfb)) else None)).
 
 #[local] Instance show_contract : Show contract :=
   {| show := fun c => "<contrato " ++ c_name c ++ ">" |}.

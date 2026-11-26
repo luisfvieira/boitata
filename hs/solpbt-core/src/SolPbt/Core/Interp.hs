@@ -17,6 +17,7 @@ module SolPbt.Core.Interp
   , E.Mode (..)
   , E.Expr (..)
   , E.Rmsg (..)
+  , E.Ltarget (..)
   , E.Stmt (..)
   , E.Visibility (..)
   , E.Mutability (..)
@@ -139,6 +140,8 @@ deriving instance Eq E.Expr
 deriving instance Show E.Expr
 deriving instance Eq E.Rmsg
 deriving instance Show E.Rmsg
+deriving instance Eq E.Ltarget
+deriving instance Show E.Ltarget
 deriving instance Eq E.Stmt
 deriving instance Show E.Stmt
 deriving instance Eq E.Var_decl

@@ -24,6 +24,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "modificadores (ADR 0016)" modTests
   , testGroup "ether e payable (ADR 0017)" etherTests
   , testGroup "chamadas externas (ADR 0018)" extCallTests
+  , testGroup "receive e chamada de baixo nível (ADR 0019)" bankTests
   ]
 
 -- * Atores e campanhas
@@ -296,8 +297,8 @@ deepTests =
 catalogStale :: Contract
 catalogStale = elaborated (replaceUpdate catalogSource)
   where
-    replaceUpdate (MkSContract n ss es vs fs k evs ers ms i) =
-      MkSContract n ss es vs (map stale fs) k evs ers ms i
+    replaceUpdate (MkSContract n ss es vs fs k evs ers ms i rv fb) =
+      MkSContract n ss es vs (map stale fs) k evs ers ms i rv fb
     stale (MkSFun "update" ps rs vis m body is) =
       let (pre, rest) = splitAt 3 body in MkSFun "update" ps rs vis m (pre <> reverse rest) is
     stale f = f
@@ -337,7 +338,8 @@ eventTests =
 feeVaultEarlyDiv :: Contract
 feeVaultEarlyDiv = elaborated (replaceQuote feeVaultSource)
   where
-    replaceQuote (MkSContract n ss es vs fs k evs ers ms i) = MkSContract n ss es vs (map early fs) k evs ers ms i
+    replaceQuote (MkSContract n ss es vs fs k evs ers ms i rv fb) =
+      MkSContract n ss es vs (map early fs) k evs ers ms i rv fb
     early (MkSFun "quote" ps rs vis m _ is) = MkSFun "quote" ps rs vis m
       [ ret (conv (uintN 64) (mul (divE (conv uint256 (var "amount")) (var "BPS")) (st "fee"))) ] is
     early f = f
@@ -376,8 +378,8 @@ constTests =
 timelockStaleCheck :: Contract
 timelockStaleCheck = elaborated (replaceSetDelay timelockSource)
   where
-    replaceSetDelay (MkSContract n ss es vs fs k evs ers ms i) =
-      MkSContract n ss es vs (map stale fs) k evs ers ms i
+    replaceSetDelay (MkSContract n ss es vs fs k evs ers ms i rv fb) =
+      MkSContract n ss es vs (map stale fs) k evs ers ms i rv fb
     stale (MkSFun "setDelay" ps rs vis m body _) =
       MkSFun "setDelay" ps rs vis m body [("onlyOwner", []), ("validDelay", [st "delay"])]
     stale f = f
@@ -416,8 +418,8 @@ modTests =
 crowdfundSilent :: Contract
 crowdfundSilent = elaborated (replaceContribute crowdfundSource)
   where
-    replaceContribute (MkSContract n ss es vs fs k evs ers ms i) =
-      MkSContract n ss es vs (map silent fs) k evs ers ms i
+    replaceContribute (MkSContract n ss es vs fs k evs ers ms i rv fb) =
+      MkSContract n ss es vs (map silent fs) k evs ers ms i rv fb
     silent (MkSFun "contribute" ps rs vis m (_ : body) is) =
       MkSFun "contribute" ps rs vis m (ifThen (lt msgValue (var "MIN")) [ret (st "raised")] : body) is
     silent f = f
@@ -464,8 +466,8 @@ etherTests =
 vaultReentrant :: Sprogram
 vaultReentrant = map swap vaultSource
   where
-    swap (MkSContract "Vault" ss es vs fs k evs ers ms i) =
-      MkSContract "Vault" ss es vs (map late fs) k evs ers ms i
+    swap (MkSContract "Vault" ss es vs fs k evs ers ms i rv fb) =
+      MkSContract "Vault" ss es vs (map late fs) k evs ers ms i rv fb
     swap c = c
     late (MkSFun "withdraw" _ _ _ _ _ _) = vaultWithdraw
       [ extSV (conv (named "IReceiver") sender) "onWithdraw" (var "amount") [var "amount"]
@@ -504,6 +506,42 @@ extCallTests =
           [d, x] -> do
             callValue d @?= 1
             let (_, f, _) = shape d in assertBool f (f `elem` ["deposit", "save"])
+            shape x @?= (alice, "attack", [])
+            callValue x @?= 1
+          other -> assertFailure ("esperava duas chamadas: " <> show (map shape other)))
+        seeds
+  ]
+
+-- * receive e chamada de baixo nível
+
+-- | O banco (correto ou vulnerável) e o atacante como alvos. O ether do banco
+-- cobre a soma dos saldos registrados.
+bankCampaign :: String -> Campaign
+bankCampaign name =
+  let w0 = either (error . renderTypeError) id (newWorldFromSource bankSource)
+      funded = foldr (\x -> deal x 1000000) w0 actors
+      dep n args w = case deploy alice n args w of
+        (Success [], a', w') -> (a', w')
+        (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+      (b, w1) = dep name [] funded
+      (k, wk) = dep "Attacker" [address b] w1
+      covered = invariant "ether do banco >= soma dos saldos" $ \x ->
+        maybe False (etherBalance b x >=) (sumOfMapping b "balances" x)
+  in (campaign wk [b, k] actors [covered])
+       {campaignLabels = labels <> [(b, "bank"), (k, "attacker")]}
+
+bankTests :: [TestTree]
+bankTests =
+  [ testCase "o Bank correto satisfaz o invariante, mesmo com o Attacker" $
+      assertBool "passa" (isPassed (checkWithSeed 5 defaultConfig (bankCampaign "Bank")))
+  , testCase "a reentrância no VulnerableBank é reduzida a um depósito e um attack{value: 1}" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig (bankCampaign "VulnerableBank")
+        failure r @?= Just (InvariantBroken "ether do banco >= soma dos saldos")
+        case map fst (steps r) of
+          [d, x] -> do
+            callValue d @?= 1
+            let (_, f, _) = shape d in f @?= "deposit"
             shape x @?= (alice, "attack", [])
             callValue x @?= 1
           other -> assertFailure ("esperava duas chamadas: " <> show (map shape other)))

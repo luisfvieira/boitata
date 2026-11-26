@@ -90,6 +90,7 @@ module SolPbt.Core.Build
   , require
   , requireMsg
   , revertMsg
+  , revert0
   , emit
   , revertE
   , requireE
@@ -100,6 +101,11 @@ module SolPbt.Core.Build
   , pop
   , extS
   , extSV
+  , Ltarget (..)
+  , lowCall
+  , tryCall
+  , Catch (..)
+  , noCatch
     -- * Declarações
   , stateVar
   , constant
@@ -110,6 +116,8 @@ module SolPbt.Core.Build
   , contractT
   , interface
   , extFun
+  , withReceive
+  , withFallback
   , struct
   , enum
   , event
@@ -336,6 +344,10 @@ requireMsg c m = SsRequire c (MStr m)
 revertMsg :: String -> Sstmt
 revertMsg = SsRevert . MStr
 
+-- | @revert()@, sem dados.
+revert0 :: Sstmt
+revert0 = SsRevert MNone
+
 -- | @emit E(args)@.
 emit :: String -> [Sexpr] -> Sstmt
 emit = SsEmit
@@ -363,6 +375,28 @@ push0 lv = SsPush lv Nothing
 
 pop :: Sexpr -> Sstmt
 pop = SsPop
+
+-- | Chamada de baixo nível @ea.call{value: v}("")@ (ADR 0019), com o resultado
+-- descartado ('LtNone'), numa local nova (@(bool ok, ) = ...@, 'LtDecl') ou
+-- numa local existente ('LtSet').
+lowCall :: Ltarget -> Sexpr -> Maybe Sexpr -> Sstmt
+lowCall = SsLow
+
+-- | As cláusulas de um @try@: @catch Error(string memory)@, @catch Panic(uint256
+-- x)@ (nome opcional) e @catch@.
+data Catch = Catch
+  { catchError :: Maybe [Sstmt]
+  , catchPanic :: Maybe (Maybe String, [Sstmt])
+  , catchAll :: Maybe [Sstmt]
+  }
+
+noCatch :: Catch
+noCatch = Catch Nothing Nothing Nothing
+
+-- | @try e.f{value: v}(args) returns (T1 x1, ...) { corpo } catch ...@ (ADR 0019).
+tryCall :: Sexpr -> String -> Maybe Sexpr -> [Sexpr] -> [(Maybe String, Sty)] -> [Sstmt]
+        -> Catch -> Sstmt
+tryCall e f v args rets body (Catch ce cp ca) = SsTry e f v args rets body ce cp ca
 
 -- | Chamada externa como comando (os retornos são descartados).
 extS :: Sexpr -> String -> [Sexpr] -> Sstmt
@@ -397,16 +431,27 @@ payableCtor (MkSCtor ps body is _) = MkSCtor ps body is True
 
 -- | Contrato sem declarações de tipos, eventos, erros nem modificadores.
 contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
-contract n vs fs k = MkSContract n [] [] vs fs k [] [] [] False
+contract n vs fs k = MkSContract n [] [] vs fs k [] [] [] False Nothing Nothing
 
 -- | Contrato com structs e enums.
 contractT :: String -> [Sstruct_decl] -> [Senum_decl] -> [Svar_decl] -> [Sfun_decl]
           -> Maybe Sctor_decl -> Scontract
-contractT n ss es vs fs k = MkSContract n ss es vs fs k [] [] [] False
+contractT n ss es vs fs k = MkSContract n ss es vs fs k [] [] [] False Nothing Nothing
 
 -- | @interface I { function f(...) external ...; ... }@ (ADR 0018).
 interface :: String -> [Sfun_decl] -> Scontract
-interface n fs = MkSContract n [] [] [] fs Nothing [] [] [] True
+interface n fs = MkSContract n [] [] [] fs Nothing [] [] [] True Nothing Nothing
+
+-- | @receive() external payable { corpo }@ (ADR 0019).
+withReceive :: [Sstmt] -> Scontract -> Scontract
+withReceive body (MkSContract n ss es vs fs k evs ers ms i _ fb) =
+  MkSContract n ss es vs fs k evs ers ms i (Just (MkSFun "receive" [] [] External Payable body [])) fb
+
+-- | @fallback() external [payable] { corpo }@.
+withFallback :: Bool -> [Sstmt] -> Scontract -> Scontract
+withFallback p body (MkSContract n ss es vs fs k evs ers ms i rv _) =
+  MkSContract n ss es vs fs k evs ers ms i rv
+    (Just (MkSFun "fallback" [] [] External (if p then Payable else Nonpayable) body []))
 
 -- | Assinatura de função de interface: @external@, sem corpo.
 extFun :: String -> [(String, Sty)] -> [(String, Sty)] -> Mutability -> Sfun_decl
@@ -414,8 +459,8 @@ extFun n ps rs m = MkSFun n ps rs External m [] []
 
 -- | Acrescenta eventos e erros customizados a um contrato.
 withEvents :: [Sevent_decl] -> [Serror_decl] -> Scontract -> Scontract
-withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0 ms i) =
-  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers) ms i
+withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0 ms i rv fb) =
+  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers) ms i rv fb
 
 -- | @modifier m(T1 q1, ...) { corpo }@: o corpo tem exatamente um
 -- 'placeholder' (ADR 0016).
@@ -428,8 +473,8 @@ placeholder = SsPlaceholder
 
 -- | Acrescenta declarações de modificadores a um contrato.
 withModifiers :: [Smod_decl] -> Scontract -> Scontract
-withModifiers ms (MkSContract n ss es vs fs k evs ers ms0 i) =
-  MkSContract n ss es vs fs k evs ers (ms0 <> ms) i
+withModifiers ms (MkSContract n ss es vs fs k evs ers ms0 i rv fb) =
+  MkSContract n ss es vs fs k evs ers (ms0 <> ms) i rv fb
 
 -- | Aplica modificadores a uma função, na ordem dada: @mods [("m", [args])] f@.
 mods :: [(String, [Sexpr])] -> Sfun_decl -> Sfun_decl
@@ -464,4 +509,4 @@ elaborated c = case elabContract c of
   Just c' -> c'
   Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
   where
-    MkSContract name _ _ _ _ _ _ _ _ _ = c
+    MkSContract name _ _ _ _ _ _ _ _ _ _ _ = c

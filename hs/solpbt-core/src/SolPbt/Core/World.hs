@@ -61,6 +61,7 @@ module SolPbt.Core.World
   , deployWith
   , callWith
   , queryWith
+  , send
   , TxSpec (..)
   , runTx
   , runSequence
@@ -151,8 +152,10 @@ newWorld p
   where
     names = map cName p
     dups = nub [n | n <- names, length (filter (== n) names) > 1]
-    badDecls c@(MkContract _ vs fs k evs ers) =
+    badDecls c@(MkContract _ vs fs k evs ers rv fb) =
       [vdName v | v <- vs, not (checkVar c v)]
+      <> ["receive" | Just f <- [rv], not (checkFun p c f)]
+      <> ["fallback" | Just f <- [fb], not (checkFun p c f)]
       <> [funLabel (fdName f) | f <- fs, not (checkFun p c f)]
       <> ["constructor" | Just cd <- [k], not (checkCtor p c cd)]
       <> [n | e@(MkEvent n _) <- evs, not (checkEvent e)]
@@ -167,12 +170,12 @@ newWorldFromSource sp
   | not (progOk sp) =
       if length (nub names) /= length names
         then Left (DuplicateContracts (nub [n | n <- names, length (filter (== n) names) > 1]))
-        else Left (InvalidInterfaces [n | c@(MkSContract n _ _ _ _ _ _ _ _ True) <- sp, not (ifaceOk x c)])
+        else Left (InvalidInterfaces [n | c@(MkSContract n _ _ _ _ _ _ _ _ True _ _) <- sp, not (ifaceOk x c)])
   | otherwise = traverse elab (filter isContract sp) >>= newWorld
   where
-    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ <- sp]
+    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- sp]
     x = xtableOf sp
-    elab c@(MkSContract n _ _ vs0 _ _ _ _ _ _) = case elabContractIn x c of
+    elab c@(MkSContract n _ _ vs0 _ _ _ _ _ _ _ _) = case elabContractIn x c of
       Just c' -> Right c'
       Nothing -> Left (ElaborationFailed n bad)
       where
@@ -180,13 +183,15 @@ newWorldFromSource sp
           | not (constsOk c) = ["tipos"]
           | otherwise = case prepContract c of
               Nothing -> ["constantes ou modificadores"]
-              Just c0@(MkSContract _ _ _ vs fs k _ _ _ _) -> case header x c0 of
+              Just c0@(MkSContract _ _ _ vs fs k _ _ _ _ rv fb) -> case header x c0 of
                 Nothing -> ["tipos"]
                 Just h ->
                   [v | d@(MkSVar v _ _ _ _) <- vs0, not (constOk x c c0 h d)]
                   <> [v | d@(MkSVar v _ _ _ _) <- vs, Nothing <- [elabVar x c0 h d]]
                   <> [funLabel f | d@(MkSFun f _ _ _ _ _ _) <- fs, Nothing <- [elabFun x c0 h d]]
                   <> ["constructor" | Just d <- [k], Nothing <- [elabCtor x c0 h d]]
+                  <> ["receive" | Just d <- [rv], Nothing <- [elabFun x c0 h d]]
+                  <> ["fallback" | Just d <- [fb], Nothing <- [elabFun x c0 h d]]
 
 -- | Nome de uma função num erro: a função privada @#m@ que a elaboração
 -- acrescenta para conferir o modificador @m@ (ADR 0016) aparece como ele.
@@ -211,14 +216,14 @@ withFuel :: Integer -> World -> World
 withFuel f w = w {worldFuel = f}
 
 cName :: Contract -> String
-cName (MkContract n _ _ _ _ _) = n
+cName (MkContract n _ _ _ _ _ _ _) = n
 
 vdName :: Var_decl -> String
 vdName (MkVar n _ _ _ _) = n
 
 -- | Variáveis de estado de um contrato, com os tipos, na ordem de declaração.
 stateVariables :: Contract -> [(String, Ty)]
-stateVariables (MkContract _ vs _ _ _ _) = [(n, t) | MkVar n t _ _ _ <- vs]
+stateVariables (MkContract _ vs _ _ _ _ _ _) = [(n, t) | MkVar n t _ _ _ <- vs]
 
 fdName :: Fun_decl -> String
 fdName (MkFun n _ _ _ _ _) = n
@@ -359,6 +364,7 @@ execute t w = case interpTx (worldFuel w) (worldProgram w) (worldState w) t of
   where
     describe (TxCall f a fn _ _ _) = "chamada " <> fn <> " de " <> show f <> " para " <> show a
     describe (TxDeploy f a c _ _ _) = "implantação de " <> c <> " por " <> show f <> " em " <> show a
+    describe (TxSend f a _ _) = "envio de ether de " <> show f <> " para " <> show a
 
 toOutcome :: Tx_result -> Outcome
 toOutcome (TxSuccess vs _) = Success vs
@@ -400,6 +406,11 @@ call = callWith 0
 callWith :: Integer -> Address -> Address -> String -> [Dval] -> World -> (Outcome, World)
 callWith v from to f args w = execute (TxCall from to f args v (worldBlock w)) w
 
+-- | Transação com dados vazios e valor @v@ (ADR 0019): executa o @receive@ do
+-- contrato em @to@ (ou o @fallback@); para uma conta sem código, só transfere.
+send :: Integer -> Address -> Address -> World -> (Outcome, World)
+send v from to w = execute (TxSend from to v (worldBlock w)) w
+
 -- | Como 'call', mas descarta o novo estado (consulta sem efeito).
 query :: Address -> Address -> String -> [Dval] -> World -> Outcome
 query from to f args = fst . call from to f args
@@ -412,12 +423,14 @@ data TxSpec
   | CallValueTx Address Address String [Dval] Integer
     -- ^ chamada com valor em wei (ADR 0017)
   | DeployTx Address Address String [Dval]      -- ^ remetente, endereço, contrato, argumentos
+  | SendTx Address Address Integer              -- ^ dados vazios com valor (ADR 0019)
   deriving (Eq, Show)
 
 runTx :: TxSpec -> World -> (Outcome, World)
 runTx (CallTx f a fn args) = call f a fn args
 runTx (CallValueTx f a fn args v) = callWith v f a fn args
 runTx (DeployTx f a c args) = deployAt f a c args
+runTx (SendTx f a v) = send v f a
 
 -- | Executa uma sequência, cada transação a partir do estado deixado pela
 -- anterior, e devolve o resultado de cada uma.
@@ -523,7 +536,7 @@ data EntrySig = EntrySig
 -- | Funções @public@/@external@ e getters das variáveis @public@, como o
 -- despacho do interpretador ('dispatch') as vê.
 externalInterface :: Contract -> [EntrySig]
-externalInterface c@(MkContract _ vs fs _ _ _) =
+externalInterface c@(MkContract _ vs fs _ _ _ _ _) =
   [ EntrySig n FunctionEntry (map snd ps) (map snd rs) m
   | MkFun n ps rs _ m _ <- fs, isFun (dispatch c n) ]
   <> [ EntrySig n GetterEntry keys rets View

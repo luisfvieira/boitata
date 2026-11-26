@@ -100,11 +100,13 @@ identificador & recurso \\
         (ADR~0012), o 3c, os valores profundos na fronteira da ABI (ADR~0013), e o 4, os
         eventos e os erros customizados (ADR~0014), o 5, as constantes e as imutáveis
         (ADR~0015), o 6, os modificadores (ADR~0016), o 7, ether e \kw{payable}
-        (ADR~0017), e o 8a, as chamadas externas de alto nível (ADR~0018). O
-        restante entra em incrementos, na ordem do ADR~0006: o 8b traz \texttt{receive},
-        \texttt{fallback}, \kw{try}/\kw{catch} e a chamada de baixo nível. Interfaces na
-        forma concreta de Rocq ainda só declaram funções, e uma assinatura chamada de outro
-        contrato não pode ter structs nem enums dele (nomes qualificados). A elaboração da forma concreta
+        (ADR~0017), o 8a, as chamadas externas de alto nível (ADR~0018), e o 8b,
+        \texttt{receive}, \texttt{fallback}, a chamada de baixo nível e \kw{try}/\kw{catch}
+        (ADR~0019), o que completa a F3b. Interfaces na forma concreta de Rocq ainda só
+        declaram funções; uma assinatura chamada de outro contrato não pode ter structs nem
+        enums dele (nomes qualificados); \texttt{catch Error(string memory x)} com o nome
+        ligado espera as strings (sem o nome, é aceito); e o resultado de uma chamada de
+        baixo nível só vai para uma local. A elaboração da forma concreta
         para a anotada está em Rocq (ADR~0010), e cada incremento seguinte a estende.
         $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada, funções com mais de
         um retorno esperam as tuplas, eventos e erros de nível de arquivo ou qualificados
