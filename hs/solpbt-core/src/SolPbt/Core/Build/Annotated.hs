@@ -223,7 +223,7 @@ assert :: Expr -> Stmt
 assert = SAssert
 
 stateVar :: Visibility -> Ty -> String -> Maybe Expr -> Var_decl
-stateVar vis t x = MkVar x t vis
+stateVar vis t x i = MkVar x t vis i False
 
 -- | @fun nome parâmetros retornos visibilidade mutabilidade corpo@.
 fun :: String -> [(String, Ty)] -> [(String, Ty)] -> Visibility -> Mutability -> [Stmt]

@@ -176,12 +176,12 @@ Definition gen_contract : G contract :=
   bg <- gen_stmts 1 true [("p", u8); ("q", u8)] false 1000 3 ;;
   bf <- gen_stmts 2 true [("a", u8); ("c", TBool); ("r", u8)] false 1 5 ;;
   ret (mkContract "QC"
-    [ mkVar "x" u8 Public None
-    ; mkVar "y" i8 Public None
-    ; mkVar "bb" b2 Public None
-    ; mkVar "flag" TBool Internal None
-    ; mkVar "m" (TMapping u8 u8) Public None
-    ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None ]
+    [ mkVar "x" u8 Public None false
+    ; mkVar "y" i8 Public None false
+    ; mkVar "bb" b2 Public None false
+    ; mkVar "flag" TBool Internal None false
+    ; mkVar "m" (TMapping u8 u8) Public None false
+    ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None false ]
     [ mkFun "g" [("p", u8)] [("q", u8)] Internal Nonpayable bg
     ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Nonpayable bf ]
     None

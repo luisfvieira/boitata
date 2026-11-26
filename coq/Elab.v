@@ -416,6 +416,62 @@ Definition elab_enum (D : scontract) (en v : ident) : option eres :=
   | None => None
   end.
 
+(** ** Divisões avaliadas na compilação (ADR 0015)
+
+    O solc avalia na compilação uma divisão ou um resto cujos dois operandos
+    são formados só por literais, constantes e operadores, mesmo num bloco
+    [unchecked], e rejeita o programa se o divisor é zero
+    ([type/constant-division-by-zero]) ou se algum resultado intermediário não
+    cabe no seu tipo ([type/constant-arith-error]). Conversões explícitas e
+    [?:] não são avaliadas. Na avaliação, os deslocamentos e [~] não truncam:
+    [B << 1] com [B : uint8 = 128] é um erro ([type/constant-shift-error]).
+
+    [evaluable] reconhece esses operandos na forma concreta, com as
+    constantes já substituídas ([SxConst]); [ceval] avalia a expressão
+    anotada com precisão arbitrária e exige que cada resultado caiba no seu
+    tipo. R-CONST-EVAL: o MiniSol avalia toda constante, mesmo as que têm
+    conversões ou [?:] no inicializador, e exige que a própria divisão caiba
+    no tipo ([M / -1] com [M : int8 = -128]), o que o solc não faz. *)
+Fixpoint evaluable (e : sexpr) : bool :=
+  match e with
+  | SxNum _ | SxHex _ _ | SxConst _ _ _ => true
+  | SxUn _ e1 => evaluable e1
+  | SxBin _ e1 e2 => evaluable e1 && evaluable e2
+  | _ => false
+  end.
+
+Definition cfit (t : ty) (z : Z) : option Z := if is_int t && fits t z then Some z else None.
+
+(** Como [lit_bin], mas a divisão trunca, como entre valores tipados. *)
+Definition cbin (op : binop) (z1 z2 : Z) : option Z :=
+  match op with
+  | BDiv => if z2 =? 0 then None else Some (Z.quot z1 z2)
+  | _ => lit_bin op z1 z2
+  end.
+
+Fixpoint ceval (e : expr) : option Z :=
+  match e with
+  | ELit t (VInt z) => cfit t z
+  | EConv _ t2 e1 => let* z := ceval e1 in cfit t2 z
+  | EUn UNeg t _ e1 => let* z := ceval e1 in cfit t (- z)
+  | EUn UBitNot t _ e1 => let* z := ceval e1 in cfit t (- z - 1)
+  | EBin op t _ e1 e2 =>
+      let* z1 := ceval e1 in let* z2 := ceval e2 in let* z := cbin op z1 z2 in cfit t z
+  | _ => None
+  end.
+
+Definition div_ok (op : binop) (e1 e2 : sexpr) (r : eres) : bool :=
+  match op with
+  | BDiv | BMod =>
+      if evaluable e1 && evaluable e2 then
+        match r with
+        | RLit _ _ => true
+        | RExp _ e => match ceval e with Some _ => true | None => false end
+        end
+      else true
+  | _ => true
+  end.
+
 (** ** Relação de elaboração de expressões: [elab_e D C unck Γ e r μ]
 
     [C] dá os tipos das variáveis de estado e as assinaturas das funções; na
@@ -447,6 +503,7 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     elab_e D C u G e1 r1 mu1 ->
     elab_e D C u G e2 r2 mu2 ->
     elab_bin u op r1 r2 = Some r ->
+    div_ok op e1 e2 r = true ->
     elab_e D C u G (SxBin op e1 e2) r (mut_join mu1 mu2)
 | EL_And : forall e1 e2 r1 r2 e1' e2' mu1 mu2,
     elab_e D C u G e1 r1 mu1 ->
@@ -518,6 +575,13 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     elab_e D C u G e r mu ->
     coerce r (TUint 256) = Some e' ->
     elab_e D C u G (SxNew st e) (RExp (TMem (TDArray et)) (ENew et e')) mu
+(** Constante substituída: a expressão dela, convertida implicitamente para o
+    tipo declarado. Não é um literal, mesmo que a expressão seja. *)
+| EL_Const : forall x st t e r e' mu,
+    resolve D st = Some t ->
+    elab_e D C u G e r mu ->
+    coerce r t = Some e' ->
+    elab_e D C u G (SxConst x st e) (RExp t e') mu
 
 (** Argumentos convertidos para os tipos dos parâmetros ([θ ⊳ π]). *)
 with elab_as (D : scontract) (C : contract) (u : bool) (G : tenv)
@@ -643,9 +707,12 @@ Combined Scheme elab_s_mutind from elab_s_mut, elab_ss_mut.
     que a tipagem das expressões consulta. O contrato elaborado tem as mesmas
     assinaturas. *)
 
+Definition is_immut (v : svar_decl) : bool :=
+  match sv_kind v with VkImmut => true | _ => false end.
+
 Definition hdr_var (c : scontract) (v : svar_decl) : option var_decl :=
   match resolve c (sv_type v) with
-  | Some t => Some (mkVar (sv_name v) t (sv_vis v) None)
+  | Some t => Some (mkVar (sv_name v) t (sv_vis v) None (is_immut v))
   | None => None
   end.
 
@@ -721,9 +788,9 @@ Definition elab_var_rel (c : scontract) (H : contract) (v : svar_decl) (v' : var
     : Prop :=
   exists t, resolve c (sv_type v) = Some t /\
   match sv_init v with
-  | None => v' = mkVar (sv_name v) t (sv_vis v) None
+  | None => v' = mkVar (sv_name v) t (sv_vis v) None (is_immut v)
   | Some e => exists e', elab_to_rel c H false SMap.empty e t e' /\
-                         v' = mkVar (sv_name v) t (sv_vis v) (Some e')
+                         v' = mkVar (sv_name v) t (sv_vis v) (Some e') (is_immut v)
   end.
 
 Definition elab_fun_rel (c : scontract) (H : contract) (f : sfun_decl) (f' : fun_decl)
@@ -731,17 +798,18 @@ Definition elab_fun_rel (c : scontract) (H : contract) (f : sfun_decl) (f' : fun
   exists ps rs body G',
     resolve_params c (sf_params f) = Some ps /\
     resolve_params c (sf_rets f) = Some rs /\
-    elab_ss c H (mkK rs false false) (tenv_of SMap.empty (ps ++ rs)) (sf_body f) body G' /\
+    elab_ss c H (mkK rs false false false) (tenv_of SMap.empty (ps ++ rs)) (sf_body f) body G' /\
     f' = mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body.
 
 Definition elab_ctor_rel (c : scontract) (H : contract) (k : sctor_decl) (k' : ctor_decl)
     : Prop :=
   exists ps body G',
     resolve_params c (sk_params k) = Some ps /\
-    elab_ss c H (mkK [] false false) (tenv_of SMap.empty ps) (sk_body k) body G' /\
+    elab_ss c H (mkK [] false false true) (tenv_of SMap.empty ps) (sk_body k) body G' /\
     k' = mkCtor ps body.
 
-Definition elab_contract_rel (c : scontract) (c' : contract) : Prop :=
+(** Elaboração de um contrato já sem constantes (resultado de [prep]). *)
+Definition elab_contract_rel0 (c : scontract) (c' : contract) : Prop :=
   tdecls_ok c = true /\
   exists H, header c = Some H /\
   c_name c' = sc_name c /\
@@ -754,12 +822,6 @@ Definition elab_contract_rel (c : scontract) (c' : contract) : Prop :=
   | Some k, Some k' => elab_ctor_rel c H k k'
   | _, _ => False
   end.
-
-Definition elab_prog (P : sprogram) (P' : program) : Prop := Forall2 elab_contract_rel P P'.
-
-(** Tipagem da forma concreta: o programa se elabora, e a elaboração é bem
-    tipada. *)
-Definition concrete_wt (P : sprogram) : Prop := exists P', elab_prog P P' /\ wt_program P'.
 
 (** ** Funções executáveis *)
 
@@ -804,7 +866,7 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
       match elab_exp D C u G e1, elab_exp D C u G e2 with
       | Some (r1, mu1), Some (r2, mu2) =>
           match elab_bin u op r1 r2 with
-          | Some r => Some (r, mut_join mu1 mu2)
+          | Some r => if div_ok op e1 e2 r then Some (r, mut_join mu1 mu2) else None
           | None => None
           end
       | _, _ => None
@@ -919,6 +981,12 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
             | None => None
             end
           else None
+      | _, _ => None
+      end
+  | SxConst _ st e1 =>
+      match resolve D st, elab_exp D C u G e1 with
+      | Some t, Some (r, mu) =>
+          match coerce r t with Some e' => Some (RExp t e', mu) | None => None end
       | _, _ => None
       end
   end.
@@ -1084,10 +1152,10 @@ Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_
   match resolve c (sv_type v) with
   | Some t =>
       match sv_init v with
-      | None => Some (mkVar (sv_name v) t (sv_vis v) None)
+      | None => Some (mkVar (sv_name v) t (sv_vis v) None (is_immut v))
       | Some e =>
           match elab_to c H false SMap.empty e t with
-          | Some e' => Some (mkVar (sv_name v) t (sv_vis v) (Some e'))
+          | Some e' => Some (mkVar (sv_name v) t (sv_vis v) (Some e') (is_immut v))
           | None => None
           end
       end
@@ -1097,7 +1165,7 @@ Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_
 Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_decl :=
   match resolve_params c (sf_params f), resolve_params c (sf_rets f) with
   | Some ps, Some rs =>
-      match elab_seq (elab_stmt c H) (mkK rs false false) (tenv_of SMap.empty (ps ++ rs))
+      match elab_seq (elab_stmt c H) (mkK rs false false false) (tenv_of SMap.empty (ps ++ rs))
               (sf_body f) with
       | Some (body, _) => Some (mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body)
       | None => None
@@ -1108,14 +1176,14 @@ Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_
 Definition elab_ctor (c : scontract) (H : contract) (k : sctor_decl) : option ctor_decl :=
   match resolve_params c (sk_params k) with
   | Some ps =>
-      match elab_seq (elab_stmt c H) (mkK [] false false) (tenv_of SMap.empty ps) (sk_body k) with
+      match elab_seq (elab_stmt c H) (mkK [] false false true) (tenv_of SMap.empty ps) (sk_body k) with
       | Some (body, _) => Some (mkCtor ps body)
       | None => None
       end
   | None => None
   end.
 
-Definition elab_contract (c : scontract) : option contract :=
+Definition elab_contract0 (c : scontract) : option contract :=
   if tdecls_ok c then
     match header c with
     | Some H =>
@@ -1131,6 +1199,196 @@ Definition elab_contract (c : scontract) : option contract :=
     | None => None
     end
   else None.
+
+(** ** Constantes (ADR 0015)
+
+    Uma constante denota a sua expressão, avaliada no contexto de cada uso:
+    num bloco [unchecked], as operações dela também truncam
+    [Constants: test_constantInUnchecked], e as operações têm os tipos da
+    expressão, antes da conversão para o tipo declarado
+    [Constants: test_constantNarrowOperands]. Uma constante cujo valor
+    transborda não impede a implantação; ler a constante reverte
+    [Constants: test_constantOverflowAtUse]. Uma constante pode usar outra
+    declarada depois [Constants: test_constantDeclaredLater].
+
+    Antes de elaborar o contrato, [prep] substitui cada nome de constante por
+    [SxConst], com as constantes da expressão também substituídas; tira as
+    constantes das variáveis; e, para cada constante pública, acrescenta o
+    getter como uma função [external pure] [Constants: test_constantGetter].
+    Uma dependência cíclica esgota o fuel ([type/constant-cycle]). *)
+
+Definition is_const (v : svar_decl) : bool :=
+  match sv_kind v with VkConst => true | _ => false end.
+
+Definition cdef (v : svar_decl) : list (ident * (sty * sexpr)) :=
+  match sv_kind v, sv_init v with
+  | VkConst, Some e => [(sv_name v, (sv_type v, e))]
+  | _, _ => []
+  end.
+
+Definition cdefs (c : scontract) : list (ident * (sty * sexpr)) := flat_map cdef (sc_vars c).
+
+Fixpoint lookup_def (x : ident) (ds : list (ident * (sty * sexpr))) : option (sty * sexpr) :=
+  match ds with
+  | [] => None
+  | (y, d) :: ds' => if String.eqb x y then Some d else lookup_def x ds'
+  end.
+
+(** O fuel é consumido a cada constante substituída: sem ciclos, a
+    profundidade não passa do número de constantes. *)
+Fixpoint inline_e (fuel : nat) (ds : list (ident * (sty * sexpr))) (e : sexpr) {struct fuel}
+    : option sexpr :=
+  let fix go (e : sexpr) : option sexpr :=
+    match e with
+    | SxName x =>
+        match lookup_def x ds with
+        | Some (t, ex) =>
+            match fuel with
+            | O => None
+            | S f => let* ex' := inline_e f ds ex in Some (SxConst x t ex')
+            end
+        | None => Some e
+        end
+    | SxBool _ | SxNum _ | SxHex _ _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _ => Some e
+    | SxUn op e1 => let* e1' := go e1 in Some (SxUn op e1')
+    | SxBin op e1 e2 => let* e1' := go e1 in let* e2' := go e2 in Some (SxBin op e1' e2')
+    | SxAnd e1 e2 => let* e1' := go e1 in let* e2' := go e2 in Some (SxAnd e1' e2')
+    | SxOr e1 e2 => let* e1' := go e1 in let* e2' := go e2 in Some (SxOr e1' e2')
+    | SxCond e0 e1 e2 =>
+        let* e0' := go e0 in let* e1' := go e1 in let* e2' := go e2 in Some (SxCond e0' e1' e2')
+    | SxIndex e1 e2 => let* e1' := go e1 in let* e2' := go e2 in Some (SxIndex e1' e2')
+    | SxConv t e1 => let* e1' := go e1 in Some (SxConv t e1')
+    | SxField e1 fl => let* e1' := go e1 in Some (SxField e1' fl)
+    | SxLength e1 => let* e1' := go e1 in Some (SxLength e1')
+    | SxCall f args => let* args' := map_opt go args in Some (SxCall f args')
+    | SxNew t e1 => let* e1' := go e1 in Some (SxNew t e1')
+    | SxConst x t e1 => let* e1' := go e1 in Some (SxConst x t e1')
+    end
+  in go e.
+
+Definition inline_o (n : nat) (ds : list (ident * (sty * sexpr))) (o : option sexpr)
+    : option (option sexpr) :=
+  match o with
+  | None => Some None
+  | Some e => let* e' := inline_e n ds e in Some (Some e')
+  end.
+
+Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : option sstmt :=
+  let ie := inline_e n ds in
+  match s with
+  | SsDecl t x init => let* i := inline_o n ds init in Some (SsDecl t x i)
+  | SsAssign lv e => let* lv' := ie lv in let* e' := ie e in Some (SsAssign lv' e')
+  | SsOpAssign op lv e => let* lv' := ie lv in let* e' := ie e in Some (SsOpAssign op lv' e')
+  | SsCall f args => let* a := map_opt ie args in Some (SsCall f a)
+  | SsBlock ss => let* ss' := map_opt (inline_s n ds) ss in Some (SsBlock ss')
+  | SsUnchecked ss => let* ss' := map_opt (inline_s n ds) ss in Some (SsUnchecked ss')
+  | SsIf e s1 s2 =>
+      let* e' := ie e in let* s1' := inline_s n ds s1 in let* s2' := inline_s n ds s2 in
+      Some (SsIf e' s1' s2')
+  | SsWhile e s1 => let* e' := ie e in let* s1' := inline_s n ds s1 in Some (SsWhile e' s1')
+  | SsBreak | SsContinue | SsRevert _ => Some s
+  | SsReturn o => let* o' := inline_o n ds o in Some (SsReturn o')
+  | SsRequire e m => let* e' := ie e in Some (SsRequire e' m)
+  | SsAssert e => let* e' := ie e in Some (SsAssert e')
+  | SsDelete lv => let* lv' := ie lv in Some (SsDelete lv')
+  | SsPush lv o => let* lv' := ie lv in let* o' := inline_o n ds o in Some (SsPush lv' o')
+  | SsPop lv => let* lv' := ie lv in Some (SsPop lv')
+  | SsEmit ev args => let* a := map_opt ie args in Some (SsEmit ev a)
+  | SsRevertErr er args => let* a := map_opt ie args in Some (SsRevertErr er a)
+  | SsRequireErr e er args =>
+      let* e' := ie e in let* a := map_opt ie args in Some (SsRequireErr e' er a)
+  end.
+
+Definition inline_f (n : nat) (ds : list (ident * (sty * sexpr))) (f : sfun_decl)
+    : option sfun_decl :=
+  let* b := map_opt (inline_s n ds) (sf_body f) in
+  Some (mkSFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) b).
+
+Definition const_getter (v : svar_decl) : list sfun_decl :=
+  match sv_kind v, sv_vis v with
+  | VkConst, Public =>
+      [mkSFun (sv_name v) [] [(""%string, sv_type v)] External Pure
+              [SsReturn (Some (SxName (sv_name v)))]]
+  | _, _ => []
+  end.
+
+Definition prep (c : scontract) : option scontract :=
+  let ds := cdefs c in
+  let n := List.length ds in
+  let* vs := map_opt (fun v => let* i := inline_o n ds (sv_init v) in
+                               Some (mkSVar (sv_name v) (sv_type v) (sv_vis v) i (sv_kind v)))
+               (filter (fun v => negb (is_const v)) (sc_vars c)) in
+  let* fs := map_opt (inline_f n ds) (sc_funs c ++ flat_map const_getter (sc_vars c)) in
+  let* k := match sc_ctor c with
+            | None => Some None
+            | Some k =>
+                let* b := map_opt (inline_s n ds) (sk_body k) in
+                Some (Some (mkSCtor (sk_params k) b))
+            end in
+  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c)).
+
+(** Expressões constantes: literais, outras constantes, operadores,
+    conversões, [?:], índices de [bytesM], [E.V] e [type(T).min/max]. *)
+Fixpoint const_expr (c : scontract) (e : sexpr) : bool :=
+  match e with
+  | SxBool _ | SxNum _ | SxHex _ _ | SxMin _ | SxMax _ | SxEnumVal _ _ => true
+  | SxName x => existsb (fun v => is_const v && String.eqb (sv_name v) x) (sc_vars c)
+  | SxUn _ e1 | SxConv _ e1 => const_expr c e1
+  | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 =>
+      const_expr c e1 && const_expr c e2
+  | SxCond e0 e1 e2 => const_expr c e0 && const_expr c e1 && const_expr c e2
+  | _ => false
+  end.
+
+(** F-Var, [k = const]: tipo valor ([type/constant-reference-type]), com
+    inicializador ([type/constant-uninitialized]) que é uma expressão
+    constante ([type/constant-not-compile-time], [type/constant-call]) e se
+    elabora, fora de [unchecked], para o tipo declarado. A elaboração é a de
+    [c0], o contrato depois de [prep], que tem os mesmos tipos nomeados. *)
+Definition const_ok (c c0 : scontract) (H : contract) (v : svar_decl) : bool :=
+  match sv_kind v with
+  | VkConst =>
+      negb (ext_only (sv_vis v)) &&
+      match resolve c (sv_type v), sv_init v with
+      | Some t, Some e =>
+          wf_vty t && const_expr c e &&
+          match inline_e (List.length (cdefs c)) (cdefs c) e with
+          | Some e' => match elab_to c0 H false SMap.empty e' t with Some _ => true | None => false end
+          | None => false
+          end
+      | _, _ => false
+      end
+  | _ => true
+  end.
+
+(** Nomes distintos (com as constantes) e nenhuma local com o nome de uma
+    constante (R-SHADOW, [restrict/shadow-constant]). *)
+Definition consts_ok (c : scontract) : bool :=
+  tdecls_ok c &&
+  forallb (fun x => negb (existsb (String.eqb x) (map fst (cdefs c)))) (local_names c).
+
+Definition elab_contract (c : scontract) : option contract :=
+  if consts_ok c then
+    match prep c with
+    | Some c0 =>
+        match header c0 with
+        | Some H => if forallb (const_ok c c0 H) (sc_vars c) then elab_contract0 c0 else None
+        | None => None
+        end
+    | None => None
+    end
+  else None.
+
+Definition elab_contract_rel (c : scontract) (c' : contract) : Prop :=
+  consts_ok c = true /\
+  exists c0 H, prep c = Some c0 /\ header c0 = Some H /\
+               forallb (const_ok c c0 H) (sc_vars c) = true /\ elab_contract_rel0 c0 c'.
+
+Definition elab_prog (P : sprogram) (P' : program) : Prop := Forall2 elab_contract_rel P P'.
+
+(** Tipagem da forma concreta: o programa se elabora, e a elaboração é bem
+    tipada. *)
+Definition concrete_wt (P : sprogram) : Prop := exists P', elab_prog P P' /\ wt_program P'.
 
 Definition elab_program (P : sprogram) : option program := map_opt elab_contract P.
 
@@ -1181,7 +1439,8 @@ Proof.
     destruct (elab_un u op r) eqn:E2; [|discriminate]. some_inv. econstructor; eauto.
   - destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
     destruct (elab_exp D C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
-    destruct (elab_bin u op r1 r2) eqn:E3; [|discriminate]. some_inv. econstructor; eauto.
+    destruct (elab_bin u op r1 r2) eqn:E3; [|discriminate].
+    destruct (div_ok op e1 e2 e) eqn:E4; [|discriminate]. some_inv. econstructor; eauto.
   - destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
     destruct (elab_exp D C u G e2) as [[r2 mu2]|] eqn:E2; [|discriminate].
     destruct (coerce r1 TBool) eqn:E3; [|discriminate].
@@ -1227,6 +1486,10 @@ Proof.
     destruct (elab_exp D C u G e) as [[r mu]|] eqn:E1; [|discriminate].
     destruct (mem_ok (TDArray et)) eqn:Hm; [|discriminate].
     destruct (coerce r (TUint 256)) as [e'|] eqn:Ec; [|discriminate].
+    some_inv. econstructor; eauto.
+  - destruct (resolve D t) as [t'|] eqn:Er; [|discriminate].
+    destruct (elab_exp D C u G e) as [[r mu]|] eqn:E1; [|discriminate].
+    destruct (coerce r t') as [e'|] eqn:Ec; [|discriminate].
     some_inv. econstructor; eauto.
 Qed.
 
@@ -1468,10 +1731,10 @@ Proof.
     apply elab_seq_correct in Hb. now rewrite Hb.
 Qed.
 
-Lemma elab_contract_correct : forall c c',
-  elab_contract c = Some c' <-> elab_contract_rel c c'.
+Lemma elab_contract0_correct : forall c c',
+  elab_contract0 c = Some c' <-> elab_contract_rel0 c c'.
 Proof.
-  intros c c'. unfold elab_contract, elab_contract_rel.
+  intros c c'. unfold elab_contract0, elab_contract_rel0.
   destruct (tdecls_ok c) eqn:Ht; [|split; [discriminate | intros [Hf _]; discriminate]].
   destruct (header c) as [H|] eqn:Eh;
     [|split; [discriminate | intros [_ [H' [Hh _]]]; discriminate]].
@@ -1494,6 +1757,23 @@ Proof.
     apply Hv in H1. apply Hf in H2. rewrite H1, H2.
     destruct (sc_ctor c) as [k|], k' as [k'|]; try contradiction; [|reflexivity].
     apply elab_ctor_correct in H3. now rewrite H3.
+Qed.
+
+Lemma elab_contract_correct : forall c c',
+  elab_contract c = Some c' <-> elab_contract_rel c c'.
+Proof.
+  intros c c'. unfold elab_contract, elab_contract_rel.
+  destruct (consts_ok c) eqn:Hc; [|split; [discriminate | intros [? _]; discriminate]].
+  destruct (prep c) as [c0|] eqn:Ep;
+    [|split; [discriminate | intros (_ & c1 & H1 & E1 & _); discriminate]].
+  destruct (header c0) as [H|] eqn:Eh;
+    [|split; [discriminate | intros (_ & c1 & H1 & E1 & E2 & _); injection E1 as <-; congruence]].
+  destruct (forallb (const_ok c c0 H) (sc_vars c)) eqn:Hk.
+  - rewrite elab_contract0_correct. split.
+    + intro Hr. split; auto. exists c0, H. auto.
+    + intros (_ & c1 & H1 & E1 & E2 & _ & Hr). injection E1 as <-. exact Hr.
+  - split; [discriminate|]. intros (_ & c1 & H1 & E1 & E2 & E3 & _).
+    injection E1 as <-. rewrite Eh in E2. injection E2 as <-. congruence.
 Qed.
 
 Theorem elab_program_correct : forall P P', elab_program P = Some P' <-> elab_prog P P'.
@@ -1807,6 +2087,7 @@ Proof.
   - econstructor; eauto.
   - constructor; auto.
   - constructor; auto. eapply coerce_typed; eauto.
+  - eapply coerce_typed; eauto.
   - constructor.
   - constructor; [eapply coerce_pass_typed; eauto | auto].
 Qed.

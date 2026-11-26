@@ -98,12 +98,14 @@ identificador & recurso \\
         primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009), o
         incremento 3a, arrays, structs e enums em storage (ADR~0011), o 3b, a memória
         (ADR~0012), o 3c, os valores profundos na fronteira da ABI (ADR~0013), e o 4, os
-        eventos e os erros customizados (ADR~0014). O
+        eventos e os erros customizados (ADR~0014), e o 5, as constantes e as imutáveis
+        (ADR~0015). O
         restante entra em incrementos, na ordem do ADR~0006. A elaboração da forma concreta
         para a anotada está em Rocq (ADR~0010), e cada incremento seguinte a estende.
         $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada, funções com mais de
-        um retorno esperam as tuplas, e eventos e erros de nível de arquivo ou qualificados
-        esperam as declarações de nível de arquivo.
+        um retorno esperam as tuplas, eventos e erros de nível de arquivo ou qualificados
+        esperam as declarações de nível de arquivo, e o comprimento de array fixo dado por
+        uma constante (\texttt{uint256[N]}) ainda não é aceito.
   \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
         (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os

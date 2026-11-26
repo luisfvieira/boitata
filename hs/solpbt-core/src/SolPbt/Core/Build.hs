@@ -92,6 +92,8 @@ module SolPbt.Core.Build
   , pop
     -- * Declarações
   , stateVar
+  , constant
+  , immutable
   , fun
   , ctor
   , contract
@@ -316,7 +318,15 @@ pop :: Sexpr -> Sstmt
 pop = SsPop
 
 stateVar :: Visibility -> Sty -> String -> Maybe Sexpr -> Svar_decl
-stateVar vis t x = MkSVar x t vis
+stateVar vis t x i = MkSVar x t vis i VkVar
+
+-- | @T constant x = e@: o inicializador é obrigatório (ADR 0015).
+constant :: Visibility -> Sty -> String -> Sexpr -> Svar_decl
+constant vis t x e = MkSVar x t vis (Just e) VkConst
+
+-- | @T immutable x [= e]@: atribuível só no corpo do construtor.
+immutable :: Visibility -> Sty -> String -> Maybe Sexpr -> Svar_decl
+immutable vis t x i = MkSVar x t vis i VkImmut
 
 -- | @fun nome parâmetros retornos visibilidade mutabilidade corpo@. Um retorno
 -- sem nome usa o nome vazio.

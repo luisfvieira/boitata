@@ -31,6 +31,7 @@ module SolPbt.Core.Interp
   , E.Sty (..)
   , E.Sexpr (..)
   , E.Sstmt (..)
+  , E.Vkind (..)
   , E.Svar_decl (..)
   , E.Sfun_decl (..)
   , E.Sctor_decl (..)
@@ -47,6 +48,9 @@ module SolPbt.Core.Interp
   , elabCtor
   , header
   , tdeclsOk
+  , prepContract
+  , constsOk
+  , constOk
   , resolveTy
     -- * Estado e transações (@coq/State.v@)
   , E.Dval (..)
@@ -149,6 +153,8 @@ deriving instance Eq E.Sexpr
 deriving instance Show E.Sexpr
 deriving instance Eq E.Sstmt
 deriving instance Show E.Sstmt
+deriving instance Eq E.Vkind
+deriving instance Show E.Vkind
 deriving instance Eq E.Svar_decl
 deriving instance Show E.Svar_decl
 deriving instance Eq E.Sfun_decl
@@ -209,6 +215,22 @@ header = E.header
 -- | Declarações de tipos do contrato bem formadas (nomes distintos, R-SHADOW).
 tdeclsOk :: E.Scontract -> Bool
 tdeclsOk = E.tdecls_ok
+
+-- | O contrato com as constantes substituídas pelas suas expressões e os
+-- getters das constantes públicas como funções (ADR 0015); 'Nothing' se há
+-- uma dependência cíclica entre constantes.
+prepContract :: E.Scontract -> Maybe E.Scontract
+prepContract = E.prep
+
+-- | Nomes distintos, com as constantes, e nenhuma local com o nome de uma
+-- constante.
+constsOk :: E.Scontract -> Bool
+constsOk = E.consts_ok
+
+-- | A declaração, se constante, é bem formada (dados o contrato original, o
+-- preparado e o cabeçalho deste).
+constOk :: E.Scontract -> E.Scontract -> E.Contract -> E.Svar_decl -> Bool
+constOk = E.const_ok
 
 -- | Um tipo da forma concreta resolvido com as declarações do contrato.
 resolveTy :: E.Scontract -> E.Sty -> Maybe E.Ty

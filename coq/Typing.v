@@ -41,11 +41,12 @@ Definition tenv : Type := SMap.t ty.
 Record kctx : Type := mkK {
   k_rets : list (ident * ty);
   k_loop : bool;
-  k_unck : bool
+  k_unck : bool;
+  k_ctor : bool          (** no corpo do próprio construtor (L-Imut) *)
 }.
 
-Definition set_loop (k : kctx) : kctx := mkK (k_rets k) true (k_unck k).
-Definition set_unck (k : kctx) : kctx := mkK (k_rets k) (k_loop k) true.
+Definition set_loop (k : kctx) : kctx := mkK (k_rets k) true (k_unck k) (k_ctor k).
+Definition set_unck (k : kctx) : kctx := mkK (k_rets k) (k_loop k) true (k_ctor k).
 
 Definition mode_of (unck : bool) : mode := if unck then Wrap else Chk.
 
@@ -378,6 +379,14 @@ Definition delete_ok (k : lkind) (t : ty) : bool :=
     novo zerado). *)
 Definition decl0_ok (t : ty) : bool := wf_vty t || (is_mem t && wf_lty t).
 
+(** L-Imut: o alvo é uma variável [immutable]. Imutáveis são tipos valor,
+    então só aparecem como alvo inteiro, nunca como raiz de um caminho. *)
+Definition imm_target (C : contract) (lv : expr) : bool :=
+  match lv with
+  | EState s => match find_var (c_vars C) s with Some vd => vd_immut vd | None => false end
+  | _ => false
+  end.
+
 Definition is_simple (lv : expr) : bool :=
   match lv with EVar _ | EState _ => true | _ => false end.
 
@@ -406,6 +415,7 @@ Inductive wt_stmt (P : program) (C : contract)
     has_type C (k_unck k) G e te mu2 ->
     effects_ok C e = true ->
     (eff C e = true -> is_simple lv = true) ->
+    (imm_target C lv = true -> k_ctor k = true) ->
     wt_stmt P C k G (SAssign lv e) G (mut_join (mut_join mu1 mu2) (wr kd))
 | W_Call : forall k G f args fd mu,
     find_fun (c_funs C) f = Some fd ->
@@ -463,6 +473,7 @@ Inductive wt_stmt (P : program) (C : contract)
     lv_type C (k_unck k) G lv t kd mu ->
     delete_ok kd t = true ->
     (forall kt vt, t <> TMapping kt vt) ->
+    (imm_target C lv = true -> k_ctor k = true) ->
     wt_stmt P C k G (SDelete lv) G (mut_join mu (wr kd))
 | W_Push0 : forall k G lv et kd mu,
     lv_type C (k_unck k) G lv (TDArray et) kd mu ->
@@ -547,7 +558,7 @@ Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
   Forall (fun p => ret_ty_ok (fd_vis fd) (snd p) = true) (fd_rets fd) /\
   List.length (fd_rets fd) <= 1 /\
   exists G' mu,
-    wt_stmts P C (mkK (fd_rets fd) false false)
+    wt_stmts P C (mkK (fd_rets fd) false false false)
       (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) G' mu /\
     mut_le mu (mut_of (fd_mut fd)) = true.
 
@@ -555,7 +566,7 @@ Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
 Definition wt_ctor (P : program) (C : contract) (cd : ctor_decl) : Prop :=
   params_ok P C (cd_params cd) /\
   exists G' mu,
-    wt_stmts P C (mkK [] false false) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
+    wt_stmts P C (mkK [] false false true) (tenv_of SMap.empty (cd_params cd)) (cd_body cd) G' mu.
 
 (** F-Var. O getter de uma variável pública devolve algum valor
     ([type/getter-all-members-omitted]), e cada retorno é um tipo valor ou
@@ -575,6 +586,7 @@ Definition wt_var (C : contract) (vd : var_decl) : Prop :=
   wf_ty (vd_type vd) = true /\
   ext_only (vd_vis vd) = false /\
   getter_ok vd = true /\
+  (vd_immut vd = true -> is_value_type (vd_type vd) = true) /\
   match vd_init vd with
   | None => True
   | Some e =>

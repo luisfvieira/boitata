@@ -15,6 +15,7 @@ module SolPbt.Core.Examples
   , ledger
   , payroll
   , catalog
+  , feeVault
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -31,13 +32,15 @@ module SolPbt.Core.Examples
   , payrollSource
     -- ** Eventos e erros customizados (incremento 4 da F3b)
   , catalogSource
+    -- ** Constantes e imutáveis (incremento 5 da F3b)
+  , feeVaultSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
 myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger,
-  payroll, catalog :: Contract
+  payroll, catalog, feeVault :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
@@ -47,6 +50,7 @@ registry = elaborated registrySource
 ledger = elaborated ledgerSource
 payroll = elaborated payrollSource
 catalog = elaborated catalogSource
+feeVault = elaborated feeVaultSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -407,4 +411,60 @@ catalogSource = withEvents
   where
     entry = named "Entry"
     u32 = uintN 32
+    u64 = uintN 64
+
+-- | @examples/FeeVault.sol@: uma constante pública, constantes que dependem de
+-- outras (uma divisão avaliada na compilação), uma constante num bloco
+-- @unchecked@ e imutáveis atribuídas no construtor (uma delas de novo num
+-- desvio) ou com inicializador.
+feeVaultSource :: Scontract
+feeVaultSource = withEvents
+  [ event "Deposited" [(addressT, True), (u64, False), (u64, False)] ]
+  [ customError "FeeTooHigh" [u16, u16]
+  , customError "BelowMinimum" [u64]
+  , customError "OverCap" [u64, u64]
+  ]
+  $ contract "FeeVault"
+  [ constant Public u16 "BPS" (lit 10000)
+  , constant Internal u16 "MAX_FEE" (divE (var "BPS") (lit 20))
+  , constant Internal u64 "CAP" (pow (lit 2) (lit 40))
+  , constant Internal u64 "MIN_DEPOSIT" (shr (var "CAP") (lit 30))
+  , immutable Public addressT "owner" Nothing
+  , immutable Public u16 "fee" Nothing
+  , immutable Public u64 "cap" Nothing
+  , immutable Public uint256 "deployedAt" (Just timestamp)
+  , stateVar Public (mapping addressT u64) "balances" Nothing
+  , stateVar Public u64 "collected" Nothing
+  , stateVar Public u64 "total" Nothing
+  ]
+  [ fun "quote" [("amount", u64)] [("", u64)] Public View
+      [ ret (conv u64 (divE (mul (conv uint256 (var "amount")) (st "fee")) (var "BPS"))) ]
+  , fun "deposit" [("amount", u64)] [] Public Nonpayable
+      [ ifThen (lt (var "amount") (var "MIN_DEPOSIT")) [revertE "BelowMinimum" [var "amount"]]
+      , decl u64 "f" (callE "quote" [var "amount"])
+      , ifThen (gt (add (st "total") (var "amount")) (st "cap"))
+          [revertE "OverCap" [add (st "total") (var "amount"), st "cap"]]
+      , st "balances" ! sender +=: sub (var "amount") (var "f")
+      , st "collected" +=: var "f"
+      , st "total" +=: var "amount"
+      , emit "Deposited" [sender, sub (var "amount") (var "f"), var "f"]
+      ]
+  , fun "withdrawFees" [] [("amount", u64)] Public Nonpayable
+      [ requireMsg (eq sender (st "owner")) "not owner"
+      , var "amount" =: st "collected"
+      , st "collected" =: lit 0
+      ]
+  , fun "wrapped" [] [("", u16)] Public Pure
+      [ unchecked [ ret (mul (var "BPS") (lit 7)) ] ]
+  ]
+  (Just (ctor [("fee_", u16), ("cap_", u64)]
+    [ ifThen (gt (var "fee_") (var "MAX_FEE")) [revertE "FeeTooHigh" [var "fee_", var "MAX_FEE"]]
+    , st "owner" =: sender
+    , st "fee" =: var "fee_"
+    , st "cap" =: var "CAP"
+    , ifThen (andE (ne (var "cap_") (lit 0)) (lt (var "cap_") (var "CAP")))
+        [ st "cap" =: var "cap_" ]
+    ]))
+  where
+    u16 = uintN 16
     u64 = uintN 64
