@@ -11,7 +11,14 @@
       um programa aceito pelo type checker nunca fica preso.
     - [prop_fuel_mono]: monotonicidade do fuel (conjectura, ainda sem prova):
       um resultado obtido com [n] de fuel se mantém com mais fuel.
-    - [prop_checked]: aritmética checked nunca dá wrap. *)
+    - [prop_checked]: aritmética checked nunca dá wrap.
+
+    Desde o incremento 8a da F3b (ADR 0018), o contrato tem uma função
+    [payable] [h] chamada por [this.h(...)]. Dentro de expressões, a
+    mutabilidade anotada é [view]: a chamada é estática, e as escritas de [h]
+    revertem (uma chamada com efeito quase sempre viola R-EFFECTS). Como
+    comando, ela é sorteada entre [view], [nonpayable] e [payable] com valor
+    (o contrato paga a si mesmo). [h] pode chamar a si mesma (reentrância). *)
 
 From QuickChick Require Import QuickChick.
 From Stdlib Require Import ZArith String List Bool.
@@ -27,6 +34,16 @@ Definition b1 : ty := TBytes 1.
 Definition b2 : ty := TBytes 2.
 Definition u256 : ty := TUint 256.
 Definition blk : block := mkBlock 1 1 0.
+
+(** [this], de tipo [contract QC]. *)
+Definition this_e : expr := EConv TAddress (TContract "QC") (EEnv EvThis).
+
+(** [this.h(a)] com a mutabilidade anotada [m]; com [payable], envia 1 wei. *)
+Definition ext_h (m : mutability) (a : expr) : expr :=
+  EExt this_e "h" [TUint 8] [TUint 8] m
+    (match m with Payable => Some (ELit (TUint 256) (VInt 1)) | _ => None end) [a].
+
+Definition gen_mut : G mutability := elems_ View [View; Nonpayable; Payable].
 
 (** ** Gerador de expressões, dirigido pelo tipo *)
 
@@ -108,6 +125,8 @@ Fixpoint gen_expr (G0 : list (ident * ty)) (u : bool) (calls : bool) (t : ty) (d
           ; (if is_signed t then 0 else 1, k <- sub u8 d' ;; ret (EIndex (EState "m") k))
           ; (if calls && negb (is_signed t) then 1 else 0,
              a <- sub u8 d' ;; ret (ECall "g" [a]))
+          ; (if calls && negb (is_signed t) then 1 else 0,
+             a <- sub u8 d' ;; ret (ext_h View a))
           ; cond ]
     | TBytes 1 =>
         freq_ (lit_of t)
@@ -163,6 +182,11 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
              ; (1, c <- e TBool ;; a <- e u8 ;; ret (SRequireErr c "Er" [a]))
              ; (1, v <- e u8 ;; ret (SReturn (Some v)))
              ; (if calls then 1 else 0, a <- e u8 ;; ret (SCall "g" [a]))
+             ; (if calls then 1 else 0, a <- e u8 ;; m <- gen_mut ;;
+                   match ext_h m a with
+                   | EExt e0 f ps rs m' ev args => ret (SExt e0 f ps rs m' ev args)
+                   | _ => ret SBreak
+                   end)
              ; (2 * w, c <- e TBool ;;
                        b1 <- nested G0 u (n * 10 + 1) 2 ;;
                        b2 <- nested G0 u (n * 10 + 2) 2 ;;
@@ -204,6 +228,7 @@ Definition gen_modified (bf : list stmt) : G (list stmt) :=
     entre as funções, para não violar R-SHADOW por acaso. *)
 Definition gen_contract : G contract :=
   bg <- gen_stmts 1 true [("p", u8); ("q", u8)] false 1000 3 ;;
+  bh <- gen_stmts 1 true [("hp", u8); ("hq", u8)] false 4000 3 ;;
   bf0 <- gen_stmts 2 true [("a", u8); ("c", TBool); ("r", u8)] false 1 5 ;;
   bf <- gen_modified bf0 ;;
   ret (mkContract "QC"
@@ -214,7 +239,8 @@ Definition gen_contract : G contract :=
     ; mkVar "m" (TMapping u8 u8) Public None false
     ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None false ]
     [ mkFun "g" [("p", u8)] [("q", u8)] Internal Nonpayable bg
-    ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Payable bf ]
+    ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Payable bf
+    ; mkFun "h" [("hp", u8)] [("hq", u8)] External Payable bh ]
     None
     [ mkEvent "E" [(u8, true); (TBool, false)] ]
     [ mkError "Er" [u8] ]).

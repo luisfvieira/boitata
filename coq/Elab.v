@@ -29,7 +29,7 @@
       com as fórmulas da especificação. *)
 
 From Stdlib Require Import ZArith String List Bool Lia.
-From SolPbt Require Import Maps Syntax Values Typing Typecheck Surface.
+From SolPbt Require Import Maps Syntax Values State Typing Typecheck Surface.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -46,6 +46,31 @@ Fixpoint map_opt {A B : Type} (f : A -> option B) (l : list A) : option (list B)
       | _, _ => None
       end
   end.
+
+(** ** Interfaces externas (ADR 0018)
+
+    A elaboração de um contrato consulta a interface externa de cada contrato
+    e interface do programa ([X_D] da seção "Chamadas"): para cada nome de
+    função, os tipos dos parâmetros e dos retornos e a mutabilidade. Os
+    getters das variáveis [public] são funções [view]. A tabela é calculada
+    uma vez para o programa ([xtable]) e é um parâmetro de toda a
+    elaboração. *)
+
+Definition xsig : Type := (ident * (list ty * list ty * mutability))%type.
+Definition xtable : Type := list (ident * list xsig).
+
+Definition find_x (X : xtable) (d f : ident) : option (list ty * list ty * mutability) :=
+  match find (fun p => String.eqb (fst p) d) X with
+  | Some (_, sigs) =>
+      match find (fun q => String.eqb (fst q) f) sigs with
+      | Some (_, sg) => Some sg
+      | None => None
+      end
+  | None => None
+  end.
+
+Section Elaboration.
+Variable X : xtable.
 
 (** ** Tipos nomeados
 
@@ -89,7 +114,8 @@ Fixpoint resolve_f (fuel : nat) (c : scontract) (t : sty) {struct fuel} : option
                      | Some fs => Some (TStruct x fs)
                      | None => None
                      end
-                 | None => None
+                 | None =>
+                     if existsb (String.eqb x) (map fst X) then Some (TContract x) else None
                  end
              end
          end) t
@@ -490,6 +516,22 @@ Definition div_ok (op : binop) (e1 e2 : sexpr) (r : eres) : bool :=
     [C] dá os tipos das variáveis de estado e as assinaturas das funções; na
     elaboração de um contrato, é o seu cabeçalho ([header]). *)
 
+(** Tipos sem structs nem enums: os de outro contrato não têm nome no
+    contrato chamador (nomes qualificados [D.S] ainda não estão no fragmento,
+    ADR 0018). *)
+Fixpoint unnamed (t : ty) : bool :=
+  match t with
+  | TStruct _ _ | TEnum _ _ => false
+  | TMapping k v => unnamed k && unnamed v
+  | TArray t1 _ | TDArray t1 | TMem t1 => unnamed t1
+  | _ => true
+  end.
+
+(** A assinatura de [D.f] vista do contrato [C]. *)
+Definition ext_ok (C : contract) (d : ident) (ps rs : list ty) : bool :=
+  (String.eqb d (c_name C) || forallb unnamed (ps ++ rs))
+  && forallb decl0_ok ps && forallb decl0_ok rs.
+
 Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr -> eres -> mut -> Prop :=
 | EL_Bool : forall b,
     elab_e D C u G (SxBool b) (RExp TBool (ELit TBool (VBool b))) MPure
@@ -605,6 +647,32 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     elab_e D C u G e r mu ->
     coerce r TAddress = Some e' ->
     elab_e D C u G (SxBalance e) (RExp (TUint 256) (EBalance e')) (mut_join mu MView)
+(** [this] tem o tipo do contrato; o valor é [address(this)]. *)
+| EL_This :
+    elab_e D C u G SxThis
+      (RExp (TContract (c_name C)) (EConv TAddress (TContract (c_name C)) (EEnv EvThis))) MView
+(** T-Ext: a assinatura vem da interface externa do tipo do alvo; os
+    argumentos passam para os tipos dos parâmetros, e o valor, para
+    [uint256]. *)
+| EL_Ext : forall e0 f args d e0' mu0 ps rs m args' mua t,
+    elab_e D C u G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, m) ->
+    ext_ok C d ps rs = true ->
+    elab_as D C u G args ps args' mua ->
+    rs = [t] ->
+    elab_e D C u G (SxExt e0 f None args) (RExp t (EExt e0' f ps rs m None args'))
+      (mut_join (mut_join mu0 (mut_join MPure mua)) (mut_of m))
+| EL_ExtV : forall e0 f e1 args d e0' mu0 ps rs r1 mu1 e1' args' mua t,
+    elab_e D C u G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, Payable) ->
+    ext_ok C d ps rs = true ->
+    elab_e D C u G e1 r1 mu1 ->
+    coerce r1 (TUint 256) = Some e1' ->
+    elab_as D C u G args ps args' mua ->
+    rs = [t] ->
+    elab_e D C u G (SxExt e0 f (Some e1) args)
+      (RExp t (EExt e0' f ps rs Payable (Some e1') args'))
+      (mut_join (mut_join mu0 (mut_join mu1 mua)) (mut_of Payable))
 
 (** Argumentos convertidos para os tipos dos parâmetros ([θ ⊳ π]). *)
 with elab_as (D : scontract) (C : contract) (u : bool) (G : tenv)
@@ -723,6 +791,20 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     k_mod k = Some (rs, c) ->
     elab_ss D C (kplace rs c) G ss ss' G' ->
     elab_s D C k G (SsPlace ss) (SPlace ss') G
+| ES_Ext : forall k G e0 f args d e0' mu0 ps rs m args' mua,
+    elab_e D C (k_unck k) G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, m) ->
+    ext_ok C d ps rs = true ->
+    elab_as D C (k_unck k) G args ps args' mua ->
+    elab_s D C k G (SsExt e0 f None args) (SExt e0' f ps rs m None args') G
+| ES_ExtV : forall k G e0 f e1 args d e0' mu0 ps rs r1 mu1 e1' args' mua,
+    elab_e D C (k_unck k) G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, Payable) ->
+    ext_ok C d ps rs = true ->
+    elab_e D C (k_unck k) G e1 r1 mu1 ->
+    coerce r1 (TUint 256) = Some e1' ->
+    elab_as D C (k_unck k) G args ps args' mua ->
+    elab_s D C k G (SsExt e0 f (Some e1) args) (SExt e0' f ps rs Payable (Some e1') args') G
 
 with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
 | ESS_Nil : forall k G, elab_ss D C k G [] [] G
@@ -1061,6 +1143,40 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
           match coerce r t with Some e' => Some (RExp t e', mu) | None => None end
       | _, _ => None
       end
+  | SxThis =>
+      Some (RExp (TContract (c_name C)) (EConv TAddress (TContract (c_name C)) (EEnv EvThis)),
+            MView)
+  | SxExt e0 f ev args =>
+      match elab_exp D C u G e0 with
+      | Some (RExp (TContract d) e0', mu0) =>
+          match find_x X d f with
+          | Some (ps, rs, m) =>
+              if ext_ok C d ps rs then
+                match elab_args (elab_exp D C u G) args ps,
+                      match ev with
+                      | None => Some (None, MPure)
+                      | Some e1 =>
+                          if is_payable m then
+                            match elab_exp D C u G e1 with
+                            | Some (r1, mu1) =>
+                                match coerce r1 (TUint 256) with
+                                | Some e1' => Some (Some e1', mu1)
+                                | None => None
+                                end
+                            | None => None
+                            end
+                          else None
+                      end, rs with
+                | Some (args', mua), Some (ev', muv), [t] =>
+                    Some (RExp t (EExt e0' f ps rs m ev' args'),
+                          mut_join (mut_join mu0 (mut_join muv mua)) (mut_of m))
+                | _, _, _ => None
+                end
+              else None
+          | None => None
+          end
+      | _ => None
+      end
   end.
 
 Definition elab_to (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty) : option expr :=
@@ -1238,6 +1354,32 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
           end
       | None => None
       end
+  | SsExt e0 f ev args =>
+      match elab_exp D C u G e0 with
+      | Some (RExp (TContract d) e0', _) =>
+          match find_x X d f with
+          | Some (ps, rs, m) =>
+              if ext_ok C d ps rs then
+                match elab_args (elab_exp D C u G) args ps, ev with
+                | Some (args', _), None => Some (SExt e0' f ps rs m None args', G)
+                | Some (args', _), Some e1 =>
+                    if is_payable m then
+                      match elab_exp D C u G e1 with
+                      | Some (r1, _) =>
+                          match coerce r1 (TUint 256) with
+                          | Some e1' => Some (SExt e0' f ps rs m (Some e1') args', G)
+                          | None => None
+                          end
+                      | None => None
+                      end
+                    else None
+                | None, _ => None
+                end
+              else None
+          | None => None
+          end
+      | _ => None
+      end
   end.
 
 Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_decl :=
@@ -1357,6 +1499,14 @@ Fixpoint inline_e (fuel : nat) (ds : list (ident * (sty * sexpr))) (e : sexpr) {
     | SxConst x t e1 => let* e1' := go e1 in Some (SxConst x t e1')
     | SxPayable e1 => let* e1' := go e1 in Some (SxPayable e1')
     | SxBalance e1 => let* e1' := go e1 in Some (SxBalance e1')
+    | SxThis => Some e
+    | SxExt e0 f ev args =>
+        let* e0' := go e0 in
+        let* ev' := match ev with
+                    | None => Some None
+                    | Some e1 => let* e1' := go e1 in Some (Some e1')
+                    end in
+        let* args' := map_opt go args in Some (SxExt e0' f ev' args')
     end
   in go e.
 
@@ -1395,6 +1545,9 @@ Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : op
   | SsMod ps args body =>
       let* a := map_opt ie args in let* b := map_opt (inline_s n ds) body in Some (SsMod ps a b)
   | SsPlace ss => let* ss' := map_opt (inline_s n ds) ss in Some (SsPlace ss')
+  | SsExt e0 f ev args =>
+      let* e0' := ie e0 in let* ev' := inline_o n ds ev in let* a := map_opt ie args in
+      Some (SsExt e0' f ev' a)
   end.
 
 Definition inline_f (n : nat) (ds : list (ident * (sty * sexpr))) (f : sfun_decl)
@@ -1464,6 +1617,10 @@ Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
   | SxConst x t e1 => SxConst x t (rn_e r e1)
   | SxPayable e1 => SxPayable (rn_e r e1)
   | SxBalance e1 => SxBalance (rn_e r e1)
+  | SxThis => SxThis
+  | SxExt e0 f ev args =>
+      SxExt (rn_e r e0) f (match ev with Some e1 => Some (rn_e r e1) | None => None end)
+        (map (rn_e r) args)
   end.
 
 Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
@@ -1489,6 +1646,7 @@ Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
   | SsMod ps args body =>
       SsMod (map (fun p => (r (fst p), snd p)) ps) (map (rn_e r) args) (map (rn_s r) body)
   | SsPlace ss => SsPlace (map (rn_s r) ss)
+  | SsExt e0 f ev args => SsExt (rn_e r e0) f (option_map (rn_e r) ev) (map (rn_e r) args)
   end.
 
 (** Substitui o [_] por [SsPlace inner]. *)
@@ -1548,7 +1706,7 @@ Definition prep (c : scontract) : option scontract :=
                 let* b := map_opt (inline_s n ds) b0 in
                 Some (Some (mkSCtor (sk_params k) b [] (sk_payable k)))
             end in
-  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c) []).
+  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c) [] (sc_iface c)).
 
 (** Expressões constantes: literais, outras constantes, operadores,
     conversões, [?:], índices de [bytesM], [E.V] e [type(T).min/max]. *)
@@ -1606,22 +1764,6 @@ Definition elab_contract_rel (c : scontract) (c' : contract) : Prop :=
   consts_ok c = true /\
   exists c0 H, prep c = Some c0 /\ header c0 = Some H /\
                forallb (const_ok c c0 H) (sc_vars c) = true /\ elab_contract_rel0 c0 c'.
-
-Definition elab_prog (P : sprogram) (P' : program) : Prop := Forall2 elab_contract_rel P P'.
-
-(** Tipagem da forma concreta: o programa se elabora, e a elaboração é bem
-    tipada. *)
-Definition concrete_wt (P : sprogram) : Prop := exists P', elab_prog P P' /\ wt_program P'.
-
-Definition elab_program (P : sprogram) : option program := map_opt elab_contract P.
-
-(** A elaboração extraída: o programa anotado, se o programa concreto é bem
-    tipado. *)
-Definition elaborate (P : sprogram) : option program :=
-  match elab_program P with
-  | Some P' => if typecheck P' then Some P' else None
-  | None => None
-  end.
 
 (** ** Correção das funções em relação às relações *)
 
@@ -1699,7 +1841,7 @@ Proof.
       destruct (elab_args (elab_exp D C u G) args (map snd (fd_params fd))) as [[args' mu]|]
         eqn:Ea; [|discriminate].
       some_inv. econstructor; eauto using elab_args_sound.
-    + destruct (resolve D (SyNamed f)) as [[| | | | | | | |s fs| | |]|] eqn:Er; try discriminate.
+    + destruct (resolve D (SyNamed f)) as [[| | | | | | | | |s fs| | |]|] eqn:Er; try discriminate.
       destruct (String.eqb_spec s f) as [->|]; [|discriminate].
       destruct (mem_ok (TStruct f fs)) eqn:Hm; [|discriminate]. simpl in H.
       destruct (elab_args (elab_exp D C u G) args (map mem_of fs)) as [[args' mu]|]
@@ -1720,6 +1862,21 @@ Proof.
   - destruct (elab_exp D C u G e) as [[r0 mu0]|] eqn:E1; [|discriminate].
     destruct (coerce r0 TAddress) as [e0|] eqn:Ec; [|discriminate].
     some_inv. econstructor; eauto.
+  - some_inv. constructor.
+  - destruct (elab_exp D C u G e) as [[[z h|t0 e0'] mu0]|] eqn:E0; try discriminate.
+    destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+    destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
+    destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
+    destruct (elab_args (elab_exp D C u G) args ps) as [[args' mua]|] eqn:Ea; [|discriminate].
+    destruct ev as [e1|].
+    + destruct (is_payable m) eqn:Hm; [|discriminate].
+      destruct m; try discriminate.
+      destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+      destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec; [|discriminate].
+      destruct rs as [|t [|]]; try discriminate. some_inv.
+      eapply EL_ExtV; eauto using elab_args_sound.
+    + destruct rs as [|t [|]]; try discriminate. some_inv.
+      eapply EL_Ext; eauto using elab_args_sound.
 Qed.
 
 Theorem elab_exp_complete : forall D C u G,
@@ -1734,6 +1891,7 @@ Proof.
     | H : _ = true |- _ => rewrite H; clear H
     | H : _ = false |- _ => rewrite H; clear H
     | H : fd_rets _ = _ |- _ => rewrite H; clear H
+    | H : ?rs = [_] |- _ => subst rs
     | |- context [String.eqb ?x ?x] => rewrite String.eqb_refl
     end;
     try reflexivity.
@@ -1889,6 +2047,20 @@ Proof.
   - destruct (k_mod k) as [[rs c]|] eqn:Em; [|discriminate].
     destruct (elab_seq (elab_stmt D C) (kplace rs c) G ss) as [[ss' G1]|] eqn:E; [|discriminate].
     some_inv. eapply ES_Place; [exact Em | eapply elab_seq_sound; eauto].
+  - destruct (elab_exp D C (k_unck k) G e0) as [[[z h|t0 e0'] mu0]|] eqn:E0; try discriminate.
+    destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+    destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
+    destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
+    destruct (elab_args (elab_exp D C (k_unck k) G) args ps) as [[args' mua]|] eqn:Ea;
+      [|discriminate].
+    apply elab_exp_sound in E0. apply elab_args_correct in Ea.
+    destruct ev as [e1|].
+    + destruct (is_payable m) eqn:Hm; [|discriminate].
+      destruct m; try discriminate.
+      destruct (elab_exp D C (k_unck k) G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+      destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec; [|discriminate].
+      apply elab_exp_sound in E1. some_inv. eapply ES_ExtV; eauto.
+    + some_inv. eapply ES_Ext; eauto.
 Qed.
 
 Theorem elab_stmt_complete : forall D C,
@@ -1904,6 +2076,7 @@ Proof.
     | H : elab_e _ _ _ _ _ _ _ |- _ => apply elab_exp_correct in H
     | H : _ = Some _ |- _ => rewrite H; clear H
     | H : k_rets _ = _ |- _ => rewrite H; clear H
+    | H : ext_ok _ _ _ _ = true |- _ => rewrite H; clear H
     end; try reflexivity.
 Qed.
 
@@ -2014,37 +2187,6 @@ Proof.
     + intros (_ & c1 & H1 & E1 & E2 & _ & Hr). injection E1 as <-. exact Hr.
   - split; [discriminate|]. intros (_ & c1 & H1 & E1 & E2 & E3 & _).
     injection E1 as <-. rewrite Eh in E2. injection E2 as <-. congruence.
-Qed.
-
-Theorem elab_program_correct : forall P P', elab_program P = Some P' <-> elab_prog P P'.
-Proof. intros. apply map_opt_correct, elab_contract_correct. Qed.
-
-(** ** Teoremas principais *)
-
-Theorem elab_sound : forall P P',
-  elaborate P = Some P' -> elab_prog P P' /\ typecheck P' = true.
-Proof.
-  unfold elaborate. intros P P' H.
-  destruct (elab_program P) as [P0|] eqn:E; [|discriminate].
-  destruct (typecheck P0) eqn:Et; [|discriminate]. some_inv.
-  split; auto. now apply elab_program_correct.
-Qed.
-
-Corollary elab_sound_wt : forall P P', elaborate P = Some P' -> wt_program P'.
-Proof. intros P P' H. apply typecheck_correct. exact (proj2 (elab_sound P P' H)). Qed.
-
-Theorem elab_complete : forall P P',
-  elab_prog P P' -> wt_program P' -> elaborate P = Some P'.
-Proof.
-  unfold elaborate. intros P P' H1 H2.
-  apply elab_program_correct in H1. apply typecheck_correct in H2. now rewrite H1, H2.
-Qed.
-
-Corollary elaborate_iff : forall P, (exists P', elaborate P = Some P') <-> concrete_wt P.
-Proof.
-  intro P. split.
-  - intros (P' & H). exists P'. split; [exact (proj1 (elab_sound P P' H)) | exact (elab_sound_wt P P' H)].
-  - intros (P' & H1 & H2). exists P'. now apply elab_complete.
 Qed.
 
 (** ** Tipagem das expressões elaboradas
@@ -2202,7 +2344,7 @@ Lemma elab_index_typed : forall C u G r1 r2 mu1 mu2 r mu,
   typed_res C u G r1 mu1 -> typed_res C u G r2 mu2 ->
   elab_index r1 r2 (mut_join mu1 mu2) = Some (r, mu) -> typed_res C u G r mu.
 Proof.
-  intros C u G [z h|[|n|n|m| | |kt vt|en nn|sn fs|ta an|dt|mt] e1] r2 mu1 mu2 r mu H1 H2 H;
+  intros C u G [z h|[|n|n|m| | |cd|kt vt|en nn|sn fs|ta an|dt|mt] e1] r2 mu1 mu2 r mu H1 H2 H;
     simpl in *; try discriminate.
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
     destruct (wf_vty (TBytes m) && lit_index_ok m e2) eqn:Ec; [|discriminate].
@@ -2216,7 +2358,7 @@ Proof.
       [reflexivity | exact H1 | eauto using coerce_typed].
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
     eapply (T_ArrIdx _ _ _ _ _ (TDArray dt)); [reflexivity | exact H1 | eauto using coerce_typed].
-  - destruct mt as [| | | | | | | |sn fs|ta an|dt|mt']; try discriminate.
+  - destruct mt as [| | | | | | | | |sn fs|ta an|dt|mt']; try discriminate.
     + destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
       destruct (match r2 with RLit z _ => z <? an | RExp _ _ => true end); [|discriminate].
       some_inv. simpl. eapply (T_ArrIdx _ _ _ _ _ (TMem (TArray ta an)));
@@ -2341,6 +2483,17 @@ Proof.
   - eapply coerce_typed; eauto.
   - eauto using elab_payable_typed.
   - apply T_Balance. eapply coerce_typed; eauto.
+  - apply T_Conv; try reflexivity. apply (T_Env C u G EvThis).
+  - subst rs. match goal with Hk : ext_ok _ _ _ _ = true |- _ =>
+      unfold ext_ok in Hk; apply andb_true_iff in Hk as [Hk Hr];
+      apply andb_true_iff in Hk as [_ Hp] end.
+    eapply T_Ext; [| exact Hp | exact Hr | left; reflexivity | reflexivity].
+    constructor; [exact H|]. constructor; [apply T_Lit; reflexivity | assumption].
+  - subst rs. match goal with Hk : ext_ok _ _ _ _ = true |- _ =>
+      unfold ext_ok in Hk; apply andb_true_iff in Hk as [Hk Hr];
+      apply andb_true_iff in Hk as [_ Hp] end.
+    eapply T_Ext; [| exact Hp | exact Hr | right; reflexivity | reflexivity].
+    constructor; [exact H|]. constructor; [eapply coerce_typed; eauto | assumption].
   - constructor.
   - constructor; [eapply coerce_pass_typed; eauto | auto].
 Qed.
@@ -2404,3 +2557,128 @@ Proof.
     + apply Z.ltb_lt in Hs1. apply Z.div_unique with (z1 + 2 ^ z2); lia.
     + apply Z.ltb_ge in Hs1. symmetry. apply Z.div_small. lia.
 Qed.
+
+End Elaboration.
+
+(** ** Programas (ADR 0018)
+
+    A interface externa de cada contrato é a do seu cabeçalho depois de
+    [prep]: as funções [public]/[external] (inclusive os getters das
+    constantes públicas) e os getters das variáveis [public], que são [view]
+    e devolvem os componentes em memória. A de uma interface são as suas
+    assinaturas. Os tipos são resolvidos com os nomes dos contratos e
+    interfaces do programa. *)
+
+Definition ext_sigs (H : contract) : list xsig :=
+  map (fun fd => (fd_name fd, (map snd (fd_params fd), map snd (fd_rets fd), fd_mut fd)))
+      (filter (fun fd => is_external (fd_vis fd)) (c_funs H))
+  ++ flat_map (fun vd => match vd_vis vd with
+                         | Public =>
+                             let gs := getter_sig (vd_type vd) in
+                             [(vd_name vd, (fst gs, map mem_of (snd gs), View))]
+                         | _ => []
+                         end) (c_vars H).
+
+Definition names0 (P : sprogram) : xtable := map (fun c => (sc_name c, [])) P.
+
+Definition sigs_of (P : sprogram) (c : scontract) : list xsig :=
+  match prep c with
+  | Some c0 => match header (names0 P) c0 with Some H => ext_sigs H | None => [] end
+  | None => []
+  end.
+
+Definition xtable_of (P : sprogram) : xtable := map (fun c => (sc_name c, sigs_of P c)) P.
+
+(** F-Interface: só assinaturas de funções [external], sem corpo e sem
+    modificadores, com nomes distintos, parâmetros e retornos admissíveis em
+    memória e no máximo um retorno; nenhuma outra declaração (tipos, eventos
+    e erros em interfaces ainda não estão no fragmento). *)
+Definition iface_ok (X : xtable) (c : scontract) : bool :=
+  match sc_structs c, sc_enums c, sc_vars c, sc_ctor c, sc_events c, sc_errors c, sc_mods c with
+  | [], [], [], None, [], [], [] =>
+      nodupb (map sf_name (sc_funs c))
+      && forallb (fun f => ext_only (sf_vis f)
+                           && match sf_body f with [] => true | _ => false end
+                           && match sf_mods f with [] => true | _ => false end) (sc_funs c)
+      && match header X c with
+         | Some H => forallb (fun fd => forallb (fun p => decl0_ok (snd p)) (fd_params fd ++ fd_rets fd)
+                                        && Nat.leb (List.length (fd_rets fd)) 1) (c_funs H)
+         | None => false
+         end
+  | _, _, _, _, _, _, _ => false
+  end.
+
+Definition is_contract (c : scontract) : bool := negb (sc_iface c).
+
+Definition decl_member_names (c : scontract) : list ident :=
+  type_names c ++ map sv_name (sc_vars c) ++ map sf_name (sc_funs c)
+  ++ map sev_name (sc_events c) ++ map ser_name (sc_errors c) ++ map smd_name (sc_mods c).
+
+(** Nomes de contratos e interfaces distintos, interfaces bem formadas, e
+    nenhum membro de contrato com o nome de uma interface. *)
+Definition prog_ok (P : sprogram) : bool :=
+  let inames := map sc_name (filter sc_iface P) in
+  nodupb (map sc_name P) && forallb (iface_ok (xtable_of P)) (filter sc_iface P)
+  && forallb (fun c => forallb (fun x => negb (existsb (String.eqb x) inames)) (decl_member_names c))
+       (filter is_contract P).
+
+Definition elab_prog (P : sprogram) (P' : program) : Prop :=
+  prog_ok P = true /\ Forall2 (elab_contract_rel (xtable_of P)) (filter is_contract P) P'.
+
+(** Tipagem da forma concreta: o programa se elabora, e a elaboração é bem
+    tipada. *)
+Definition concrete_wt (P : sprogram) : Prop := exists P', elab_prog P P' /\ wt_program P'.
+
+Definition elab_program (P : sprogram) : option program :=
+  if prog_ok P then map_opt (elab_contract (xtable_of P)) (filter is_contract P) else None.
+
+(** A elaboração extraída: o programa anotado, se o programa concreto é bem
+    tipado. As interfaces não aparecem no programa anotado: as chamadas
+    trazem as assinaturas. *)
+Definition elaborate (P : sprogram) : option program :=
+  match elab_program P with
+  | Some P' => if typecheck P' then Some P' else None
+  | None => None
+  end.
+
+Ltac some_inv :=
+  repeat match goal with
+  | H : Some _ = Some _ |- _ => injection H as; subst
+  | H : (_, _) = (_, _) |- _ => injection H as; subst
+  end.
+
+Theorem elab_program_correct : forall P P', elab_program P = Some P' <-> elab_prog P P'.
+Proof.
+  intros P P'. unfold elab_program, elab_prog. destruct (prog_ok P).
+  - rewrite (map_opt_correct _ _ (elab_contract_correct (xtable_of P))). intuition.
+  - split; [discriminate | intros [H _]; discriminate].
+Qed.
+
+(** ** Teoremas principais *)
+
+Theorem elab_sound : forall P P',
+  elaborate P = Some P' -> elab_prog P P' /\ typecheck P' = true.
+Proof.
+  unfold elaborate. intros P P' H.
+  destruct (elab_program P) as [P0|] eqn:E; [|discriminate].
+  destruct (typecheck P0) eqn:Et; [|discriminate]. some_inv.
+  split; auto. now apply elab_program_correct.
+Qed.
+
+Corollary elab_sound_wt : forall P P', elaborate P = Some P' -> wt_program P'.
+Proof. intros P P' H. apply typecheck_correct. exact (proj2 (elab_sound P P' H)). Qed.
+
+Theorem elab_complete : forall P P',
+  elab_prog P P' -> wt_program P' -> elaborate P = Some P'.
+Proof.
+  unfold elaborate. intros P P' H1 H2.
+  apply elab_program_correct in H1. apply typecheck_correct in H2. now rewrite H1, H2.
+Qed.
+
+Corollary elaborate_iff : forall P, (exists P', elaborate P = Some P') <-> concrete_wt P.
+Proof.
+  intro P. split.
+  - intros (P' & H). exists P'. split; [exact (proj1 (elab_sound P P' H)) | exact (elab_sound_wt P P' H)].
+  - intros (P' & H1 & H2). exists P'. now apply elab_complete.
+Qed.
+

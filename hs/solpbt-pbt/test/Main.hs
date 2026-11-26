@@ -3,7 +3,7 @@ module Main (main) where
 import Data.List (isInfixOf)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..))
+import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram)
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Gen (GenEnv (..), genValue, uintEdges)
@@ -23,6 +23,7 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "constantes e imutáveis (ADR 0015)" constTests
   , testGroup "modificadores (ADR 0016)" modTests
   , testGroup "ether e payable (ADR 0017)" etherTests
+  , testGroup "chamadas externas (ADR 0018)" extCallTests
   ]
 
 -- * Atores e campanhas
@@ -295,8 +296,8 @@ deepTests =
 catalogStale :: Contract
 catalogStale = elaborated (replaceUpdate catalogSource)
   where
-    replaceUpdate (MkSContract n ss es vs fs k evs ers ms) =
-      MkSContract n ss es vs (map stale fs) k evs ers ms
+    replaceUpdate (MkSContract n ss es vs fs k evs ers ms i) =
+      MkSContract n ss es vs (map stale fs) k evs ers ms i
     stale (MkSFun "update" ps rs vis m body is) =
       let (pre, rest) = splitAt 3 body in MkSFun "update" ps rs vis m (pre <> reverse rest) is
     stale f = f
@@ -336,7 +337,7 @@ eventTests =
 feeVaultEarlyDiv :: Contract
 feeVaultEarlyDiv = elaborated (replaceQuote feeVaultSource)
   where
-    replaceQuote (MkSContract n ss es vs fs k evs ers ms) = MkSContract n ss es vs (map early fs) k evs ers ms
+    replaceQuote (MkSContract n ss es vs fs k evs ers ms i) = MkSContract n ss es vs (map early fs) k evs ers ms i
     early (MkSFun "quote" ps rs vis m _ is) = MkSFun "quote" ps rs vis m
       [ ret (conv (uintN 64) (mul (divE (conv uint256 (var "amount")) (var "BPS")) (st "fee"))) ] is
     early f = f
@@ -375,8 +376,8 @@ constTests =
 timelockStaleCheck :: Contract
 timelockStaleCheck = elaborated (replaceSetDelay timelockSource)
   where
-    replaceSetDelay (MkSContract n ss es vs fs k evs ers ms) =
-      MkSContract n ss es vs (map stale fs) k evs ers ms
+    replaceSetDelay (MkSContract n ss es vs fs k evs ers ms i) =
+      MkSContract n ss es vs (map stale fs) k evs ers ms i
     stale (MkSFun "setDelay" ps rs vis m body _) =
       MkSFun "setDelay" ps rs vis m body [("onlyOwner", []), ("validDelay", [st "delay"])]
     stale f = f
@@ -415,8 +416,8 @@ modTests =
 crowdfundSilent :: Contract
 crowdfundSilent = elaborated (replaceContribute crowdfundSource)
   where
-    replaceContribute (MkSContract n ss es vs fs k evs ers ms) =
-      MkSContract n ss es vs (map silent fs) k evs ers ms
+    replaceContribute (MkSContract n ss es vs fs k evs ers ms i) =
+      MkSContract n ss es vs (map silent fs) k evs ers ms i
     silent (MkSFun "contribute" ps rs vis m (_ : body) is) =
       MkSFun "contribute" ps rs vis m (ifThen (lt msgValue (var "MIN")) [ret (st "raised")] : body) is
     silent f = f
@@ -454,4 +455,57 @@ etherTests =
   , testCase "o relatório mostra o valor enviado" $ do
       let r = checkWithSeed 1 defaultConfig (crowdfundCampaign crowdfundSilent)
       assertBool (renderReport r) ("contribute{value: 1}()" `isInfixOf` renderReport r)
+  ]
+
+-- * Chamadas externas
+
+-- | O Vault com a ordem trocada: paga pelo gancho antes de debitar, e o
+-- débito usa o saldo lido antes da chamada (reentrância).
+vaultReentrant :: Sprogram
+vaultReentrant = map swap vaultSource
+  where
+    swap (MkSContract "Vault" ss es vs fs k evs ers ms i) =
+      MkSContract "Vault" ss es vs (map late fs) k evs ers ms i
+    swap c = c
+    late (MkSFun "withdraw" _ _ _ _ _ _) = vaultWithdraw
+      [ extSV (conv (named "IReceiver") sender) "onWithdraw" (var "amount") [var "amount"]
+      , st "balances" ! sender =: sub (var "b") (var "amount")
+      , st "totalDeposits" -=: var "amount" ]
+    late f = f
+
+-- | O cofre, o Saver e o Attacker como alvos; os atores começam com saldo. O
+-- total depositado é a soma dos saldos e o ether que o cofre guarda.
+vaultCampaign :: Sprogram -> Campaign
+vaultCampaign src =
+  let w0 = either (error . renderTypeError) id (newWorldFromSource src)
+      funded = foldr (\x -> deal x 1000000) w0 actors
+      dep n args w = case deploy alice n args w of
+        (Success [], a', w') -> (a', w')
+        (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+      (v, w1) = dep "Vault" [] funded
+      (sv, w2) = dep "Saver" [address v] w1
+      (at, w) = dep "Attacker" [address v] w2
+      total x = case query alice v "totalDeposits" [] x of Success [DVal (VInt z)] -> Just z; _ -> Nothing
+      sums = invariant "soma dos saldos = totalDeposits" $ \x ->
+        sumOfMapping v "balances" x == total x
+      held = invariant "ether do cofre = totalDeposits" $ \x -> Just (etherBalance v x) == total x
+  in (campaign w [v, sv, at] actors [sums, held])
+       {campaignLabels = labels <> [(v, "vault"), (sv, "saver"), (at, "attacker")]}
+
+extCallTests :: [TestTree]
+extCallTests =
+  [ testCase "o Vault correto satisfaz os invariantes, mesmo com o Attacker" $
+      assertBool "passa" (isPassed (checkWithSeed 5 defaultConfig (vaultCampaign vaultSource)))
+  , testCase "a reentrância é encontrada e reduzida a um depósito e um attack{value: 1}" $
+      mapM_ (\k -> do
+        let r = checkWithSeed k defaultConfig (vaultCampaign vaultReentrant)
+        failure r @?= Just (InvariantBroken "soma dos saldos = totalDeposits")
+        case map fst (steps r) of
+          [d, x] -> do
+            callValue d @?= 1
+            let (_, f, _) = shape d in assertBool f (f `elem` ["deposit", "save"])
+            shape x @?= (alice, "attack", [])
+            callValue x @?= 1
+          other -> assertFailure ("esperava duas chamadas: " <> show (map shape other)))
+        seeds
   ]

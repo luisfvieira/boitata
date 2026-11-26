@@ -48,13 +48,16 @@ Record block : Type := mkBlock {
   blk_prevrandao : Z
 }.
 
-(** $\Phi = \langle \mathit{this}, C, \mathit{sender}, \mathit{value}, \mathit{blk}
-    \rangle$; [static] fica para as chamadas externas. *)
+(** $\Phi = \langle \mathit{this}, C, \mathit{sender}, \mathit{value},
+    \mathit{static}, \mathit{blk} \rangle$. Em modo estático ([STATICCALL],
+    ADR 0018), escritas em storage, eventos e transferências de valor
+    revertem. *)
 Record frame : Type := mkFrame {
   fr_this : Z;
   fr_contract : contract;
   fr_sender : Z;
   fr_value : Z;
+  fr_static : bool;
   fr_block : block
 }.
 
@@ -521,6 +524,11 @@ Inductive place : Type :=
 | PSt (s : ident) (ks : list selector)
 | PMem (r : Z) (i : Z).
 
+(** Uma escrita no lugar [l] é proibida no quadro [F]: [l] está em storage e
+    [F] está em modo estático (ADR 0018). *)
+Definition static_block (F : frame) (l : place) : bool :=
+  fr_static F && match l with PSt _ _ => true | _ => false end.
+
 (** O componente [i] de um objeto em memória. *)
 Definition h_comp (h : heap) (r i : Z) : option value :=
   match h_get h r with
@@ -572,7 +580,8 @@ Definition src_sval (F : frame) (ms : mstate) (v : value) : option sval :=
   | _ => Some (SVal v)
   end.
 
-(** [grava] (ainda sem modo estático). Numa local ou num lugar em memória, o
+(** [grava]; o modo estático é uma premissa das regras ([static_block]). Numa
+    local ou num lugar em memória, o
     valor é ligado: um ponteiro de storage é reapontado, e uma referência de
     memória é compartilhada (a cópia de storage para memória já está explícita
     na forma anotada, [EToMem]). Num alvo de storage, o valor escalar é
@@ -1168,3 +1177,166 @@ Definition deploy_valid (sg : state) (from a v : Z) (b : block) : bool :=
     valor transferido, e o storage com os valores padrão. *)
 Definition new_account (sg : state) (a : Z) (C : contract) : state :=
   ZMap.set sg a (mkAccount None (default_storage (c_vars C)) (balance_of sg a)).
+
+(** ** Chamadas de mensagem (ADR 0018)
+
+    A ABI abstrata dos valores tipo valor (seção "A fronteira ABI"): [enc]
+    dá a palavra de 256 bits, e [dec] é a operação inversa, que valida. A
+    validação é a ida e volta: a palavra representa um valor de [t] que se
+    codifica nela de novo. Assim [dec] falha para [w >= 2^N] em [uintN], bits
+    sujos à direita em [bytesM], [w ∉ {0, 1}] em [bool] e [w >= n] num enum
+    de [n] membros [Calls: test_returnDecoding, test_argumentDecoding]. *)
+Definition enc (t : ty) (v : value) : Z :=
+  match v with
+  | VBool b => if b then 1 else 0
+  | VInt z =>
+      match t with
+      | TInt _ => z mod 2 ^ 256
+      | TBytes m => z * 2 ^ (8 * (32 - m))
+      | _ => z
+      end
+  | _ => 0
+  end.
+
+Definition dec (t : ty) (w : Z) : option value :=
+  let v := match t with
+           | TBool => VBool (w =? 1)
+           | TInt _ => VInt (if w <? 2 ^ 255 then w else w - 2 ^ 256)
+           | TBytes m => VInt (w / 2 ^ (8 * (32 - m)))
+           | _ => VInt w
+           end in
+  if vtype_ok t v && (enc t v =? w) then Some v else None.
+
+(** [trad(τ_o, d, τ_d)]: o valor profundo [d], produzido com o tipo [to],
+    traduzido para o tipo esperado [td]. Tipos valor passam por [enc] e
+    [dec]; tipos referência exigem a mesma forma (arrays fixos do mesmo
+    comprimento, structs com o mesmo número de campos) e são traduzidos
+    componente a componente. [TMem] não importa. *)
+Definition unmem (t : ty) : ty := match t with TMem t1 => t1 | _ => t end.
+
+Fixpoint trad (td to : ty) (d : dval) {struct td} : option dval :=
+  match td, unmem to, d with
+  | TStruct _ fs, TStruct _ fo, DTup ds =>
+      match (fix go (l lo : list ty) (ds : list dval) : option (list dval) :=
+               match l, lo, ds with
+               | [], [], [] => Some []
+               | t1 :: l', o1 :: lo', d1 :: ds' =>
+                   match trad t1 o1 d1, go l' lo' ds' with
+                   | Some x, Some xs => Some (x :: xs)
+                   | _, _ => None
+                   end
+               | _, _, _ => None
+               end) fs fo ds with
+      | Some xs => Some (DTup xs)
+      | None => None
+      end
+  | TArray et n, TArray eo _, DArr ds =>
+      if Z.of_nat (List.length ds) =? n then
+        match (fix go (ds : list dval) : option (list dval) :=
+                 match ds with
+                 | [] => Some []
+                 | d1 :: ds' =>
+                     match trad et eo d1, go ds' with
+                     | Some x, Some xs => Some (x :: xs)
+                     | _, _ => None
+                     end
+                 end) ds with
+        | Some xs => Some (DArr xs)
+        | None => None
+        end
+      else None
+  | TDArray et, TDArray eo, DArr ds =>
+      if Z.of_nat (List.length ds) <=? 2 ^ 64 then
+        match (fix go (ds : list dval) : option (list dval) :=
+                 match ds with
+                 | [] => Some []
+                 | d1 :: ds' =>
+                     match trad et eo d1, go ds' with
+                     | Some x, Some xs => Some (x :: xs)
+                     | _, _ => None
+                     end
+                 end) ds with
+        | Some xs => Some (DArr xs)
+        | None => None
+        end
+      else None
+  | TMem t1, _, _ => trad t1 to d
+  | _, o, DVal v =>
+      if is_value_type td && is_value_type o then
+        match dec td (enc o v) with Some v' => Some (DVal v') | None => None end
+      else None
+  | _, _, _ => None
+  end.
+
+(** Uma lista de valores: faltar um valor é falha; valores excedentes são
+    ignorados, como no decodificador ABI. *)
+Fixpoint trad_l (td to : list ty) (ds : list dval) : option (list dval) :=
+  match td, to, ds with
+  | [], _, _ => Some []
+  | t :: td', o :: to', d :: ds' =>
+      match trad t o d, trad_l td' to' ds' with
+      | Some x, Some xs => Some (x :: xs)
+      | _, _ => None
+      end
+  | _, _, _ => None
+  end.
+
+(** [can(τ)]: o tipo ABI canônico. A assinatura de uma função é o nome com
+    os tipos canônicos dos parâmetros; o despacho compara assinaturas. *)
+Fixpoint can (t : ty) : ty :=
+  match t with
+  | TAddrPay | TContract _ => TAddress
+  | TEnum _ _ => TUint 8
+  | TStruct _ fs => TStruct EmptyString (map can fs)
+  | TArray et n => TArray (can et) n
+  | TDArray et => TDArray (can et)
+  | TMem t1 => can t1
+  | TMapping k v => TMapping (can k) (can v)
+  | _ => t
+  end.
+
+Fixpoint sig_eqb (ts1 ts2 : list ty) : bool :=
+  match ts1, ts2 with
+  | [], [] => true
+  | t1 :: l1, t2 :: l2 => ty_eqb (can t1) (can t2) && sig_eqb l1 l2
+  | _, _ => false
+  end.
+
+(** Os parâmetros de uma entrada externa. *)
+Definition entry_params (e : entry) : list ty :=
+  match e with
+  | EntFun fd => map snd (fd_params fd)
+  | EntGetter vd => fst (getter_sig (vd_type vd))
+  end.
+
+(** O despacho de uma chamada de mensagem: pelo nome e pela assinatura. *)
+Definition dispatch_sig (C : contract) (f : ident) (ts : list ty) : option entry :=
+  match dispatch C f with
+  | Some e => if sig_eqb (entry_params e) ts then Some e else None
+  | None => None
+  end.
+
+(** Os dados de uma chamada de mensagem: remetente, destino, valor, função
+    com os tipos dos argumentos segundo o chamador e os argumentos, modo
+    estático e bloco. *)
+Record msg : Type := mkMsg {
+  m_from : Z;
+  m_to : Z;
+  m_value : Z;
+  m_fun : ident;
+  m_tys : list ty;
+  m_args : list dval;
+  m_static : bool;
+  m_block : block
+}.
+
+(** Retornos de uma chamada externa, alocados no heap do chamador. *)
+Definition alloc_rets (rs : list ty) (ds : list dval) (h : heap) : list value * heap :=
+  alloc_args (map (fun t => (EmptyString, t)) rs) ds h.
+
+(** A expressão do valor de uma chamada externa: sem a opção, [0]. *)
+Definition value_expr (ev : option expr) : expr :=
+  match ev with Some e => e | None => ELit (TUint 256) (VInt 0) end.
+
+Arguments enc : simpl never.
+Arguments dec : simpl never.

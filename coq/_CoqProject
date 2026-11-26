@@ -9,6 +9,7 @@ Interp.v
 Soundness.v
 Completeness.v
 Properties.v
+Locality.v
 Typing.v
 Typecheck.v
 TypeSafety.v

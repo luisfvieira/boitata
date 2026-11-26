@@ -36,6 +36,9 @@ module SolPbt.Core.Build
   , self
   , payableE
   , balanceE
+  , thisE
+  , extCall
+  , extCallV
   , timestamp
   , blockNumber
   , callE
@@ -95,6 +98,8 @@ module SolPbt.Core.Build
   , push
   , push0
   , pop
+  , extS
+  , extSV
     -- * Declarações
   , stateVar
   , constant
@@ -103,6 +108,8 @@ module SolPbt.Core.Build
   , ctor
   , contract
   , contractT
+  , interface
+  , extFun
   , struct
   , enum
   , event
@@ -191,6 +198,18 @@ sender = SxEnv EvSender
 msgValue, self :: Sexpr
 msgValue = SxEnv EvValue
 self = SxEnv EvThis
+
+-- | @this@, de tipo @contract C@ (ADR 0018); @address(this)@ é 'self'.
+thisE :: Sexpr
+thisE = SxThis
+
+-- | Chamada externa @e.f(args)@ e com valor, @e.f{value: v}(args)@. O alvo
+-- tem tipo de contrato ou de interface (@named "D"@).
+extCall :: Sexpr -> String -> [Sexpr] -> Sexpr
+extCall e f = SxExt e f Nothing
+
+extCallV :: Sexpr -> String -> Sexpr -> [Sexpr] -> Sexpr
+extCallV e f v = SxExt e f (Just v)
 
 -- | @payable(e)@ e @e.balance@.
 payableE, balanceE :: Sexpr -> Sexpr
@@ -345,6 +364,13 @@ push0 lv = SsPush lv Nothing
 pop :: Sexpr -> Sstmt
 pop = SsPop
 
+-- | Chamada externa como comando (os retornos são descartados).
+extS :: Sexpr -> String -> [Sexpr] -> Sstmt
+extS e f = SsExt e f Nothing
+
+extSV :: Sexpr -> String -> Sexpr -> [Sexpr] -> Sstmt
+extSV e f v = SsExt e f (Just v)
+
 stateVar :: Visibility -> Sty -> String -> Maybe Sexpr -> Svar_decl
 stateVar vis t x i = MkSVar x t vis i VkVar
 
@@ -371,17 +397,25 @@ payableCtor (MkSCtor ps body is _) = MkSCtor ps body is True
 
 -- | Contrato sem declarações de tipos, eventos, erros nem modificadores.
 contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
-contract n vs fs k = MkSContract n [] [] vs fs k [] [] []
+contract n vs fs k = MkSContract n [] [] vs fs k [] [] [] False
 
 -- | Contrato com structs e enums.
 contractT :: String -> [Sstruct_decl] -> [Senum_decl] -> [Svar_decl] -> [Sfun_decl]
           -> Maybe Sctor_decl -> Scontract
-contractT n ss es vs fs k = MkSContract n ss es vs fs k [] [] []
+contractT n ss es vs fs k = MkSContract n ss es vs fs k [] [] [] False
+
+-- | @interface I { function f(...) external ...; ... }@ (ADR 0018).
+interface :: String -> [Sfun_decl] -> Scontract
+interface n fs = MkSContract n [] [] [] fs Nothing [] [] [] True
+
+-- | Assinatura de função de interface: @external@, sem corpo.
+extFun :: String -> [(String, Sty)] -> [(String, Sty)] -> Mutability -> Sfun_decl
+extFun n ps rs m = MkSFun n ps rs External m [] []
 
 -- | Acrescenta eventos e erros customizados a um contrato.
 withEvents :: [Sevent_decl] -> [Serror_decl] -> Scontract -> Scontract
-withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0 ms) =
-  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers) ms
+withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0 ms i) =
+  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers) ms i
 
 -- | @modifier m(T1 q1, ...) { corpo }@: o corpo tem exatamente um
 -- 'placeholder' (ADR 0016).
@@ -394,8 +428,8 @@ placeholder = SsPlaceholder
 
 -- | Acrescenta declarações de modificadores a um contrato.
 withModifiers :: [Smod_decl] -> Scontract -> Scontract
-withModifiers ms (MkSContract n ss es vs fs k evs ers ms0) =
-  MkSContract n ss es vs fs k evs ers (ms0 <> ms)
+withModifiers ms (MkSContract n ss es vs fs k evs ers ms0 i) =
+  MkSContract n ss es vs fs k evs ers (ms0 <> ms) i
 
 -- | Aplica modificadores a uma função, na ordem dada: @mods [("m", [args])] f@.
 mods :: [(String, [Sexpr])] -> Sfun_decl -> Sfun_decl
@@ -430,4 +464,4 @@ elaborated c = case elabContract c of
   Just c' -> c'
   Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
   where
-    MkSContract name _ _ _ _ _ _ _ _ = c
+    MkSContract name _ _ _ _ _ _ _ _ _ = c

@@ -25,7 +25,7 @@ elabExampleTests =
       ]
   ]
   where
-    name (MkSContract n _ _ _ _ _ _ _ _) = "elaboração de " <> n
+    name (MkSContract n _ _ _ _ _ _ _ _ _) = "elaboração de " <> n
 
 uintMax :: Integer
 uintMax = 2 ^ (256 :: Int) - 1

@@ -5,7 +5,7 @@ import Annotated (elabExampleTests, typecheckTests)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
 import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Scontract,
-                           Sexpr, Sfun_decl, Sstmt, Stmt (..),
+                           Sexpr, Sfun_decl, Sprogram, Sstmt, Stmt (..),
                            Xres (..), elabContract, evalBinop, zLand, zLor, zLxor, zQuot, zRem,
                            zOfNat, zToNat, zmapSum)
 import qualified SolPbt.Core.Interp as I
@@ -32,6 +32,8 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "modificadores: corpus e fatos de execução" modTests
   , testGroup "Crowdfund (F3b: ether e payable)" crowdfundTests
   , testGroup "ether e payable: corpus e fatos de execução" etherTests
+  , testGroup "Vault (F3b: chamadas externas)" vaultTests
+  , testGroup "chamadas externas: corpus e fatos de execução" extCallTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -923,6 +925,265 @@ crowdfundTests =
       (Success [], a', w') -> (a', w')
       (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
     q f args = query alice a f args
+
+-- * Vault (examples/Vault.sol; confirmados em ExamplesF3bVaultTest)
+
+vaultTests :: [TestTree]
+vaultTests =
+  [ testCase "tipos de contrato em imutáveis e parâmetros" $ do
+      query alice s "vault" [] w0 @?= Success [address v]
+      query alice t "vault" [] w0 @?= Success [address v]
+  , testCase "depósito com valor por uma chamada externa" $ do
+      query alice v "balances" [address s] w1 @?= Success [uint 100]
+      query alice v "totalDeposits" [] w1 @?= Success [uint 100]
+      etherBalance v w1 @?= 100
+      etherBalance alice w1 @?= 900
+      etherBalance s w1 @?= 0
+  , testCase "saque: pagamento pelo gancho do chamador e evento" $ do
+      let (o, w2) = call alice s "take" [uint 30] w1
+      o @?= Success []
+      lastEvents w2 @?= [Event v "Withdrawn" [address s, uint 30]]
+      query alice s "received" [] w2 @?= Success [uint 30]
+      query alice v "balances" [address s] w2 @?= Success [uint 70]
+      etherBalance s w2 @?= 30
+      etherBalance v w2 @?= 70
+      query alice s "saved" [] w2 @?= Success [uint 70]
+      query alice s "savedViaThis" [] w2 @?= Success [uint 70]
+  , testCase "erro customizado do chamado propagado pelo chamador" $
+      query alice s "take" [uint 101] w1
+        @?= Reverted (RevertCustom "Insufficient(uint256,uint256)" [uint 100, uint 101])
+  , testCase "saque de uma EOA: o gancho não tem código" $
+      query alice v "withdraw" [uint 0] w1 @?= Reverted RevertEmpty
+  , testCase "reentrância: a segunda retirada vê o saldo já debitado e tudo reverte" $ do
+      let (o, w2) = callWith 10 bob t "attack" [] w1
+      o @?= Reverted (RevertCustom "Insufficient(uint256,uint256)" [uint 0, uint 10])
+      etherBalance bob w2 @?= 1000
+      query alice t "stolen" [] w2 @?= Success [uint 0]
+      etherBalance v w2 @?= 100
+  , testCase "reentrância com valor 0: eventos na ordem de execução" $ do
+      let (o, w2) = call bob t "attack" [] w1
+      o @?= Success []
+      lastEvents w2 @?= [Event v "Withdrawn" [address t, uint 0], Event v "Withdrawn" [address t, uint 0]]
+      query alice t "reentries" [] w2 @?= Success [uint 1]
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource vaultSource)
+    funded = deal alice 1000 (deal bob 1000 src)
+    (v, wv) = deployedAt alice "Vault" [] funded
+    (s, ws) = deployedAt alice "Saver" [address v] wv
+    (t, w0) = deployedAt alice "Attacker" [address v] ws
+    w1 = case callWith 100 alice s "save" [] w0 of
+      (Success [], w') -> w'
+      (o, _) -> error ("save falhou: " <> renderOutcome o)
+
+deployedAt :: Address -> String -> [Dval] -> World -> (Address, World)
+deployedAt from n args w = case deploy from n args w of
+  (Success [], a, w') -> (a, w')
+  (o, _, _) -> error ("implantação de " <> n <> " falhou: " <> renderOutcome o)
+
+-- * Chamadas externas (tests/semantica/test/ExternalCalls.t.sol)
+
+extCallTests :: [TestTree]
+extCallTests =
+  [ testCase "ExternalCalls.t.sol: test_crossTypeDecoding" $ do
+      let (w, wd) = deployedAt alice "Wide" [] w0
+          q f = query alice ec f [address w] wd
+      q "crossNeg" @?= Success [uint (2 ^ (256 :: Int) - 1)]
+      q "crossYes" @?= Success [uint 1]
+      q "crossBytes" @?= Success [uint (0xab * 2 ^ (248 :: Int))]
+      q "crossBool" @?= Reverted RevertEmpty
+      q "crossSigned" @?= Success [int (-1)]
+      q "crossBytes2" @?= Success [bytes 0xab00]
+      q "crossNarrow" @?= Reverted RevertEmpty
+  , testCase "ExternalCalls.t.sol: test_staticWrites" $ do
+      let (t, wt) = deployedAt alice "StaticTarget" [] w0
+          q f = query alice ec f [address t] wt
+      q "sPush" @?= Reverted RevertEmpty
+      q "sPop" @?= Reverted RevertEmpty
+      q "sDelete" @?= Reverted RevertEmpty
+      q "sPopEmpty" @?= Reverted (RevertPanic 0x31)
+  , testCase "ExternalCalls.t.sol: test_staticInherited" $ do
+      let (t, w1) = deployedAt alice "StaticTarget" [] w0
+          (wr, w2) = deployedAt alice "Writer" [] w1
+          (p, w3) = deployedAt alice "Payee" [] w2
+          w4 = deal t 100 w3
+      query alice ec "sNested" [address t, address wr] w4 @?= Reverted RevertEmpty
+      query alice t "nested" [address wr] w4 @?= Success [uint 1]
+      query alice ec "sNestedPay" [address t, address p] w4 @?= Reverted RevertEmpty
+      query alice t "nestedPay" [address p] w4 @?= Success [uint 1]
+  , testCase "ExternalCalls.t.sol: test_reentrancyState" $ do
+      let (r, w1) = deployedAt alice "Reentered" [] w0
+          (p, w2) = deployedAt alice "Peeker" [] w1
+      query alice r "outer" [address p] w2 @?= Success [uint 1111]
+  , testCase "ExternalCalls.t.sol: test_externalMemoryCopy" $ do
+      let (m, w1) = deployedAt alice "Mutator" [] w0
+      query alice ec "copy" [address m] w1 @?= Success [uint 9]
+  , testCase "ExternalCalls.t.sol: test_signatureMismatch" $ do
+      let (sg, w1) = deployedAt alice "Sig" [] w0
+      query alice ec "sigNarrow" [address sg] w1 @?= Reverted RevertEmpty
+      query alice ec "sigContract" [address sg] w1 @?= Success [address sg]
+  , testCase "corpus: accept/35-external-calls.sol" $
+      assertRight (newWorldFromSource corpusExt)
+  , testCase "corpus: tipos de outro contrato, interface mal formada" $ do
+      rejectsElab (newWorldFromSource [otherStruct, useOther])
+      errOf (newWorldFromSource [interface "I" [fun "g" [] [] Public Nonpayable []]])
+        @?= Just (InvalidInterfaces ["I"])
+      errOf (newWorldFromSource [interface "I" [extFun "g" [] [] Nonpayable], contract "I" [] [] Nothing])
+        @?= Just (DuplicateContracts ["I"])
+  , testCase "corpus: type/contract-*, pure-calls-external-view, external-unknown-function" $
+      mapM_ (\(n, src) -> assertBool n (isLeft (newWorldFromSource (iface2 : src))))
+        [ ("contract-from-uint160", [g [("a", uintN 160)] (named "I") (conv (named "I") (var "a"))])
+        , ("contract-to-uint160", [g [("a", named "I")] (uintN 160) (conv (uintN 160) (var "a"))])
+        , ("contract-implicit-address", [g [("a", named "I")] addressT (var "a")])
+        , ("contract-to-other-contract", [ifaceJ, g [("a", named "I")] (named "J") (conv (named "J") (var "a"))])
+        , ("contract-compare-other", [ifaceJ, g [("a", named "I"), ("b", named "J")] boolT (eq (var "a") (var "b"))])
+        , ("contract-compare-address", [g [("a", named "I"), ("b", addressT)] boolT (eq (var "a") (var "b"))])
+        , ("contract-from-literal", [g [] (named "I") (conv (named "I") (lit 0))])
+        , ("pure-calls-external-view", [g [("a", named "I")] uint256 (extCall (var "a") "v" [])])
+        , ("external-unknown-function", [g [("a", named "I")] uint256 (extCall (var "a") "h" [])]) ]
+  , testCase "type checker: valor exige payable, view não chama função que escreve" $ do
+      rejectsTc (newWorldFromSource [iface, caller [extS (conv (named "I") sender) "w" []] View])
+      rejectsElab (newWorldFromSource [iface, caller [extSV (conv (named "I") sender) "w" (lit 1) []]
+                                                 Nonpayable])
+      assertRight (newWorldFromSource [iface, caller [extS (conv (named "I") sender) "w" []] Nonpayable])
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource extFacts)
+    (ec, w0) = deployedAt alice "ExtCaller" [] (deal alice 1000 src)
+    assertRight r = case r of
+      Right _ -> pure ()
+      Left e -> assertFailure (renderTypeError e)
+    errOf = either Just (const Nothing)
+    rejectsElab r = case r of
+      Left (ElaborationFailed _ _) -> pure ()
+      other -> assertFailure ("esperava erro de elaboração: " <> either renderTypeError (const "aceito") other)
+    rejectsTc r = case r of
+      Left (IllTypedContract _ _) -> pure ()
+      other -> assertFailure ("esperava erro de tipo: " <> either renderTypeError (const "aceito") other)
+    iface = interface "I" [extFun "w" [] [] Nonpayable]
+    iface2 = interface "I" [extFun "v" [] [("", uint256)] View]
+    ifaceJ = interface "J" [extFun "v" [] [("", uint256)] View]
+    g ps rt e = contract "C" [] [fun "g" ps [("", rt)] Public Pure [ret e]] Nothing
+    isLeft = either (const True) (const False)
+    caller body m = contract "C" [] [fun "f" [] [] External m body] Nothing
+    otherStruct = contractT "D" [struct "S" [("a", uint256)]] [] []
+      [fun "g" [("s", memory (named "S"))] [] External Nonpayable []] Nothing
+    useOther = contract "E" [] [fun "f" [("d", named "D")] [] External Nonpayable
+      [extS (var "d") "g" [var "d"]]] Nothing
+
+-- | Os contratos de tests/semantica/test/ExternalCalls.t.sol (sem a herança de interface,
+-- que não está no MiniSol).
+extFacts :: Sprogram
+extFacts =
+  [ contract "Wide" []
+      [ fun "neg" [] [("", intN 8)] External Pure [ret (neg (lit 1))]
+      , fun "yes" [] [("", boolT)] External Pure [ret (litBool True)]
+      , fun "b1" [] [("", bytesN 1)] External Pure [ret (hex 2 0xab)]
+      , fun "two" [] [("", uint256)] External Pure [ret (lit 2)] ]
+      Nothing
+  , interface "IWide"
+      [ extFun "neg" [] [("", uint256)] Nonpayable, extFun "yes" [] [("", uint256)] Nonpayable
+      , extFun "b1" [] [("", uint256)] Nonpayable, extFun "two" [] [("", boolT)] Nonpayable ]
+  , interface "IWideSigned"
+      [ extFun "neg" [] [("", intN 16)] Nonpayable, extFun "b1" [] [("", bytesN 2)] Nonpayable ]
+  , interface "IWideNarrow" [extFun "b1" [] [("", uint8)] Nonpayable]
+  , contract "StaticTarget"
+      [ stateVar Internal (dynArray uint256) "full" Nothing
+      , stateVar Internal (dynArray uint256) "empty" Nothing
+      , stateVar Internal uint256 "x" Nothing ]
+      [ fun "doPush" [] [("", uint256)] External Nonpayable [push (st "full") (lit 2), ret (lit 1)]
+      , fun "doPop" [] [("", uint256)] External Nonpayable [pop (st "full"), ret (lit 1)]
+      , fun "popEmpty" [] [("", uint256)] External Nonpayable [pop (st "empty"), ret (lit 1)]
+      , fun "doDelete" [] [("", uint256)] External Nonpayable [delete (st "x"), ret (lit 1)]
+      , fun "nested" [("w", named "IWriter")] [("", uint256)] External Nonpayable
+          [ret (extCall (var "w") "write" [])]
+      , fun "nestedPay" [("p", named "IPayee")] [("", uint256)] External Nonpayable
+          [ret (extCallV (var "p") "take" (lit 1) [])] ]
+      (Just (ctor [] [push (st "full") (lit 1)]))
+  , interface "IStaticTarget"
+      [ extFun "doPush" [] [("", uint256)] View, extFun "doPop" [] [("", uint256)] View
+      , extFun "popEmpty" [] [("", uint256)] View, extFun "doDelete" [] [("", uint256)] View
+      , extFun "nested" [("w", named "IWriter")] [("", uint256)] View
+      , extFun "nestedPay" [("p", named "IPayee")] [("", uint256)] View ]
+  , interface "IWriter" [extFun "write" [] [("", uint256)] Nonpayable]
+  , contract "Writer" [stateVar Public uint256 "n" Nothing]
+      [fun "write" [] [("", uint256)] External Nonpayable [st "n" +=: lit 1, ret (st "n")]] Nothing
+  , interface "IPayee" [extFun "take" [] [("", uint256)] Payable]
+  , contract "Payee" [] [fun "take" [] [("", uint256)] External Payable [ret msgValue]] Nothing
+  , contract "Reentered" [stateVar Public uint256 "n" Nothing]
+      [ fun "outer" [("p", named "IPeeker")] [("", uint256)] External Nonpayable
+          [ st "n" =: lit 1
+          , decl uint256 "seen" (extCall (var "p") "peek" [thisE])
+          , ret (add (mul (var "seen") (lit 100)) (st "n")) ]
+      , fun "bump" [] [] External Nonpayable [st "n" +=: lit 10] ]
+      Nothing
+  , interface "IPeeker" [extFun "peek" [("r", named "Reentered")] [("", uint256)] Nonpayable]
+  , contract "Peeker" []
+      [ fun "peek" [("r", named "Reentered")] [("", uint256)] External Nonpayable
+          [extS (var "r") "bump" [], ret (extCall (var "r") "n" [])] ]
+      Nothing
+  , contract "Mutator" []
+      [ fun "mutate" [("xs", memory (dynArray uint256))] [("", uint256)] External Pure
+          [var "xs" ! lit 0 =: lit 9, ret (var "xs" ! lit 0)] ]
+      Nothing
+  , contract "Sig" []
+      [ fun "g" [("v", uint256)] [("", uint256)] External Pure [ret (var "v")]
+      , fun "h" [("a", addressT)] [("", addressT)] External Pure [ret (var "a")] ]
+      Nothing
+  , interface "ISig"
+      [ extFun "g" [("v", uint8)] [("", uint256)] Nonpayable
+      , extFun "h" [("a", named "ISig")] [("", addressT)] Nonpayable ]
+  , contract "ExtCaller" []
+      ( [ through n "IWide" t | (n, f, t) <- [ ("crossNeg", "neg", uint256), ("crossYes", "yes", uint256)
+                                             , ("crossBytes", "b1", uint256), ("crossBool", "two", boolT) ]
+                              , let through nm i rt = fun nm [("w", named i)] [("", rt)] External Nonpayable
+                                                        [ret (extCall (var "w") f [])] ]
+        <> [ fun "crossSigned" [("w", named "IWideSigned")] [("", intN 16)] External Nonpayable
+               [ret (extCall (var "w") "neg" [])]
+           , fun "crossBytes2" [("w", named "IWideSigned")] [("", bytesN 2)] External Nonpayable
+               [ret (extCall (var "w") "b1" [])]
+           , fun "crossNarrow" [("w", named "IWideNarrow")] [("", uint8)] External Nonpayable
+               [ret (extCall (var "w") "b1" [])] ]
+        <> [ fun n [("t", named "IStaticTarget")] [("", uint256)] External View
+               [ret (extCall (var "t") f [])]
+           | (n, f) <- [("sPush", "doPush"), ("sPop", "doPop"), ("sPopEmpty", "popEmpty"), ("sDelete", "doDelete")] ]
+        <> [ fun "sNested" [("t", named "IStaticTarget"), ("w", named "IWriter")] [("", uint256)] External View
+               [ret (extCall (var "t") "nested" [var "w"])]
+           , fun "sNestedPay" [("t", named "IStaticTarget"), ("p", named "IPayee")] [("", uint256)] External View
+               [ret (extCall (var "t") "nestedPay" [var "p"])]
+           , fun "copy" [("m", named "Mutator")] [("", uint256)] External Pure
+               [ decl (memory (dynArray uint256)) "a" (new uint256 (lit 1))
+               , decl uint256 "r" (extCall (var "m") "mutate" [var "a"])
+               , ret (add (mul (var "a" ! lit 0) (lit 10)) (var "r")) ]
+           , fun "sigNarrow" [("s", named "ISig")] [("", uint256)] External Nonpayable
+               [ret (extCall (var "s") "g" [lit 7])]
+           , fun "sigContract" [("s", named "ISig")] [("", addressT)] External Nonpayable
+               [ret (extCall (var "s") "h" [var "s"])] ] )
+      Nothing
+  ]
+
+-- | tests/minisol/accept/35-external-calls.sol.
+corpusExt :: Sprogram
+corpusExt =
+  [ interface "ICounter"
+      [ extFun "increment" [] [] Nonpayable, extFun "deposit" [] [] Payable
+      , extFun "count" [] [("", uint256)] View ]
+  , contract "Counter"
+      [stateVar Public uint256 "count" Nothing, stateVar Public uint256 "received" Nothing]
+      [ fun "increment" [] [] External Nonpayable [st "count" +=: lit 1]
+      , fun "deposit" [] [] External Payable [st "received" +=: msgValue]
+      , fun "self" [] [("", named "Counter")] External View [ret thisE] ]
+      Nothing
+  , contract "Caller" [stateVar Public (named "ICounter") "target" Nothing]
+      [ fun "bump" [] [("", uint256)] Public Nonpayable
+          [extS (st "target") "increment" [], ret (extCall (st "target") "count" [])]
+      , fun "fund" [] [] Public Payable [extSV (st "target") "deposit" msgValue []]
+      , fun "asContract" [("a", addressT)] [("", uint256)] Public View
+          [ret (extCall (conv (named "ICounter") (var "a")) "count" [])]
+      , fun "asAddress" [] [("", addressT)] Public View [ret (conv addressT (st "target"))]
+      , fun "same" [("a", named "ICounter")] [("", boolT)] Public View [ret (eq (var "a") (st "target"))] ]
+      (Just (ctor [("t", named "ICounter")] [st "target" =: var "t"]))
+  ]
 
 -- * Ether e payable (tests/semantica/test/Ether.t.sol e corpus)
 

@@ -95,13 +95,16 @@ $\sx{Custom}$ (ADR~0014); o incremento 5, as variáveis \kw{constant} e \kw{immu
 (ADR~0015); o incremento 6, os modificadores, expandidos pela elaboração nas formas
 $\sx{mod}$ e $\sx{place}$ (ADR~0016); e o incremento 7, ether e \kw{payable}: saldos,
 transações com valor, \texttt{msg.value}, \texttt{address(this)}, $e.\sx{balance}$,
-\texttt{address payable} e funções e construtor \kw{payable} (ADR~0017). A
+\texttt{address payable} e funções e construtor \kw{payable} (ADR~0017); e o incremento
+8a, as chamadas externas de alto nível: tipos de contrato, interfaces com assinaturas de
+funções, \texttt{this}, a chamada de mensagem com \textsf{trad} e despacho por assinatura,
+o modo estático e a reentrância (ADR~0018). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar pelas chamadas externas (com \texttt{receive}, \texttt{fallback}, \kw{try} e a
-chamada de baixo nível).
+a começar pelo 8b: \texttt{receive}, \texttt{fallback}, \kw{try} e a chamada de baixo
+nível.
 
 \begin{center}
 \small
@@ -117,6 +120,10 @@ heap, \textsf{novo}, \textsf{aloca}, \textsf{prof}, \textsf{carrega}, \textsf{gr
   \texttt{State.v}: \texttt{heap}, \texttt{h\_alloc}, \texttt{alloc\_zero}, \texttt{alloc\_new}, \texttt{alloc\_sv}, \texttt{mem\_sv}, \texttt{load}, \texttt{store}, \texttt{delete} \\
 valores profundos, $\mathsf{trad}$, \textsf{aloca} e \textsf{prof} na fronteira, $\mathsf{prof}_S$ &
   \texttt{State.v}: \texttt{dval}, \texttt{dval\_ok}, \texttt{alloc\_d}, \texttt{alloc\_args}, \texttt{prof}, \texttt{prof\_rets}, \texttt{sv\_prof}, \texttt{dfits} \\
+$\mathsf{enc}$, $\mathsf{dec}$, $\mathsf{trad}$ entre tipos, $\mathsf{can}$, $\mathsf{sig}$ &
+  \texttt{State.v}: \texttt{enc}, \texttt{dec}, \texttt{trad}, \texttt{trad\_l}, \texttt{can}, \texttt{dispatch\_sig} \\
+$\vdash_{\mathsf{msg}}$ (M1--M4), E-Ext, modo estático &
+  \texttt{Semantics.v}: \texttt{msg\_call}, \texttt{ext\_call}, \texttt{static\_block}; \texttt{Interp.v}: \texttt{msg\_c}, \texttt{ext\_c} \\
 $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
   \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos (com S-Mod e S-Placeholder), transações &
@@ -132,7 +139,8 @@ T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
 T2 e completude & \texttt{Completeness.v}: \texttt{exec\_tx\_det}, \texttt{interp\_tx\_complete} \\
 T3 & \texttt{TypeSafety.v}: \texttt{interp\_tx\_safe} \\
 T4 & \texttt{Typecheck.v}: \texttt{typecheck\_correct} \\
-T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
+T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic}, \texttt{msg\_revert\_atomic} \\
+localidade (lema de T3) & \texttt{Locality.v}: \texttt{locality} \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -190,5 +198,27 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
         (\texttt{wf\_state}), o que \textsf{transfere} preserva nas transações válidas;
   \item T2 sai da completude do interpretador, provada na forma ``o resultado vale para todo
         fuel a partir de um certo $n$''.
+  \item o quadro $\Phi$ é um índice dos juízos, e não um parâmetro, porque uma chamada
+        externa executa o chamado noutro quadro; o programa é o parâmetro. A chamada anotada
+        ($\sx{ext}$) traz a assinatura de $f$ segundo o tipo do alvo (tipos dos parâmetros e
+        dos retornos e a mutabilidade), e a forma anotada não tem interfaces. O alvo, o valor
+        (sem a opção, o literal $0$) e os argumentos são uma lista avaliada da esquerda para a
+        direita; pela disciplina de efeitos, a ordem não é observável;
+  \item no modo estático, cada comando que escreve em storage ou emite um evento tem uma
+        regra a mais, que reverte sem dados no ponto da escrita, depois das verificações de
+        \texttt{push} e \texttt{pop} [ExternalCalls: \texttt{test\_staticWrites}];
+  \item as transações continuam com regras próprias (despacho pelo nome e
+        \texttt{dval\_ok}); a chamada de mensagem entre contratos despacha por assinatura
+        canônica e traduz os argumentos com \textsf{trad}. Numa chamada de mensagem, o saldo
+        do destino que deixaria de caber em \texttt{uint256} é tratado como o saldo
+        insuficiente da regra M1 (falha sem dados), o que numa rede real não acontece
+        (ADR~0017);
+  \item numa chamada externa, o chamado só escreve no storage da própria conta, que tem
+        código. T3 usa isso para o quadro do chamador: o storage de um contrato em construção
+        (sem código) não muda durante uma chamada feita pelo construtor. O lema
+        \texttt{locality} prova esse fato sobre o interpretador, sem tipagem;
+  \item a elaboração consulta a interface externa de cada contrato e interface do programa
+        (\texttt{xtable\_of}); tipos nomeados de outro contrato numa assinatura (que exigiriam
+        nomes qualificados) ainda não são aceitos.
 \end{itemize}
 

@@ -136,6 +136,10 @@ Definition mem_ok (t : ty) : bool :=
 Definition wf_lty (t : ty) : bool :=
   match t with TMem t1 => mem_ok t1 | _ => wf_ty t end.
 
+(** Declaração sem inicializador: tipo valor, ou tipo em memória (um objeto
+    novo zerado). *)
+Definition decl0_ok (t : ty) : bool := wf_vty t || (is_mem t && wf_lty t).
+
 Definition ext_only (v : visibility) : bool :=
   match v with External => true | _ => false end.
 
@@ -166,6 +170,9 @@ Fixpoint eff (C : contract) (e : expr) : bool :=
   | ECond e0 e1 e2 => eff C e0 || eff C e1 || eff C e2
   | ECall f args => fun_eff C f || existsb (eff C) args
   | EStruct _ args => existsb (eff C) args
+  | EExt e0 _ _ _ m ev args =>
+      negb (is_static m) || eff C e0 || match ev with Some e1 => eff C e1 | None => false end
+      || existsb (eff C) args
   end.
 
 Fixpoint est (e : expr) : bool :=
@@ -175,7 +182,7 @@ Fixpoint est (e : expr) : bool :=
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EByteAt _ e1 e2 => est e1 && est e2
   | ECond e0 e1 e2 => est e0 && est e1 && est e2
   | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ | ELength _ | ECall _ _
-  | EToMem _ _ | EStruct _ _ | ENew _ _ | EBalance _ => false
+  | EToMem _ _ | EStruct _ _ | ENew _ _ | EBalance _ | EExt _ _ _ _ _ _ _ => false
   end.
 
 (** R-EFFECTS num grupo: no máximo um membro com efeito, e, se houver um,
@@ -197,6 +204,10 @@ Fixpoint effects_ok (C : contract) (e : expr) : bool :=
   | EAnd e1 e2 | EOr e1 e2 => effects_ok C e1 && effects_ok C e2
   | ECond e0 e1 e2 => effects_ok C e0 && effects_ok C e1 && effects_ok C e2
   | ECall _ args | EStruct _ args => group_ok C args && forallb (effects_ok C) args
+  | EExt e0 _ _ _ _ ev args =>
+      group_ok C (e0 :: value_expr ev :: args) && effects_ok C e0
+      && match ev with Some e1 => effects_ok C e1 | None => true end
+      && forallb (effects_ok C) args
   end.
 
 (** R-INDEXED-REF (ADR 0014): se um argumento de [emit] tem efeito, nenhum
@@ -319,6 +330,16 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
 | T_Balance : forall e mu,
     has_type C u G e TAddress mu ->
     has_type C u G (EBalance e) (TUint 256) (mut_join mu MView)
+(** T-Ext: o alvo, o valor (sem a opção, o literal [0]) e os argumentos
+    formam a lista avaliada pela semântica; a opção de valor exige uma função
+    [payable]; o resultado é o único retorno, já em memória. *)
+| T_Ext : forall e0 d f ps rs m ev args t mu,
+    args_typed C u G (e0 :: value_expr ev :: args) (TContract d :: TUint 256 :: ps) mu ->
+    forallb decl0_ok ps = true ->
+    forallb decl0_ok rs = true ->
+    (ev = None \/ m = Payable) ->
+    rs = [t] ->
+    has_type C u G (EExt e0 f ps rs m ev args) t (mut_join mu (mut_of m))
 
 with args_typed (C : contract) (u : bool) (G : tenv)
   : list expr -> list ty -> mut -> Prop :=
@@ -391,9 +412,6 @@ Definition delete_ok (k : lkind) (t : ty) : bool :=
   | KLocal => is_value_type t || is_mem t
   end.
 
-(** Declaração sem inicializador: tipo valor, ou tipo em memória (um objeto
-    novo zerado). *)
-Definition decl0_ok (t : ty) : bool := wf_vty t || (is_mem t && wf_lty t).
 
 (** L-Imut: o alvo é uma variável [immutable]. Imutáveis são tipos valor,
     então só aparecem como alvo inteiro, nunca como raiz de um caminho. *)
@@ -554,6 +572,16 @@ Inductive wt_stmt (P : program) (C : contract)
     k_unck k = false ->
     wt_stmts P C (kplace rs c) G ss G' mu ->
     wt_stmt P C k G (SPlace ss) G mu
+(** S-Do com uma chamada externa: os retornos (no máximo um) são
+    descartados. *)
+| W_Ext : forall k G e0 d f ps rs m ev args mu,
+    args_typed C (k_unck k) G (e0 :: value_expr ev :: args) (TContract d :: TUint 256 :: ps) mu ->
+    forallb decl0_ok ps = true ->
+    forallb decl0_ok rs = true ->
+    (ev = None \/ m = Payable) ->
+    List.length rs <= 1 ->
+    effects_ok C (EExt e0 f ps rs m ev args) = true ->
+    wt_stmt P C k G (SExt e0 f ps rs m ev args) G (mut_join mu (mut_of m))
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -600,6 +628,9 @@ Fixpoint e_uses_value (e : expr) : bool :=
   | EArrIdx e1 e2 => e_uses_value e1 || e_uses_value e2
   | ECond e0 e1 e2 => e_uses_value e0 || e_uses_value e1 || e_uses_value e2
   | ECall _ args | EStruct _ args => existsb e_uses_value args
+  | EExt e0 _ _ _ _ ev args =>
+      e_uses_value e0 || match ev with Some e1 => e_uses_value e1 | None => false end
+      || existsb e_uses_value args
   end.
 
 Definition o_uses_value (o : option expr) : bool :=
@@ -619,6 +650,8 @@ Fixpoint s_uses_value (s : stmt) : bool :=
   | SPush lv o => e_uses_value lv || o_uses_value o
   | SRequireErr e _ args => e_uses_value e || existsb e_uses_value args
   | SMod _ args body => existsb e_uses_value args || existsb s_uses_value body
+  | SExt e0 _ _ _ _ ev args =>
+      e_uses_value e0 || o_uses_value ev || existsb e_uses_value args
   end.
 
 (** F-Fun, item 6, e as funções [payable]: só funções [public] e

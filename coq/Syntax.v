@@ -33,7 +33,12 @@
 
     Incremento 7 da F3b (ADR 0017): ether e [payable]. [address payable]
     ([TAddrPay]), [msg.value], [address(this)], [e.balance], funções e
-    construtor [payable]. *)
+    construtor [payable].
+
+    Incremento 8a da F3b (ADR 0018): tipos de contrato ([TContract D]) e
+    chamadas externas de alto nível ([EExt], [SExt]). A chamada anotada traz a
+    assinatura da função segundo o tipo estático do alvo: os tipos dos
+    parâmetros e dos retornos e a mutabilidade. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -49,6 +54,7 @@ Inductive ty : Type :=
 | TBytes (m : Z)           (** [bytesM]; bem formado se [M ∈ {1, ..., 32}] *)
 | TAddress
 | TAddrPay                 (** [address payable] *)
+| TContract (d : ident)    (** contrato ou interface [D]; o valor é um endereço *)
 | TMapping (k v : ty)      (** só em storage; [k] é tipo valor *)
 | TEnum (e : ident) (n : Z)            (** enum [E] com [n] membros (tipo valor) *)
 | TStruct (s : ident) (fs : list ty)   (** struct [S] com os tipos dos campos *)
@@ -66,6 +72,7 @@ Section TyInd.
   Hypothesis HBytes : forall m, P (TBytes m).
   Hypothesis HAddress : P TAddress.
   Hypothesis HAddrPay : P TAddrPay.
+  Hypothesis HContract : forall dname, P (TContract dname).
   Hypothesis HMapping : forall k v, P k -> P v -> P (TMapping k v).
   Hypothesis HEnum : forall e n, P (TEnum e n).
   Hypothesis HStruct : forall s fs, Forall P fs -> P (TStruct s fs).
@@ -81,6 +88,7 @@ Section TyInd.
     | TBytes m => HBytes m
     | TAddress => HAddress
     | TAddrPay => HAddrPay
+    | TContract dname => HContract dname
     | TMapping k v => HMapping k v (ty_ind' k) (ty_ind' v)
     | TEnum e n => HEnum e n
     | TStruct s fs =>
@@ -117,6 +125,17 @@ Inductive value : Type :=
 
 (** ** Expressões *)
 
+(** Mutabilidade declarada de uma função (necessária já nas expressões: a
+    chamada externa traz a do chamado). *)
+Inductive mutability : Type := Pure | View | Nonpayable | Payable.
+
+Definition is_payable (m : mutability) : bool :=
+  match m with Payable => true | _ => false end.
+
+(** A chamada a uma função [view] ou [pure] usa [STATICCALL]. *)
+Definition is_static (m : mutability) : bool :=
+  match m with Pure | View => true | _ => false end.
+
 Inductive env_var : Type :=
 | EvSender | EvTimestamp | EvNumber | EvPrevrandao
 | EvValue                  (** [msg.value] *)
@@ -152,7 +171,12 @@ Inductive expr : Type :=
 | EToMem (t : ty) (e : expr)        (** cópia para a memória de [e], em storage com tipo [t] *)
 | EStruct (t : ty) (args : list expr)                   (** construtor da struct [t] *)
 | ENew (t : ty) (e : expr)                              (** [new t[](e)] *)
-| EBalance (e : expr).                                  (** [e.balance], [e : address] *)
+| EBalance (e : expr)                                   (** [e.balance], [e : address] *)
+| EExt (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
+    (args : list expr).
+    (** [e0.f{value: ev}(args)]: chamada externa com um retorno; [ps], [rs] e
+        [m] são os parâmetros, os retornos e a mutabilidade de [f] segundo o
+        tipo de [e0] *)
 
 (** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
     são lugares com raiz numa variável (R-LVALUE). *)
@@ -193,18 +217,17 @@ Inductive stmt : Type :=
     (** instância de modificador: liga os parâmetros [ps] aos argumentos e
         executa o corpo, em que o [_] já é um [SPlace]; um [return] no corpo
         encerra só a instância *)
-| SPlace (ss : list stmt).
+| SPlace (ss : list stmt)
     (** o [_] de um modificador: executa o restante da cadeia ([ss]); um
         [return] em [ss] volta para depois do [_] *)
+| SExt (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
+    (args : list expr).
+    (** chamada externa como comando; os retornos são descartados *)
 
 (** ** Declarações *)
 
 Inductive visibility : Type := Public | External | Internal | Private.
 
-Inductive mutability : Type := Pure | View | Nonpayable | Payable.
-
-Definition is_payable (m : mutability) : bool :=
-  match m with Payable => true | _ => false end.
 
 (** [vd_immut]: variável [immutable] (ADR 0015). Constantes não chegam à
     forma anotada: a elaboração as substitui pelas suas expressões. *)
@@ -315,6 +338,8 @@ Section ExprInd.
   Hypothesis HStruct : forall t args, Forall P args -> P (EStruct t args).
   Hypothesis HNew : forall t e, P e -> P (ENew t e).
   Hypothesis HBalance : forall e, P e -> P (EBalance e).
+  Hypothesis HExt : forall e0 f ps rs m ev args, P e0 ->
+    (forall e, ev = Some e -> P e) -> Forall P args -> P (EExt e0 f ps rs m ev args).
 
   Fixpoint expr_ind' (e : expr) : P e :=
     match e with
@@ -350,6 +375,18 @@ Section ExprInd.
               end) args)
     | ENew t e1 => HNew t e1 (expr_ind' e1)
     | EBalance e1 => HBalance e1 (expr_ind' e1)
+    | EExt e0 f ps rs m ev args =>
+        HExt e0 f ps rs m ev args (expr_ind' e0)
+          (match ev as o return (forall e, o = Some e -> P e) with
+           | Some e1 => fun e H => match H in _ = o return match o with Some e' => P e' | None => True end with
+                                   | eq_refl => expr_ind' e1 end
+           | None => fun e H => match H with end
+           end)
+          ((fix go (l : list expr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (expr_ind' a) (go l')
+              end) args)
     end.
 End ExprInd.
 
@@ -376,6 +413,7 @@ Section StmtInd.
   Hypothesis HRequireErr : forall e er args, P (SRequireErr e er args).
   Hypothesis HMod : forall ps args body, Forall P body -> P (SMod ps args body).
   Hypothesis HPlace : forall ss, Forall P ss -> P (SPlace ss).
+  Hypothesis HExt : forall e0 f ps rs m ev args, P (SExt e0 f ps rs m ev args).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -405,5 +443,6 @@ Section StmtInd.
     | SRequireErr e er args => HRequireErr e er args
     | SMod ps args body => HMod ps args body (go body)
     | SPlace ss => HPlace ss (go ss)
+    | SExt e0 f ps rs m ev args => HExt e0 f ps rs m ev args
     end.
 End StmtInd.

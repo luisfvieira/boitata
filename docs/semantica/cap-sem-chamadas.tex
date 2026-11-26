@@ -59,11 +59,24 @@ transferência.
         resultado é $\sx{falha}(\varnothing)$ [\texttt{test\_lowLevel}].
 \end{enumerate}
 
-\noindent Em todos os casos, $\mathit{est}$ é herdado pelo quadro do chamado. Em modo
+\noindent Em todos os casos, $\mathit{est}$ é herdado pelo quadro do chamado, inclusive
+pelas chamadas que ele faz [ExternalCalls: \texttt{test\_staticInherited}]. Em modo
 estático, escritas em storage, eventos e transferências de valor produzem
 $\sx{rev}(\varnothing)$ no quadro em que ocorrem (S-Emit, $\mathsf{grava}$, E-Ext, S-Low)
 [Calls: \texttt{test\_staticCall}, \texttt{test\_staticEmitAndPay}].
-No EVM, isso é uma parada excepcional sem dados de retorno.
+No EVM, isso é uma parada excepcional sem dados de retorno. A escrita falha no ponto em que
+ocorre: \texttt{push}, \texttt{pop} e \kw{delete} também revertem, mas o \texttt{pop} de
+um array vazio dá $\sx{Panic}(\texttt{0x31})$ antes [ExternalCalls:
+\texttt{test\_staticWrites}].
+
+\paragraph{Despacho e reentrância.} A regra M3 procura a função pela assinatura canônica: uma
+interface que declara \texttt{g(uint8)} não alcança \texttt{g(uint256)}, e um parâmetro de
+tipo contrato tem a assinatura de \texttt{address} [ExternalCalls:
+\texttt{test\_signatureMismatch}]. O chamado executa sobre o estado global corrente: ele vê
+as escritas que o chamador fez antes da chamada e pode escrever no chamador por outra
+chamada, e o chamador vê essas escritas depois [ExternalCalls: \texttt{test\_reentrancyState}].
+Os argumentos passam como valores profundos e são alocados no heap vazio do chamado: um
+argumento em memória é copiado [ExternalCalls: \texttt{test\_externalMemoryCopy}].
 
 \subsection{Chamadas de alto nível}
 

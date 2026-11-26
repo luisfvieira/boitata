@@ -124,6 +124,9 @@ data TypeError
   | IllTypedContract String [String]
     -- ^ contrato e as declarações rejeitadas; lista vazia quando o problema
     -- são os nomes dos membros (repetidos ou iguais a um contrato)
+  | InvalidInterfaces [String]
+    -- ^ interfaces mal formadas; lista vazia quando um membro de contrato tem
+    -- o nome de uma interface
   deriving (Eq, Show)
 
 renderTypeError :: TypeError -> String
@@ -134,6 +137,8 @@ renderTypeError (IllTypedContract c []) =
   "contrato " <> c <> ": nomes de membros repetidos ou iguais ao de um contrato"
 renderTypeError (IllTypedContract c ds) = "contrato " <> c <> ": declarações mal tipadas: "
   <> unwords ds
+renderTypeError (InvalidInterfaces []) = "um membro de contrato tem o nome de uma interface"
+renderTypeError (InvalidInterfaces is) = "interfaces mal formadas: " <> unwords is
 
 -- | Cria o mundo vazio para um programa, se ele for bem tipado.
 newWorld :: Program -> Either TypeError World
@@ -153,12 +158,21 @@ newWorld p
       <> [n | e@(MkEvent n _) <- evs, not (checkEvent e)]
       <> [n | e@(MkError n _) <- ers, not (checkError e)]
 
--- | Cria o mundo vazio para um programa na sintaxe concreta: elabora cada
--- contrato (ADR 0010) e cria o mundo com a forma anotada.
+-- | Cria o mundo vazio para um programa na sintaxe concreta: confere as
+-- interfaces (ADR 0018), elabora cada contrato (ADR 0010) com a tabela de
+-- interfaces externas do programa e cria o mundo com a forma anotada. As
+-- interfaces não entram no programa anotado.
 newWorldFromSource :: Sprogram -> Either TypeError World
-newWorldFromSource sp = traverse elab sp >>= newWorld
+newWorldFromSource sp
+  | not (progOk sp) =
+      if length (nub names) /= length names
+        then Left (DuplicateContracts (nub [n | n <- names, length (filter (== n) names) > 1]))
+        else Left (InvalidInterfaces [n | c@(MkSContract n _ _ _ _ _ _ _ _ True) <- sp, not (ifaceOk x c)])
+  | otherwise = traverse elab (filter isContract sp) >>= newWorld
   where
-    elab c@(MkSContract n _ _ vs0 _ _ _ _ _) = case elabContract c of
+    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ <- sp]
+    x = xtableOf sp
+    elab c@(MkSContract n _ _ vs0 _ _ _ _ _ _) = case elabContractIn x c of
       Just c' -> Right c'
       Nothing -> Left (ElaborationFailed n bad)
       where
@@ -166,13 +180,13 @@ newWorldFromSource sp = traverse elab sp >>= newWorld
           | not (constsOk c) = ["tipos"]
           | otherwise = case prepContract c of
               Nothing -> ["constantes ou modificadores"]
-              Just c0@(MkSContract _ _ _ vs fs k _ _ _) -> case header c0 of
+              Just c0@(MkSContract _ _ _ vs fs k _ _ _ _) -> case header x c0 of
                 Nothing -> ["tipos"]
                 Just h ->
-                  [x | v@(MkSVar x _ _ _ _) <- vs0, not (constOk c c0 h v)]
-                  <> [x | v@(MkSVar x _ _ _ _) <- vs, Nothing <- [elabVar c0 h v]]
-                  <> [funLabel f | d@(MkSFun f _ _ _ _ _ _) <- fs, Nothing <- [elabFun c0 h d]]
-                  <> ["constructor" | Just d <- [k], Nothing <- [elabCtor c0 h d]]
+                  [v | d@(MkSVar v _ _ _ _) <- vs0, not (constOk x c c0 h d)]
+                  <> [v | d@(MkSVar v _ _ _ _) <- vs, Nothing <- [elabVar x c0 h d]]
+                  <> [funLabel f | d@(MkSFun f _ _ _ _ _ _) <- fs, Nothing <- [elabFun x c0 h d]]
+                  <> ["constructor" | Just d <- [k], Nothing <- [elabCtor x c0 h d]]
 
 -- | Nome de uma função num erro: a função privada @#m@ que a elaboração
 -- acrescenta para conferir o modificador @m@ (ADR 0016) aparece como ele.

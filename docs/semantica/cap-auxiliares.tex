@@ -152,6 +152,12 @@ decodificador ABI. Consequências confirmadas:
 \begin{itemize}[nosep]
   \item retorno \texttt{uint256} igual a 300, esperado como \texttt{uint8}, falha; o chamador
         reverte [Calls: \texttt{test\_returnDecoding}];
+  \item retorno \texttt{int8} igual a $-1$ esperado como \texttt{uint256} vale $2^{256}-1$, e
+        como \texttt{int16}, $-1$; \texttt{bool} esperado como \texttt{uint256} vale $0$ ou
+        $1$; \texttt{bytes1} esperado como \texttt{uint256} fica alinhado à esquerda, e como
+        \texttt{bytes2}, completado à direita; esperado como \texttt{uint8}, falha; e
+        \texttt{uint256} igual a $2$ esperado como \texttt{bool} falha [ExternalCalls:
+        \texttt{test\_crossTypeDecoding}];
   \item retorno ausente quando se espera um valor falha;
   \item {[}\texttt{test\_argumentDecoding}{]} argumento 5 para um parâmetro enum de 2 membros
         falha no chamado;

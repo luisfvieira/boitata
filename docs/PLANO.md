@@ -177,6 +177,18 @@ das entradas que não são `payable`; `address payable`, `payable(e)`, `msg.valu
 `msg.value`. O invariante de T3 passa a incluir saldos em `uint256`. A API ganha
 `callWith`, `deployWith`, `etherBalance` e `deal`, e o motor PBT gera valores.
 
+**F3b, incremento 8a** ([ADR 0018](decisoes/0018-f3b-chamadas-externas.md)): chamadas externas
+de alto nível. O último incremento do ADR 0006 foi dividido: o 8a traz tipos de contrato,
+interfaces com assinaturas de funções, `this`, a chamada externa (expressão e comando) com
+valor, a chamada de mensagem (despacho por assinatura canônica, tradução ABI com `enc`/`dec`,
+getters), o modo estático e a reentrância; o 8b traz `receive`, `fallback`, `try`/`catch` e a
+chamada de baixo nível. O quadro passa a ser índice dos juízos, e o programa, parâmetro. O
+lema de localidade (`Locality.v`: uma execução só escreve no storage da conta em execução)
+mantém o invariante de T3 com chamadas reentrantes e chamadas feitas por um construtor. A
+elaboração consulta a interface externa de cada contrato e interface do programa. Exemplo
+`examples/Vault.sol`, com um atacante; o motor PBT encontra a reentrância na variante que paga
+antes de debitar.
+
 | Teorema | Arquivo | Enunciado principal |
 |---------|---------|---------------------|
 | 1. Correção do interpretador | `Soundness.v` | `interp_tx_sound` |
@@ -243,7 +255,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F0 Setup | Repo, toolchain (GHC 9.x, cabal, Rocq/Coq + QuickChick, solc, Foundry), CI GitHub Actions (Coq + extração + Haskell); limite de desempenho do M1 | CI verde num "hello world" extraído |
 | F1 Especificação MiniSol | Gramática + regras de tipos | Cobre o escopo da seção 4 |
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
-| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md); elaboração: [ADR 0010](decisoes/0010-elaboracao-rocq.md); storage: [ADR 0011](decisoes/0011-f3b-referencias-storage.md); memória: [ADR 0012](decisoes/0012-f3b-memoria.md); fronteira da ABI: [ADR 0013](decisoes/0013-f3b-abi-valores-profundos.md); eventos e erros: [ADR 0014](decisoes/0014-f3b-eventos-erros.md); constantes e imutáveis: [ADR 0015](decisoes/0015-f3b-constantes-imutaveis.md); modificadores: [ADR 0016](decisoes/0016-f3b-modificadores.md); ether e `payable`: [ADR 0017](decisoes/0017-f3b-ether-payable.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
+| F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md); elaboração: [ADR 0010](decisoes/0010-elaboracao-rocq.md); storage: [ADR 0011](decisoes/0011-f3b-referencias-storage.md); memória: [ADR 0012](decisoes/0012-f3b-memoria.md); fronteira da ABI: [ADR 0013](decisoes/0013-f3b-abi-valores-profundos.md); eventos e erros: [ADR 0014](decisoes/0014-f3b-eventos-erros.md); constantes e imutáveis: [ADR 0015](decisoes/0015-f3b-constantes-imutaveis.md); modificadores: [ADR 0016](decisoes/0016-f3b-modificadores.md); ether e `payable`: [ADR 0017](decisoes/0017-f3b-ether-payable.md); chamadas externas: [ADR 0018](decisoes/0018-f3b-chamadas-externas.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
