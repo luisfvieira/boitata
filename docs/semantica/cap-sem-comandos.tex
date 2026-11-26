@@ -114,10 +114,17 @@ $\sx{cont}$ [Control: \texttt{test\_loops}].
 \inferrule*[right=S-Rev]{\Phi \vdash \langle \rho_m \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{R}} \langle \varepsilon \mid \Sigma' \rangle}{\Phi; \Psi \vdash \langle \sx{revert}(\rho_m) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{rev}(\varepsilon) \mid \rho, \Sigma' \rangle}
 \end{mathpar}
 
-\noindent Em S-Ret com um único retorno, $\vec v$ é o próprio $v$. O juízo $\Downarrow_{\mathsf{R}}$
+\noindent Em S-Ret com um único retorno, $\vec v$ é o próprio $v$. Em S-Emit, os valores
+profundos são tomados no estado $\Sigma_n$, depois de todos os argumentos avaliados
+[Events: \texttt{test\_emitAfterArguments}], com $\theta_i$ o tipo do parâmetro em
+$\lmem$; os eventos ficam no log na ordem de emissão [Events: \texttt{test\_eventOrder}], e
+o construtor também emite [Events: \texttt{test\_constructorEvent}]. Os argumentos de tipo
+referência são copiados por inteiro [Events: \texttt{test\_deepEventArguments}]. O log guarda
+os valores dos parâmetros \kw{indexed}, e não os tópicos do EVM. O juízo $\Downarrow_{\mathsf{R}}$
 avalia a mensagem: $\cdot$ dá $\varnothing$; $\sx{msg}(e)$ dá $\sx{Error}(\beta)$ para
 $e \Downarrow \sx{str}(\beta)$; e $\mathit{er}(\vec e)$ avalia os argumentos e dá
-$\sx{Custom}(\mathsf{sig}(\mathit{er}), \vec d)$. Em S-Req, a mensagem é avaliada \emph{mesmo
+$\sx{Custom}(\mathsf{sig}(\mathit{er}), \vec d)$, com os valores profundos tomados depois de
+todos os argumentos avaliados [Events: \texttt{test\_customErrorAfterArguments}]. Em S-Req, a mensagem é avaliada \emph{mesmo
 quando a condição é verdadeira} [Control: \texttt{test\_requireEvaluatesArguments}].
 $\sx{assert}(e)$ produz $\sx{rev}(\sx{Panic}(\texttt{0x01}))$ quando $e$ é falso
 [Control: \texttt{test\_revertData}]. Um evento emitido em modo estático produz

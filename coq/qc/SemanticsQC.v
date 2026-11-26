@@ -150,6 +150,9 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
                    ret (SAssign (fst tt) v))
              ; (2, c <- e TBool ;; ret (SRequire c (MStr "req")))
              ; (1, c <- e TBool ;; ret (SAssert c))
+             ; (2, a <- e u8 ;; b <- e TBool ;; ret (SEmit "E" [a; b]))
+             ; (1, a <- e u8 ;; ret (SRevertErr "Er" [a]))
+             ; (1, c <- e TBool ;; a <- e u8 ;; ret (SRequireErr c "Er" [a]))
              ; (1, v <- e u8 ;; ret (SReturn (Some v)))
              ; (if calls then 1 else 0, a <- e u8 ;; ret (SCall "g" [a]))
              ; (2 * w, c <- e TBool ;;
@@ -181,7 +184,9 @@ Definition gen_contract : G contract :=
     ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None ]
     [ mkFun "g" [("p", u8)] [("q", u8)] Internal Nonpayable bg
     ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Nonpayable bf ]
-    None).
+    None
+    [ mkEvent "E" [(u8, true); (TBool, false)] ]
+    [ mkError "Er" [u8] ]).
 
 #[local] Instance show_contract : Show contract :=
   {| show := fun c => "<contrato " ++ c_name c ++ ">" |}.
@@ -202,9 +207,9 @@ Definition prop_safe (C : contract) (a : Z) (c : bool) : Checker :=
   let P := [C] in
   typecheck P ==>
     (match deploy P 50 with
-    | Ok (TxSuccess _, sg) =>
+    | Ok (TxSuccess _ _, sg) =>
         collect (match call_f P 300 sg (a mod 256) c with
-                 | Ok (TxSuccess _, _) => "sucesso"
+                 | Ok (TxSuccess _ _, _) => "sucesso"
                  | Ok (TxReverted _, _) => "revert"
                  | Ok (TxInvalid, _) => "inválida"
                  | OutOfFuel => "OutOfFuel"
@@ -239,19 +244,29 @@ Fixpoint dval_eqb (d1 d2 : dval) : bool :=
   | _, _ => false
   end.
 
+Definition dvals_eqb (ds1 ds2 : list dval) : bool :=
+  (List.length ds1 =? List.length ds2)%nat
+  && forallb (fun p => dval_eqb (fst p) (snd p)) (combine ds1 ds2).
+
 Definition revdata_eqb (e1 e2 : revdata) : bool :=
   match e1, e2 with
   | RNone, RNone => true
   | RError s1, RError s2 => String.eqb s1 s2
   | RPanic c1, RPanic c2 => Z.eqb c1 c2
+  | RCustom s1 ds1, RCustom s2 ds2 => String.eqb s1 s2 && dvals_eqb ds1 ds2
   | _, _ => false
   end.
 
+Definition log_eqb (l1 l2 : list log_entry) : bool :=
+  (List.length l1 =? List.length l2)%nat
+  && forallb (fun p => Z.eqb (log_addr (fst p)) (log_addr (snd p))
+                       && String.eqb (log_event (fst p)) (log_event (snd p))
+                       && dvals_eqb (log_args (fst p)) (log_args (snd p)))
+       (combine l1 l2).
+
 Definition txres_eqb (r1 r2 : tx_result) : bool :=
   match r1, r2 with
-  | TxSuccess vs1, TxSuccess vs2 =>
-      (List.length vs1 =? List.length vs2)%nat && forallb (fun p => dval_eqb (fst p) (snd p))
-                                                   (combine vs1 vs2)
+  | TxSuccess vs1 l1, TxSuccess vs2 l2 => dvals_eqb vs1 vs2 && log_eqb l1 l2
   | TxReverted e1, TxReverted e2 => revdata_eqb e1 e2
   | TxInvalid, TxInvalid => true
   | _, _ => false
@@ -274,7 +289,7 @@ Definition prop_fuel_mono (C : contract) (a : Z) (c : bool) (k : nat) : Checker 
   let P := [C] in
   typecheck P ==>
     (match deploy P 50 with
-    | Ok (TxSuccess _, sg) =>
+    | Ok (TxSuccess _ _, sg) =>
         let n := 40%nat in
         match call_f P n sg (a mod 256) c, call_f P (n + k) sg (a mod 256) c with
         | Ok (r1, s1), Ok (r2, s2) =>

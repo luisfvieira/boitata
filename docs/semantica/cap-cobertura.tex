@@ -24,9 +24,9 @@ visibilidade & T-Call, T-Ext, F-Fun (2) & \texttt{10-visibility} \\
 mutabilidade (\kw{view}/\kw{pure}/\kw{payable}) & $\mu$, F-Fun (5) & \texttt{11-mutability} \\
 \kw{constructor} & F-Ctor & \texttt{12-constructor-}\allowbreak\texttt{modifiers} \\
 modificadores & F-Mod, F-Fun (3) & \texttt{12} \\
-\texttt{require}/\texttt{revert}/\texttt{assert}, erros customizados & S-Req, S-Rev, S-Assert, M-* & \texttt{13-errors} \\
+\texttt{require}/\texttt{revert}/\texttt{assert}, erros customizados & S-Req, S-Rev, S-Assert, M-* & \texttt{13-errors}, \texttt{31-events-errors} \\
 \kw{unchecked} & S-Unck & \texttt{14-unchecked} \\
-eventos e \kw{emit} & S-Emit & \texttt{15-events} \\
+eventos e \kw{emit} & S-Emit, \rref{R-INDEXED-REF} & \texttt{15-events}, \texttt{31} \\
 \texttt{msg.sender}, \texttt{msg.value}, \texttt{block.timestamp}, \texttt{block.number}, \texttt{block.prevrandao} & T-Amb, F-Fun (6) & \texttt{16-environ\-ment} \\
 saldos em ether & T-Bal, T-Ext (valor), S-Low & \texttt{03}, \texttt{16}, \texttt{18} \\
 chamadas externas entre contratos & T-Ext, $\mathcal{X}_D$, getters & \texttt{17-external-calls} \\
@@ -97,11 +97,13 @@ identificador & recurso \\
   \item \textbf{F3b.} A F3 formalizou o fragmento do marco M1 (seção~\ref{sec:rocq}), e o
         primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009), o
         incremento 3a, arrays, structs e enums em storage (ADR~0011), o 3b, a memória
-        (ADR~0012), e o 3c, os valores profundos na fronteira da ABI (ADR~0013). O
+        (ADR~0012), o 3c, os valores profundos na fronteira da ABI (ADR~0013), e o 4, os
+        eventos e os erros customizados (ADR~0014). O
         restante entra em incrementos, na ordem do ADR~0006. A elaboração da forma concreta
         para a anotada está em Rocq (ADR~0010), e cada incremento seguinte a estende.
-        $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada, e funções com mais de
-        um retorno esperam as tuplas.
+        $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada, funções com mais de
+        um retorno esperam as tuplas, e eventos e erros de nível de arquivo ou qualificados
+        esperam as declarações de nível de arquivo.
   \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
         (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os

@@ -270,7 +270,10 @@ valores padrão no caso de retornos sem nome.
 \inferrule*[right=M-Erro]{\mathit{er}(\tau_1, \dots, \tau_n) \text{ visível} \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \locd{\tau_i}{\lmem}}{\Gamma \vdash \mathit{er}(e_1, \dots, e_n) \mathrel{\triangleright} \textstyle\bigsqcup_i \mu_i}
 \end{mathpar}
 
-\noindent Eventos e erros de outra interface ou contrato são referidos pelo nome qualificado
+\noindent S-Emit exige também \rref{R-INDEXED-REF}: com um argumento com efeito, os demais
+argumentos não correspondem a parâmetros \kw{indexed} de tipo referência. \kw{emit} só se
+aplica a eventos (\texttt{type/emit-error}), e emitir em função \kw{view} é erro
+(\texttt{type/view-emits}). Eventos e erros de outra interface ou contrato são referidos pelo nome qualificado
 (\texttt{emit I.T(\dots)}); o nome sem qualificação não é visível fora da declaração, como no
 \texttt{solc}. Emitir um evento é $\mmut$. Em \texttt{require}, \emph{todos} os argumentos são
 avaliados mesmo quando a condição é verdadeira, inclusive os de um erro customizado
@@ -357,7 +360,8 @@ $\mathit{vis} \in \{\sx{public}, \sx{internal}, \sx{private}\}$, é bem tipada q
 
 \paragraph{F-Contrato.} Um contrato é bem tipado quando cada membro é bem tipado e todos os
 nomes declarados nele (variáveis, funções, modificadores, structs, enums, eventos e erros)
-são distintos entre si e dos nomes de nível de arquivo. Não há sobrecarga de funções nem de
+são distintos entre si e dos nomes de nível de arquivo (\texttt{type/event-function-same-name},
+\texttt{type/event-error-same-name}). Não há sobrecarga de funções nem de
 eventos (\rref{R-OVERLOAD}). Daí decorre que o getter de uma variável \kw{public} não colide
 com nenhuma função.
 
@@ -368,6 +372,7 @@ construtor, modificadores, \texttt{receive} ou \texttt{fallback}
 
 \paragraph{F-Programa.} Um programa é bem tipado quando os nomes de nível de arquivo são
 distintos, os tipos são bem formados (seção~\ref{sec:boa-formacao}), cada evento tem no
-máximo três parâmetros \kw{indexed}, parâmetros de eventos e erros são admissíveis em
-$\lmem$, cada contrato e interface é bem tipado e o programa satisfaz a disciplina de efeitos
+máximo três parâmetros \kw{indexed} (\texttt{type/four-indexed}), parâmetros de eventos e
+erros são admissíveis em $\lmem$ (sem mapeamentos: \texttt{type/event-param-mapping},
+\texttt{type/error-param-mapping}), cada contrato e interface é bem tipado e o programa satisfaz a disciplina de efeitos
 (seção~\ref{sec:disciplina}).

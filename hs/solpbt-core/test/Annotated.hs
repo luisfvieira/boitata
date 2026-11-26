@@ -25,7 +25,7 @@ elabExampleTests =
       ]
   ]
   where
-    name (MkSContract n _ _ _ _ _) = "elaboração de " <> n
+    name (MkSContract n _ _ _ _ _ _ _) = "elaboração de " <> n
 
 uintMax :: Integer
 uintMax = 2 ^ (256 :: Int) - 1
@@ -96,7 +96,7 @@ typecheckTests =
         (IllTypedContract "MyTokenM1" [])
   ]
   where
-    withFuns fds = case myTokenM1 of MkContract n vs fs c -> MkContract n vs (fs ++ fds) c
+    withFuns fds = case myTokenM1 of MkContract n vs fs c evs ers -> MkContract n vs (fs ++ fds) c evs ers
     withFun fd = withFuns [fd]
     assertRight (Right _) = pure ()
     assertRight (Left e) = assertFailure (renderTypeError e)

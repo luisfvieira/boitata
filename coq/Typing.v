@@ -186,14 +186,25 @@ Fixpoint effects_ok (C : contract) (e : expr) : bool :=
   | ECall _ args | EStruct _ args => group_ok C args && forallb (effects_ok C) args
   end.
 
+(** R-INDEXED-REF (ADR 0014): se um argumento de [emit] tem efeito, nenhum
+    outro argumento corresponde a um parâmetro [indexed] de tipo referência.
+    O gerador legado calcula o hash desses argumentos antes de avaliar os
+    demais, e o via-IR depois ([test_indexedReferenceTopic]). *)
+Definition indexed_ref (p : ty * bool) : bool := snd p && negb (is_value_type (fst p)).
+
+Definition indexed_ok (C : contract) (ps : list (ty * bool)) (args : list expr) : bool :=
+  Nat.eqb (List.length (filter (eff C) args)) 0
+  || forallb (fun pe => negb (indexed_ref (fst pe)) || eff C (snd pe)) (combine ps args).
+
 (** ** Nomes (R-SHADOW e F-Contrato)
 
     Um nome declarado dentro de um contrato não pode coincidir com variáveis
     de estado, funções ou contratos do programa. *)
 Definition name_free (P : program) (C : contract) (x : ident) : bool :=
-  match find_var (c_vars C) x, find_fun (c_funs C) x, find_contract P x with
-  | None, None, None => true
-  | _, _, _ => false
+  match find_var (c_vars C) x, find_fun (c_funs C) x, find_contract P x,
+        find_event (c_events C) x, find_error (c_errors C) x with
+  | None, None, None, None, None => true
+  | _, _, _, _, _ => false
   end.
 
 Definition fresh (P : program) (C : contract) (G : tenv) (x : ident) : Prop :=
@@ -466,6 +477,30 @@ Inductive wt_stmt (P : program) (C : contract)
 | W_Pop : forall k G lv et kd mu,
     lv_type C (k_unck k) G lv (TDArray et) kd mu ->
     wt_stmt P C k G (SPop lv) G (mut_join mu MMut)
+(** S-Emit: emitir um evento é [mut]. Os argumentos formam um grupo
+    (R-EFFECTS) e respeitam R-INDEXED-REF. *)
+| W_Emit : forall k G ev args ed mu,
+    find_event (c_events C) ev = Some ed ->
+    args_typed C (k_unck k) G args (map fst (ev_params ed)) mu ->
+    group_ok C args = true ->
+    forallb (effects_ok C) args = true ->
+    indexed_ok C (ev_params ed) args = true ->
+    wt_stmt P C k G (SEmit ev args) G (mut_join mu MMut)
+(** S-Rev e S-Req com erro customizado (M-Erro). Em [require], a condição e
+    os argumentos formam um grupo. *)
+| W_RevertErr : forall k G er args ed mu,
+    find_error (c_errors C) er = Some ed ->
+    args_typed C (k_unck k) G args (er_params ed) mu ->
+    group_ok C args = true ->
+    forallb (effects_ok C) args = true ->
+    wt_stmt P C k G (SRevertErr er args) G mu
+| W_RequireErr : forall k G e er args ed mu1 mu2,
+    has_type C (k_unck k) G e TBool mu1 ->
+    find_error (c_errors C) er = Some ed ->
+    args_typed C (k_unck k) G args (er_params ed) mu2 ->
+    group_ok C (e :: args) = true ->
+    forallb (effects_ok C) (e :: args) = true ->
+    wt_stmt P C k G (SRequireErr e er args) G (mut_join mu1 mu2)
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -549,15 +584,28 @@ Definition wt_var (C : contract) (vd : var_decl) : Prop :=
   end.
 
 Definition member_names (C : contract) : list ident :=
-  map vd_name (c_vars C) ++ map fd_name (c_funs C).
+  map vd_name (c_vars C) ++ map fd_name (c_funs C)
+  ++ map ev_name (c_events C) ++ map er_name (c_errors C).
 
-(** F-Contrato: membros com nomes distintos entre si (sem sobrecarga,
-    R-OVERLOAD) e distintos dos nomes de contratos. *)
+(** Eventos e erros (ADR 0014): parâmetros de tipo valor ou referências em
+    memória sem mapeamentos, e no máximo três parâmetros [indexed]
+    ([type/four-indexed], [type/event-param-mapping]). *)
+Definition wt_event (ed : event_decl) : Prop :=
+  Forall (fun p => decl0_ok (fst p) = true) (ev_params ed) /\
+  List.length (filter snd (ev_params ed)) <= 3.
+
+Definition wt_error (ed : error_decl) : Prop :=
+  Forall (fun t => decl0_ok t = true) (er_params ed).
+
+(** F-Contrato: membros (inclusive eventos e erros) com nomes distintos entre
+    si (sem sobrecarga, R-OVERLOAD) e distintos dos nomes de contratos. *)
 Definition wt_contract (P : program) (C : contract) : Prop :=
   NoDup (member_names C) /\
   Forall (fun x => find_contract P x = None) (member_names C) /\
   Forall (wt_var C) (c_vars C) /\
   Forall (wt_fun P C) (c_funs C) /\
+  Forall wt_event (c_events C) /\
+  Forall wt_error (c_errors C) /\
   match c_ctor C with
   | None => True
   | Some cd => wt_ctor P C cd

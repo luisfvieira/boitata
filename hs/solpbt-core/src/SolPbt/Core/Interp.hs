@@ -23,6 +23,8 @@ module SolPbt.Core.Interp
   , E.Var_decl (..)
   , E.Fun_decl (..)
   , E.Ctor_decl (..)
+  , E.Event_decl (..)
+  , E.Error_decl (..)
   , E.Contract (..)
   , E.Program
     -- * Sintaxe concreta e elaboração (@coq/Surface.v@, @coq/Elab.v@)
@@ -34,6 +36,8 @@ module SolPbt.Core.Interp
   , E.Sctor_decl (..)
   , E.Sstruct_decl (..)
   , E.Senum_decl (..)
+  , E.Sevent_decl (..)
+  , E.Serror_decl (..)
   , E.Scontract (..)
   , E.Sprogram
   , elaborate
@@ -46,6 +50,7 @@ module SolPbt.Core.Interp
   , resolveTy
     -- * Estado e transações (@coq/State.v@)
   , E.Dval (..)
+  , E.Log_entry (..)
   , E.Revdata (..)
   , E.Xres (..)
   , E.Block (..)
@@ -70,6 +75,8 @@ module SolPbt.Core.Interp
   , checkVar
   , checkFun
   , checkCtor
+  , checkEvent
+  , checkError
     -- * Aritmética (@coq/Values.v@)
   , evalBinop
   , evalUnop
@@ -94,6 +101,8 @@ deriving instance Eq E.Value
 deriving instance Show E.Value
 deriving instance Eq E.Dval
 deriving instance Show E.Dval
+deriving instance Eq E.Log_entry
+deriving instance Show E.Log_entry
 deriving instance Eq E.Revdata
 deriving instance Show E.Revdata
 deriving instance Eq E.Tx_result
@@ -124,6 +133,10 @@ deriving instance Eq E.Fun_decl
 deriving instance Show E.Fun_decl
 deriving instance Eq E.Ctor_decl
 deriving instance Show E.Ctor_decl
+deriving instance Eq E.Event_decl
+deriving instance Show E.Event_decl
+deriving instance Eq E.Error_decl
+deriving instance Show E.Error_decl
 deriving instance Eq E.Contract
 deriving instance Show E.Contract
 deriving instance Eq E.Sty
@@ -142,6 +155,10 @@ deriving instance Eq E.Sfun_decl
 deriving instance Show E.Sfun_decl
 deriving instance Eq E.Sctor_decl
 deriving instance Show E.Sctor_decl
+deriving instance Eq E.Sevent_decl
+deriving instance Show E.Sevent_decl
+deriving instance Eq E.Serror_decl
+deriving instance Show E.Serror_decl
 deriving instance Eq E.Scontract
 deriving instance Show E.Scontract
 deriving instance Eq a => Eq (E.Xres a)
@@ -218,6 +235,12 @@ checkFun = E.check_fun
 
 checkCtor :: E.Program -> E.Contract -> E.Ctor_decl -> Bool
 checkCtor = E.check_ctor
+
+checkEvent :: E.Event_decl -> Bool
+checkEvent = E.check_event
+
+checkError :: E.Error_decl -> Bool
+checkError = E.check_error
 
 -- | Lê o valor de storage da variável @s@ do contrato em @addr@, seguindo
 -- os seletores (chaves de mapeamento já codificadas, campos e índices).

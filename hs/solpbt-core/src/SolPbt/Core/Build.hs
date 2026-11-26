@@ -82,6 +82,9 @@ module SolPbt.Core.Build
   , require
   , requireMsg
   , revertMsg
+  , emit
+  , revertE
+  , requireE
   , assert
   , delete
   , push
@@ -95,6 +98,9 @@ module SolPbt.Core.Build
   , contractT
   , struct
   , enum
+  , event
+  , customError
+  , withEvents
     -- * Elaboração
   , elaborated
   ) where
@@ -281,6 +287,18 @@ requireMsg c m = SsRequire c (MStr m)
 revertMsg :: String -> Sstmt
 revertMsg = SsRevert . MStr
 
+-- | @emit E(args)@.
+emit :: String -> [Sexpr] -> Sstmt
+emit = SsEmit
+
+-- | @revert E(args)@, com @E@ um erro customizado.
+revertE :: String -> [Sexpr] -> Sstmt
+revertE = SsRevertErr
+
+-- | @require(c, E(args))@: os argumentos são avaliados mesmo quando @c@ vale.
+requireE :: Sexpr -> String -> [Sexpr] -> Sstmt
+requireE = SsRequireErr
+
 assert :: Sexpr -> Sstmt
 assert = SsAssert
 
@@ -309,14 +327,29 @@ fun = MkSFun
 ctor :: [(String, Sty)] -> [Sstmt] -> Sctor_decl
 ctor = MkSCtor
 
--- | Contrato sem declarações de tipos.
+-- | Contrato sem declarações de tipos, eventos nem erros.
 contract :: String -> [Svar_decl] -> [Sfun_decl] -> Maybe Sctor_decl -> Scontract
-contract n = MkSContract n [] []
+contract n vs fs k = MkSContract n [] [] vs fs k [] []
 
 -- | Contrato com structs e enums.
 contractT :: String -> [Sstruct_decl] -> [Senum_decl] -> [Svar_decl] -> [Sfun_decl]
           -> Maybe Sctor_decl -> Scontract
-contractT = MkSContract
+contractT n ss es vs fs k = MkSContract n ss es vs fs k [] []
+
+-- | Acrescenta eventos e erros customizados a um contrato.
+withEvents :: [Sevent_decl] -> [Serror_decl] -> Scontract -> Scontract
+withEvents evs ers (MkSContract n ss es vs fs k evs0 ers0) =
+  MkSContract n ss es vs fs k (evs0 <> evs) (ers0 <> ers)
+
+-- | @event E(T1 [indexed], ...)@: cada parâmetro com o tipo e a marca
+-- @indexed@. Parâmetros não indicam localização (tipos referência são
+-- tratados como memória).
+event :: String -> [(Sty, Bool)] -> Sevent_decl
+event = MkSEvent
+
+-- | @error E(T1, ...)@.
+customError :: String -> [Sty] -> Serror_decl
+customError = MkSError
 
 -- | @struct S { T1 f1; ... }@ e @enum E { V1, ... }@.
 struct :: String -> [(String, Sty)] -> Sstruct_decl
@@ -333,4 +366,4 @@ elaborated c = case elabContract c of
   Just c' -> c'
   Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
   where
-    MkSContract name _ _ _ _ _ = c
+    MkSContract name _ _ _ _ _ _ _ = c

@@ -20,13 +20,15 @@ Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 n
   literais e o tipo comum e insere as conversões implícitas
   ([ADR 0010](docs/decisoes/0010-elaboracao-rocq.md)), arrays, structs e enums em storage
   ([ADR 0011](docs/decisoes/0011-f3b-referencias-storage.md)), a memória
-  ([ADR 0012](docs/decisoes/0012-f3b-memoria.md)) e structs e arrays como argumentos e
-  retornos de transações ([ADR 0013](docs/decisoes/0013-f3b-abi-valores-profundos.md)).
+  ([ADR 0012](docs/decisoes/0012-f3b-memoria.md)), structs e arrays como argumentos e
+  retornos de transações ([ADR 0013](docs/decisoes/0013-f3b-abi-valores-profundos.md)) e
+  eventos e erros customizados ([ADR 0014](docs/decisoes/0014-f3b-eventos-erros.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
   [`AdoptionM1`](examples/AdoptionM1.sol), [`ValueTypes`](examples/ValueTypes.sol),
-  [`Registry`](examples/Registry.sol), [`Ledger`](examples/Ledger.sol) e
-  [`Payroll`](examples/Payroll.sol), com os resultados confirmados no EVM.
+  [`Registry`](examples/Registry.sol), [`Ledger`](examples/Ledger.sol),
+  [`Payroll`](examples/Payroll.sol) e [`Catalog`](examples/Catalog.sol), com os resultados
+  confirmados no EVM.
 - O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e

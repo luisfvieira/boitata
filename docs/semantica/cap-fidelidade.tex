@@ -89,12 +89,14 @@ incremento 3b, a memória: o heap, locais e parâmetros de funções internas em
 construtores de struct, $\sx{newarr}$ e cópias entre storage e memória (ADR~0012); e o
 incremento 3c, os valores profundos na fronteira da ABI: parâmetros e retornos de tipo
 referência em funções públicas e no construtor, e getters que devolvem um campo struct
-(ADR~0013). A
+(ADR~0013); e o incremento 4, os eventos e os erros customizados declarados no contrato,
+com \kw{emit}, \texttt{revert E(\dots)}, \texttt{require(c, E(\dots))}, o log e
+$\sx{Custom}$ (ADR~0014). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar por eventos e erros customizados.
+a começar por \kw{constant} e \kw{immutable}.
 
 \begin{center}
 \small
@@ -114,7 +116,9 @@ $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\maths
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos, transações &
   \texttt{Semantics.v}: \texttt{eval\_expr}, \texttt{eval\_place}, \texttt{call\_fun}, \texttt{exec\_stmt}, \texttt{exec\_tx} \\
 interpretador com fuel & \texttt{Interp.v}: \texttt{eval\_e}, \texttt{exec\_s}, \texttt{interp\_tx} \\
-regras T-*, L-*, S-*, F-*, R-EFFECTS, R-SHADOW & \texttt{Typing.v} \\
+log, S-Emit, $\sx{Custom}$, $\mathsf{sig}$ &
+  \texttt{State.v}: \texttt{log\_entry}, \texttt{ms\_log}, \texttt{prof\_args}; \texttt{Values.v}: \texttt{RCustom}, \texttt{err\_sig} \\
+regras T-*, L-*, S-*, F-*, R-EFFECTS, R-INDEXED-REF, R-SHADOW & \texttt{Typing.v} \\
 type checker & \texttt{Typecheck.v}: \texttt{typecheck} \\
 sintaxe concreta, elaboração, $\mob$, $\convi$, $\ct$, literais & \texttt{Surface.v}; \texttt{Elab.v}: \texttt{elab\_e}, \texttt{elab\_s}, \texttt{elaborate}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
 T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
@@ -152,6 +156,12 @@ T5 & \texttt{Properties.v}: \texttt{tx\_revert\_atomic} \\
         deles; a ordem da alocação não é observável, porque os endereços de memória não são;
   \item $\mathsf{prof}$ e $\mathsf{prof}_S$ são totais (\texttt{prof}, \texttt{sv\_prof}):
         fora dos estados bem formados, que T3 garante, o resultado é irrelevante;
+  \item o log $L$ do estado global é a concatenação dos logs das transações bem-sucedidas:
+        o estado dos juízos guarda o log da transação (\texttt{ms\_log}), e
+        \texttt{TxSuccess} o devolve com os retornos; a API de execução acumula $L$. Uma
+        transação revertida não devolve log, o que é a atomicidade de T5 para $L$;
+  \item emitir um evento ou reverter com um erro customizado custa o tamanho dos valores
+        profundos, checado com \texttt{dfits}, como o retorno de uma transação;
   \item o esquema de propagação de revert vira uma regra por premissa que pode reverter, e
         \texttt{require}/\texttt{assert} têm uma regra para cada valor da condição;
   \item o corpo de funções e construtores é uma lista de comandos, executada como bloco;

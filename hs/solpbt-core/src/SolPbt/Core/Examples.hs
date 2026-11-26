@@ -14,6 +14,7 @@ module SolPbt.Core.Examples
   , registry
   , ledger
   , payroll
+  , catalog
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -28,13 +29,15 @@ module SolPbt.Core.Examples
   , ledgerSource
     -- ** Valores profundos na fronteira ABI (incremento 3c da F3b)
   , payrollSource
+    -- ** Eventos e erros customizados (incremento 4 da F3b)
+  , catalogSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
 myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger,
-  payroll :: Contract
+  payroll, catalog :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
@@ -43,6 +46,7 @@ valueTypes = elaborated valueTypesSource
 registry = elaborated registrySource
 ledger = elaborated ledgerSource
 payroll = elaborated payrollSource
+catalog = elaborated catalogSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -346,4 +350,61 @@ payrollSource = contractT "Payroll"
   (Just (ctor [("first", memory payment)] [ callS "pay" [var "first"] ]))
   where
     payment = named "Payment"
+    u64 = uintN 64
+
+-- | @examples/Catalog.sol@: eventos com structs e arrays (um array indexed),
+-- um evento no construtor, erros customizados com struct e @require@ com erro
+-- customizado.
+catalogSource :: Scontract
+catalogSource = withEvents
+  [ event "Created" [(addressT, True), (u64, False)]
+  , event "Registered" [(addressT, True), (u32, True), (entry, False)]
+  , event "Batch" [(dynArray u32, True), (u64, False)]
+  ]
+  [ customError "TooLarge" [entry, u64]
+  , customError "Unknown" [u32]
+  , customError "NotOwner" [addressT, addressT]
+  ]
+  $ contractT "Catalog"
+  [ struct "Entry" [("owner", addressT), ("value", u64)] ]
+  []
+  [ stateVar Public u64 "limit" Nothing
+  , stateVar Public u32 "count" Nothing
+  , stateVar Public (mapping u32 entry) "entries" Nothing
+  ]
+  [ fun "register" [("value", u64)] [("id", u32)] Public Nonpayable
+      [ decl (memory entry) "e" (structE "Entry" [sender, var "value"])
+      , ifThen (gt (var "value") (st "limit")) [revertE "TooLarge" [var "e", st "limit"]]
+      , st "count" +=: lit 1
+      , var "id" =: st "count"
+      , st "entries" ! var "id" =: var "e"
+      , emit "Registered" [sender, var "id", var "e"]
+      ]
+  , fun "update" [("id", u32), ("value", u64)] [] Public Nonpayable
+      [ decl entry "e" (st "entries" ! var "id")
+      , requireE (ne (field (var "e") "owner") addressZero) "Unknown" [var "id"]
+      , requireE (eq (field (var "e") "owner") sender) "NotOwner"
+          [sender, field (var "e") "owner"]
+      , field (var "e") "value" =: var "value"
+      , emit "Registered" [sender, var "id", var "e"]
+      ]
+  , fun "registerMany" [("values", memory (dynArray u64))] [("total", u64)] Public Nonpayable
+      [ decl (memory (dynArray u32)) "ids" (new u32 (lengthE (var "values")))
+      , decl uint256 "i" (lit 0)
+      , while (lt (var "i") (lengthE (var "values")))
+          [ decl u32 "id" (callE "register" [var "values" ! var "i"])
+          , var "ids" ! var "i" =: var "id"
+          , var "total" +=: var "values" ! var "i"
+          , var "i" +=: lit 1
+          ]
+      , emit "Batch" [var "ids", var "total"]
+      ]
+  ]
+  (Just (ctor [("limit_", u64)]
+    [ st "limit" =: var "limit_"
+    , emit "Created" [sender, var "limit_"]
+    ]))
+  where
+    entry = named "Entry"
+    u32 = uintN 32
     u64 = uintN 64

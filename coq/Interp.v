@@ -155,7 +155,7 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
             opt! sv := read_storage (ms_st sg1) (fr_this F) s ks in
             if afford n (sv_cost t sv) then
               match alloc_sv t sv (ms_heap sg1) with
-              | Some (v, h') => Ok (XOk v, mkMS h' (ms_st sg1))
+              | Some (v, h') => Ok (XOk v, mkMS h' (ms_st sg1) (ms_log sg1))
               | None => Stuck
               end
             else OutOfFuel
@@ -167,7 +167,7 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
         | (XRev err, sg1) => Ok (XRev err, sg1)
         | (XOk vs, sg1) =>
             match h_alloc (HObj t vs) (ms_heap sg1) with
-            | (r0, h') => Ok (XOk (VRef r0), mkMS h' (ms_st sg1))
+            | (r0, h') => Ok (XOk (VRef r0), mkMS h' (ms_st sg1) (ms_log sg1))
             end
         end
     | ENew t e1 =>
@@ -178,7 +178,7 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
             if alloc_ok k then
               if afford n (new_cost t k) then
                 match alloc_new t k (ms_heap sg1) with
-                | (v, h') => Ok (XOk v, mkMS h' (ms_st sg1))
+                | (v, h') => Ok (XOk v, mkMS h' (ms_st sg1) (ms_log sg1))
                 end
               else OutOfFuel
             else Ok (XRev (RPanic panic_alloc), sg1)
@@ -277,7 +277,7 @@ with call (fuel : nat) (F : frame) (sg : mstate) (f : ident) (vs : list value)
     if afford n (rets_cost (fd_rets fd)) then
     opt! p := init_locals (fd_params fd) (fd_rets fd) vs (ms_heap sg) in
     let (rho0, h0) := p in
-    let! r := exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg)) (SBlock (fd_body fd)) in
+    let! r := exec_s n F (map fst (fd_rets fd)) rho0 (mkMS h0 (ms_st sg) (ms_log sg)) (SBlock (fd_body fd)) in
     match r with
     | (ONorm, rhof, sg') | (ORet, rhof, sg') =>
         opt! rets := get_rets rhof (fd_rets fd) in Ok (XOk rets, sg')
@@ -296,7 +296,7 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
     | SDecl t x None =>
         if afford n (local_cost t) then
           match local_zero t (ms_heap sg) with
-          | (v, h') => Ok (ONorm, SMap.set rho x v, mkMS h' (ms_st sg))
+          | (v, h') => Ok (ONorm, SMap.set rho x v, mkMS h' (ms_st sg) (ms_log sg))
           end
         else OutOfFuel
     | SDecl _ x (Some e) =>
@@ -381,6 +381,43 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
         | (XOk _, _) => Stuck
         end
     | SRevert m => Ok (ORev (msg_data m), rho, sg)
+    | SEmit ev args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk vs, sg1) =>
+            opt! ed := find_event (c_events (fr_contract F)) ev in
+            let ds := prof_args (ms_heap sg1) (map fst (ev_params ed)) vs in
+            if dfits ds (Z.of_nat n) then Ok (ONorm, rho, emit_log sg1 (fr_this F) ev ds)
+            else OutOfFuel
+        end
+    | SRevertErr er args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk vs, sg1) =>
+            opt! ed := find_error (c_errors (fr_contract F)) er in
+            let ds := prof_args (ms_heap sg1) (er_params ed) vs in
+            if dfits ds (Z.of_nat n) then Ok (ORev (RCustom (err_sig ed) ds), rho, sg1)
+            else OutOfFuel
+        end
+    | SRequireErr e er args =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk (VBool b), sg1) =>
+            let! r2 := eval_l n F rho sg1 args in
+            match r2 with
+            | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+            | (XOk vs, sg2) =>
+                if b then Ok (ONorm, rho, sg2) else
+                opt! ed := find_error (c_errors (fr_contract F)) er in
+                let ds := prof_args (ms_heap sg2) (er_params ed) vs in
+                if dfits ds (Z.of_nat n) then Ok (ORev (RCustom (err_sig ed) ds), rho, sg2)
+                else OutOfFuel
+            end
+        | (XOk _, _) => Stuck
+        end
     | SAssert e =>
         let! r := eval_e n F rho sg e in
         match r with
@@ -413,7 +450,7 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
                 | Some None => Ok (ORev (RPanic panic_alloc), rho, sg1)
                 | Some (Some sv') =>
                     opt! st2 := update_storage (ms_st sg1) (fr_this F) s ks (fun _ => Some sv') in
-                    Ok (ONorm, rho, mkMS (ms_heap sg1) st2)
+                    Ok (ONorm, rho, mkMS (ms_heap sg1) st2 (ms_log sg1))
                 | None => Stuck
                 end
             | Some e =>
@@ -427,7 +464,7 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
                     | Some None => Ok (ORev (RPanic panic_alloc), rho, sg2)
                     | Some (Some sv') =>
                         opt! st3 := update_storage (ms_st sg2) (fr_this F) s ks (fun _ => Some sv') in
-                        Ok (ONorm, rho, mkMS (ms_heap sg2) st3)
+                        Ok (ONorm, rho, mkMS (ms_heap sg2) st3 (ms_log sg2))
                     | None => Stuck
                     end
                 end
@@ -444,7 +481,7 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
             | Some None => Ok (ORev (RPanic panic_pop), rho, sg1)
             | Some (Some sv') =>
                 opt! st2 := update_storage (ms_st sg1) (fr_this F) s ks (fun _ => Some sv') in
-                Ok (ONorm, rho, mkMS (ms_heap sg1) st2)
+                Ok (ONorm, rho, mkMS (ms_heap sg1) st2 (ms_log sg1))
             | None => Stuck
             end
         | (XOk _, _) => Stuck
@@ -483,7 +520,7 @@ Fixpoint exec_inits_i (fuel : nat) (F : frame) (sg : mstate) (vds : list var_dec
           | (XRev err, sg1) => Ok (XRev err, sg1)
           | (XOk v, sg1) =>
               opt! st2 := write_storage (ms_st sg1) (fr_this F) (vd_name vd) [] v in
-              exec_inits_i fuel F (mkMS (ms_heap sg1) st2) vds'
+              exec_inits_i fuel F (mkMS (ms_heap sg1) st2 (ms_log sg1)) vds'
           end
       end
   end.
@@ -510,7 +547,7 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
   match t with
   | TxCall from to f args b =>
       if negb (tx_valid_common sg from b && valid_addr to) then Ok (TxInvalid, sg)
-      else if negb (has_code sg to) then Ok (TxSuccess [], sg)
+      else if negb (has_code sg to) then Ok (TxSuccess [] [], sg)
       else
         opt! acc := ZMap.get sg to in
         opt! cn := acc_code acc in
@@ -521,11 +558,11 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
             if dvals_ok (fd_params fd) args then
               if negb (afford fuel (dsizes args)) then OutOfFuel else
               let '(vs, h0) := alloc_args (fd_params fd) args empty_heap in
-              let! r := call fuel (mkFrame to C from b) (mkMS h0 sg) f vs in
+              let! r := call fuel (mkFrame to C from b) (mkMS h0 sg []) f vs in
               match r with
               | (XOk rets, sg') =>
                   let ds := prof_rets (ms_heap sg') (fd_rets fd) rets in
-                  if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds, ms_st sg')
+                  if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds (ms_log sg'), ms_st sg')
                   else OutOfFuel
               | (XRev err, _) => Ok (TxReverted err, sg)
               end
@@ -534,7 +571,7 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
             opt! sv := read_storage sg to (vd_name vd) [] in
             opt! r := getter_read (vd_type vd) sv args in
             match r with
-            | XOk ds => if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds, sg) else OutOfFuel
+            | XOk ds => if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds [], sg) else OutOfFuel
             | XRev err => Ok (TxReverted err, sg)
             end
         end
@@ -551,16 +588,16 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
               let F := mkFrame a C from b in
               let! r := exec_inits_i fuel F
                           (mkMS empty_heap
-                             (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))))
+                             (ZMap.set sg a (mkAccount None (default_storage (c_vars C)))) [])
                           (c_vars C) in
               match r with
               | (XRev err, _) => Ok (TxReverted err, sg)
               | (XOk _, sg1) =>
                   let '(vs, h1) := alloc_args (ctor_params C) args (ms_heap sg1) in
-                  let! r' := exec_ctor_i fuel F (mkMS h1 (ms_st sg1)) (c_ctor C) vs in
+                  let! r' := exec_ctor_i fuel F (mkMS h1 (ms_st sg1) (ms_log sg1)) (c_ctor C) vs in
                   match r' with
                   | (XRev err, _) => Ok (TxReverted err, sg)
-                  | (XOk _, sg2) => Ok (TxSuccess [], set_code (ms_st sg2) a c)
+                  | (XOk _, sg2) => Ok (TxSuccess [] (ms_log sg2), set_code (ms_st sg2) a c)
                   end
               end
         end

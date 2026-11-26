@@ -168,12 +168,49 @@ Definition zero_value (t : ty) : value :=
 
 (** ** Dados de revert e resultados *)
 
-(** $\varepsilon ::= \varnothing \mid \mathsf{Error}(\beta) \mid \mathsf{Panic}(n)$;
-    [Custom] fica para um incremento posterior da F3b. *)
+(** ** Valores profundos (seção "Valores", ADR 0013)
+
+    [d ::= v | [d1, ..., dn] | <d1, ..., dn>]: o conteúdo de um objeto, sem
+    referências nem caminhos. É o que atravessa a fronteira de uma transação:
+    argumentos, retornos e resultados de getters, e também os argumentos de
+    eventos e de erros customizados (ADR 0014). *)
+Inductive dval : Type :=
+| DVal (v : value)
+| DArr (ds : list dval)
+| DTup (ds : list dval).
+
+Section DvalInd.
+  Variable Pd : dval -> Prop.
+  Hypothesis HVal : forall v, Pd (DVal v).
+  Hypothesis HArr : forall ds, Forall Pd ds -> Pd (DArr ds).
+  Hypothesis HTup : forall ds, Forall Pd ds -> Pd (DTup ds).
+
+  Fixpoint dval_ind' (d : dval) : Pd d :=
+    match d with
+    | DVal v => HVal v
+    | DArr ds =>
+        HArr ds ((fix go (l : list dval) : Forall Pd l :=
+                    match l with
+                    | [] => Forall_nil _
+                    | d1 :: l' => Forall_cons _ (dval_ind' d1) (go l')
+                    end) ds)
+    | DTup ds =>
+        HTup ds ((fix go (l : list dval) : Forall Pd l :=
+                    match l with
+                    | [] => Forall_nil _
+                    | d1 :: l' => Forall_cons _ (dval_ind' d1) (go l')
+                    end) ds)
+    end.
+End DvalInd.
+
+(** $\varepsilon ::= \varnothing \mid \mathsf{Error}(\beta) \mid \mathsf{Panic}(n)
+    \mid \mathsf{Custom}(\mathit{sig}, \vec d)$. [RCustom] guarda a assinatura
+    canônica do erro ([err_sig]) e os argumentos (ADR 0014). *)
 Inductive revdata : Type :=
 | RNone
 | RError (msg : string)
-| RPanic (code : Z).
+| RPanic (code : Z)
+| RCustom (sig : string) (args : list dval).
 
 Definition panic_assert : Z := 1.      (** 0x01 *)
 Definition panic_overflow : Z := 17.   (** 0x11 *)
@@ -182,6 +219,60 @@ Definition panic_enum : Z := 33.       (** 0x21 *)
 Definition panic_pop : Z := 49.        (** 0x31 *)
 Definition panic_alloc : Z := 65.      (** 0x41 *)
 Definition panic_index : Z := 50.      (** 0x32 *)
+
+(** ** Assinaturas canônicas (seção "A fronteira ABI")
+
+    O nome ABI de um tipo: structs como tuplas e enums como [uint8]. A
+    assinatura de um erro é o nome seguido dos tipos dos parâmetros
+    ([test_customErrorSignature]). *)
+Definition digit (d : Z) : string :=
+  match d with
+  | 0 => "0" | 1 => "1" | 2 => "2" | 3 => "3" | 4 => "4"
+  | 5 => "5" | 6 => "6" | 7 => "7" | 8 => "8" | _ => "9"
+  end.
+
+Fixpoint digits_go (k : nat) (n : Z) (acc : string) : string :=
+  match k with
+  | O => acc
+  | S k' =>
+      let acc' := (digit (n mod 10) ++ acc)%string in
+      if n <? 10 then acc' else digits_go k' (n / 10) acc'
+  end.
+
+(** Representação decimal de [n >= 0] (80 dígitos bastam para [n < 2^256]). *)
+Definition string_of_Z (n : Z) : string := digits_go 80 n "".
+
+Fixpoint abi_name (t : ty) : string :=
+  match t with
+  | TBool => "bool"
+  | TUint n => "uint" ++ string_of_Z n
+  | TInt n => "int" ++ string_of_Z n
+  | TBytes m => "bytes" ++ string_of_Z m
+  | TAddress => "address"
+  | TEnum _ _ => "uint8"
+  | TStruct _ fs =>
+      "(" ++ (fix go (l : list ty) : string :=
+                match l with
+                | [] => ""
+                | [t1] => abi_name t1
+                | t1 :: l' => abi_name t1 ++ "," ++ go l'
+                end) fs ++ ")"
+  | TArray t1 n => abi_name t1 ++ "[" ++ string_of_Z n ++ "]"
+  | TDArray t1 => abi_name t1 ++ "[]"
+  | TMem t1 => abi_name t1
+  | TMapping _ _ => "mapping"
+  end%string.
+
+Definition abi_names (ts : list ty) : string :=
+  (fix go (l : list ty) : string :=
+     match l with
+     | [] => ""
+     | [t1] => abi_name t1
+     | t1 :: l' => abi_name t1 ++ "," ++ go l'
+     end%string) ts.
+
+Definition err_sig (ed : error_decl) : string :=
+  (er_name ed ++ "(" ++ abi_names (er_params ed) ++ ")")%string.
 
 (** Resultado de uma avaliação que pode reverter. *)
 Inductive xres (A : Type) : Type :=

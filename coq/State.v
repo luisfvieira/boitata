@@ -82,10 +82,22 @@ Definition h_set (h : heap) (r : Z) (o : hobj) : heap :=
 Definition h_alloc (o : hobj) (h : heap) : Z * heap :=
   (h_next h, mkHeap (h_next h + 1) (ZMap.set (h_objs h) (h_next h) o)).
 
-(** $\Sigma = (h, \sigma)$: o estado dos juízos de uma transação. *)
+(** Um evento emitido: o emissor, o nome do evento e os argumentos como
+    valores profundos (ADR 0014). *)
+Record log_entry : Type := mkLog {
+  log_addr : Z;
+  log_event : ident;
+  log_args : list dval
+}.
+
+(** $\Sigma = (h, \sigma)$: o estado dos juízos de uma transação. [ms_log] é
+    o log da transação, em ordem de emissão: o log global [L] da
+    especificação é a concatenação dos logs das transações bem-sucedidas
+    (ADR 0014). *)
 Record mstate : Type := mkMS {
   ms_heap : heap;
-  ms_st : state
+  ms_st : state;
+  ms_log : list log_entry
 }.
 
 (** [aloca(τ, zero(τ))]: objetos novos zerados para o tipo em storage [t],
@@ -568,14 +580,14 @@ Definition store (F : frame) (rho : locals) (ms : mstate) (l : place) (v : value
       match src_sval F ms v with
       | Some src =>
           match update_storage (ms_st ms) (fr_this F) s ks (store_into src) with
-          | Some sg' => Some (rho, mkMS (ms_heap ms) sg')
+          | Some sg' => Some (rho, mkMS (ms_heap ms) sg' (ms_log ms))
           | None => None
           end
       | None => None
       end
   | PMem r i =>
       match h_write (ms_heap ms) r i v with
-      | Some h' => Some (rho, mkMS h' (ms_st ms))
+      | Some h' => Some (rho, mkMS h' (ms_st ms) (ms_log ms))
       | None => None
       end
   end.
@@ -620,14 +632,14 @@ Definition delete (F : frame) (rho : locals) (ms : mstate) (l : place)
       match SMap.get rho x with
       | Some v =>
           match cleared (ms_heap ms) v with
-          | Some (v', h') => Some (SMap.set rho x v', mkMS h' (ms_st ms))
+          | Some (v', h') => Some (SMap.set rho x v', mkMS h' (ms_st ms) (ms_log ms))
           | None => None
           end
       | None => None
       end
   | PSt s ks =>
       match update_storage (ms_st ms) (fr_this F) s ks (fun old => Some (clear_sv old)) with
-      | Some sg' => Some (rho, mkMS (ms_heap ms) sg')
+      | Some sg' => Some (rho, mkMS (ms_heap ms) sg' (ms_log ms))
       | None => None
       end
   | PMem r i =>
@@ -636,7 +648,7 @@ Definition delete (F : frame) (rho : locals) (ms : mstate) (l : place)
           match cleared (ms_heap ms) v with
           | Some (v', h1) =>
               match h_write h1 r i v' with
-              | Some h2 => Some (rho, mkMS h2 (ms_st ms))
+              | Some h2 => Some (rho, mkMS h2 (ms_st ms) (ms_log ms))
               | None => None
               end
           | None => None
@@ -750,39 +762,10 @@ Definition dispatch (C : contract) (f : ident) : option entry :=
       end
   end.
 
-(** ** Valores profundos e a fronteira ABI (seção "A fronteira ABI", ADR 0013)
+(** ** A fronteira ABI (seção "A fronteira ABI", ADR 0013)
 
-    [d ::= v | [d1, ..., dn] | <d1, ..., dn>]: o conteúdo de um objeto, sem
-    referências nem caminhos. É o que atravessa a fronteira de uma transação:
-    argumentos, retornos e resultados de getters. *)
-Inductive dval : Type :=
-| DVal (v : value)
-| DArr (ds : list dval)
-| DTup (ds : list dval).
-
-Section DvalInd.
-  Variable Pd : dval -> Prop.
-  Hypothesis HVal : forall v, Pd (DVal v).
-  Hypothesis HArr : forall ds, Forall Pd ds -> Pd (DArr ds).
-  Hypothesis HTup : forall ds, Forall Pd ds -> Pd (DTup ds).
-
-  Fixpoint dval_ind' (d : dval) : Pd d :=
-    match d with
-    | DVal v => HVal v
-    | DArr ds =>
-        HArr ds ((fix go (l : list dval) : Forall Pd l :=
-                    match l with
-                    | [] => Forall_nil _
-                    | d1 :: l' => Forall_cons _ (dval_ind' d1) (go l')
-                    end) ds)
-    | DTup ds =>
-        HTup ds ((fix go (l : list dval) : Forall Pd l :=
-                    match l with
-                    | [] => Forall_nil _
-                    | d1 :: l' => Forall_cons _ (dval_ind' d1) (go l')
-                    end) ds)
-    end.
-End DvalInd.
+    Os valores profundos ([dval], em [Values.v]) atravessam a fronteira de uma
+    transação: argumentos, retornos e resultados de getters. *)
 
 (** Validação abstrata da ABI ([trad]): [d] é um valor profundo do tipo [t].
     Cada componente de tipo valor é validado, mesmo os que a função não lê
@@ -894,6 +877,19 @@ Fixpoint prof_rets (h : heap) (rs : list (ident * ty)) (vs : list value) : list 
   | (_, t) :: rs', v :: vs' => prof h t v :: prof_rets h rs' vs'
   | _, _ => []
   end.
+
+(** Os argumentos de um evento ou de um erro customizado, de tipos [ts],
+    como valores profundos (S-Emit e [Custom], ADR 0014). *)
+Fixpoint prof_args (h : heap) (ts : list ty) (vs : list value) : list dval :=
+  match ts, vs with
+  | t :: ts', v :: vs' => prof h t v :: prof_args h ts' vs'
+  | _, _ => []
+  end.
+
+(** O estado com o evento [ev] de argumentos [ds], emitido por [a], no fim
+    do log. *)
+Definition emit_log (ms : mstate) (a : Z) (ev : ident) (ds : list dval) : mstate :=
+  mkMS (ms_heap ms) (ms_st ms) (ms_log ms ++ [mkLog a ev ds]).
 
 (** [prof_S(sv)]: o valor profundo de um valor de storage de tipo [t]; num
     array, só as posições [< n], com o padrão nas ausentes. *)
@@ -1083,7 +1079,7 @@ Inductive tx : Type :=
 | TxDeploy (from addr : Z) (c : ident) (args : list dval) (b : block).
 
 Inductive tx_result : Type :=
-| TxSuccess (rets : list dval)
+| TxSuccess (rets : list dval) (log : list log_entry)
 | TxReverted (e : revdata)
 | TxInvalid.
 
