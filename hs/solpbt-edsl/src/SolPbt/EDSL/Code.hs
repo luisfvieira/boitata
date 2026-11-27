@@ -1,0 +1,611 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE UndecidableInstances #-}
+
+-- | Comandos da EDSL (F5, ADR 0020): a mônada 'Code', indexada pelo contexto
+-- do comando ('SCtx'), e os comandos, com as regras de tipagem como
+-- restrições.
+--
+-- Locais são ligadas por binders Haskell: o nome Solidity de cada local é
+-- novo na função e diferente dos nomes de membros, tipos, modificadores e
+-- contratos (R-SHADOW por construção). Corpos de @if@, @while@ e @unchecked@
+-- devolvem @()@, então uma local não escapa do bloco.
+module SolPbt.EDSL.Code
+  ( -- * Mônada
+    Code
+  , runCodeTop
+  , liftEr
+  , freshName
+  , emitStmt
+  , nested
+    -- * Locais
+  , local
+  , local0
+    -- * Atribuição
+  , Src
+  , AssignOk
+  , (.=)
+  , (+=)
+  , (-=)
+  , (*=)
+  , opAssign
+  , delete
+  , push
+  , push0
+  , pop
+    -- * Controle
+  , ifThen
+  , ifElse
+  , while
+  , break_
+  , continue_
+  , unchecked
+  , block
+  , ret
+  , ret_
+  , require
+  , require_
+  , revert
+  , revert_
+  , assert
+    -- * Eventos e erros
+  , Event (..)
+  , ErrorH (..)
+  , emit
+  , revertWith
+  , requireWith
+    -- * Chamadas
+  , call_
+  , callAs
+  , ext_
+  , extV_
+  , extAs
+  , extVAs
+  , CallValue (..)
+  , lowCall_
+  , lowCallAs
+  , lowCallInto
+  , Catches
+  , catchError
+  , catchPanic
+  , catchPanic_
+  , catchAll
+  , TryBind (..)
+  , try_
+  , tryV_
+    -- * Modificadores e corpos
+  , Modifier (..)
+  , ModBody (..)
+  , around
+  , before
+  , after
+  , ModUse (..)
+  , use
+  , Body (..)
+  , ToBody (..)
+  , withMods
+  ) where
+
+import Data.Kind (Constraint, Type)
+import Data.Proxy (Proxy (..))
+import Data.Set (Set)
+import qualified Data.Set as Set
+import Data.Type.Bool (If, Not, type (||))
+import GHC.TypeLits (ErrorMessage (..), TypeError)
+import SolPbt.Core.Interp (Binop (..), Ltarget (..), Rmsg (..), Sexpr (..), Sstmt (..), Sty)
+import SolPbt.EDSL.Exp hiding ((+), (-), (*), (/), (%), (**), (==), (/=), (<), (<=), (>), (>=), (&&), (||), not)
+import SolPbt.EDSL.Types
+
+-- * Mônada
+
+data CSt = CSt
+  { csOut :: [Sstmt]        -- ^ comandos emitidos, do último para o primeiro
+  , csUsed :: Set String    -- ^ nomes ocupados: reservados e locais da função
+  , csInfo :: TyInfo
+  }
+
+-- | Comandos no contexto @s@ que produzem um @a@ (em geral, locais ligadas).
+newtype Code (s :: SCtx) a = Code {unCode :: CSt -> Either String (a, CSt)}
+
+instance Functor (Code s) where
+  fmap f (Code g) = Code (fmap (\(a, st) -> (f a, st)) . g)
+
+instance Applicative (Code s) where
+  pure a = Code (\st -> Right (a, st))
+  Code f <*> Code g = Code (\st -> case f st of
+                                     Left err -> Left err
+                                     Right (h, st') -> fmap (\(a, st'') -> (h a, st'')) (g st'))
+
+instance Monad (Code s) where
+  Code g >>= k = Code (\st -> case g st of
+                                Left err -> Left err
+                                Right (a, st') -> unCode (k a) st')
+
+-- | Roda os comandos com os nomes reservados dados, no contexto de uma
+-- tradução ('Er'), e devolve os comandos emitidos.
+runCodeTop :: Set String -> Code s a -> Er (a, [Sstmt])
+runCodeTop reserved (Code g) = do
+  info0 <- erWith (\i -> (i, i))
+  case g (CSt [] reserved info0) of
+    Left err -> erErr err
+    Right (a, st) -> erWith (const ((), csInfo st)) >> pure (a, reverse (csOut st))
+
+liftEr :: Er a -> Code s a
+liftEr m = Code (\st -> case runErFrom (csInfo st) m of
+                          Left err -> Left err
+                          Right (a, i) -> Right (a, st {csInfo = i}))
+
+-- | Um nome novo a partir de uma sugestão: a própria sugestão, se for um
+-- identificador livre, ou ela com um sufixo.
+freshName :: String -> Code s String
+freshName hint = Code (\st ->
+  let base = if validIdent hint then hint else "v"
+      x = case filter (`Set.notMember` csUsed st) [base <> "_" <> show k | k <- [1 :: Int ..]] of
+        _ | base `Set.notMember` csUsed st -> base
+        y : _ -> y
+        [] -> base
+  in Right (x, st {csUsed = Set.insert x (csUsed st)}))
+
+validIdent :: String -> Bool
+validIdent [] = False
+validIdent (c : cs) = startC c && all restC cs
+  where
+    startC ch = ch `elem` ['a' .. 'z'] || ch `elem` ['A' .. 'Z'] || ch == '_' || ch == '$'
+    restC ch = startC ch || ch `elem` ['0' .. '9']
+
+emitStmt :: Sstmt -> Code s ()
+emitStmt s = Code (\st -> Right ((), st {csOut = s : csOut st}))
+
+-- | Roda um bloco aninhado (outro contexto) e devolve os comandos dele.
+nested :: Code s' () -> Code s [Sstmt]
+nested (Code g) = Code (\st -> case g st {csOut = []} of
+                                 Left err -> Left err
+                                 Right ((), st') -> Right (reverse (csOut st'), st' {csOut = csOut st}))
+
+erase :: Exp ctr e l t -> Code s Sexpr
+erase = liftEr . eraseP
+
+ty :: forall t s. SolType t => Code s Sty
+ty = liftEr (erTy (Proxy @t))
+
+-- * Locais
+
+-- | Declara uma local inicializada: @T x = e;@. O tipo da local é o da
+-- expressão; um tipo referência sem 'Mem' é um ponteiro de storage.
+local :: forall t s e l. (SolType t, EffOk e s) => String -> Exp (CtrS s) e l t
+      -> Code s (Exp (CtrS s) PureE 'LLocal t)
+local hint e = do
+  x <- freshName hint
+  st <- ty @t
+  se <- erase e
+  emitStmt (SsDecl st x (Just se))
+  pure (EVar x)
+
+-- | Declara uma local sem inicializador (o valor padrão, ou um objeto novo em
+-- memória): @local0 \@UInt256 "i"@.
+local0 :: forall t s. (SolType t, Decl0Ok t) => String -> Code s (Exp (CtrS s) PureE 'LLocal t)
+local0 hint = do
+  x <- freshName hint
+  st <- ty @t
+  emitStmt (SsDecl st x Nothing)
+  pure (EVar x)
+
+-- * Atribuição
+
+-- | O tipo da origem de uma atribuição a um lugar do tipo @t@: o próprio
+-- tipo, ou, num lugar de storage de tipo referência, o objeto em memória
+-- ([assign_ok]). Para copiar de storage para storage, use @copy@.
+type family Src (k :: Lv) (t :: Type) :: Type where
+  Src 'LStore t = If (IsValue t) t (Mem t)
+  Src _ t = t
+
+-- | O alvo é um lugar e pode ser escrito no contexto.
+type family AssignOk (k :: Lv) (t :: Type) (s :: SCtx) :: Constraint where
+  AssignOk 'R t _ = TypeError ('Text "o alvo da atribuição não é uma variável nem um caminho a partir de uma"
+                               ':<>: 'Text " variável (tipo " ':<>: 'ShowType t ':<>: 'Text ")")
+  AssignOk 'LLocal _ _ = ()
+  AssignOk 'LMem _ _ = ()
+  AssignOk 'LStore t s =
+    ( WriteOk s
+    , If (IsValue t) (() :: Constraint)
+        ( MemOk t
+        , Require (Not (HasStructArray t))
+            ('Text "copiar para storage um objeto com array de structs (R-STRUCT-ARRAY-COPY): "
+             ':<>: 'ShowType t) ) )
+  AssignOk 'LImm _ s =
+    ( WriteOk s
+    , Require (CtorS s) ('Text "uma variável immutable só é atribuída no construtor") )
+
+infix 1 .=, +=, -=, *=
+
+-- | @lv = e;@
+(.=) :: (AssignOk k t s, EffOk e1 s, EffOk e2 s)
+     => Exp (CtrS s) e1 k t -> Exp (CtrS s) e2 l (Src k t) -> Code s ()
+lv .= e = do
+  slv <- liftEr (eraseE lv)
+  se <- erase e
+  emitStmt (SsAssign slv se)
+
+-- | @lv op= e;@ para inteiros (e @bytesN@ nos operadores bit a bit).
+opAssign :: (AssignOk k t s, EffOk e1 s, EffOk e2 s)
+         => Binop -> Exp (CtrS s) e1 k t -> Exp (CtrS s) e2 l u -> Code s ()
+opAssign op lv e = do
+  slv <- liftEr (eraseE lv)
+  se <- erase e
+  emitStmt (SsOpAssign op slv se)
+
+(+=), (-=), (*=) :: (AssignOk k t s, EffOk e1 s, EffOk e2 s, IntType t, ValueType t)
+                 => Exp (CtrS s) e1 k t -> Exp (CtrS s) e2 l t -> Code s ()
+(+=) = opAssign BAdd
+(-=) = opAssign BSub
+(*=) = opAssign BMul
+
+-- | O alvo de @delete@: um lugar que não é mapeamento; uma local só se for de
+-- tipo valor ou em memória ([delete_ok]).
+type family DeleteOk (k :: Lv) (t :: Type) (s :: SCtx) :: Constraint where
+  DeleteOk 'R _ _ = TypeError ('Text "delete exige uma variável ou um caminho a partir de uma variável")
+  DeleteOk _ (Mapping _ _) _ = TypeError ('Text "delete de um mapeamento inteiro")
+  DeleteOk 'LLocal t _ =
+    Require (IsValue t || IsMem t) ('Text "delete de uma local que é ponteiro de storage")
+  DeleteOk 'LMem _ _ = ()
+  DeleteOk 'LStore _ s = WriteOk s
+  DeleteOk 'LImm _ s = (WriteOk s, Require (CtorS s) ('Text "uma variável immutable só é atribuída no construtor"))
+
+delete :: (DeleteOk k t s, EffOk e s) => Exp (CtrS s) e k t -> Code s ()
+delete lv = liftEr (eraseE lv) >>= emitStmt . SsDelete
+
+-- | @push@ e @pop@ só em arrays dinâmicos em storage.
+type family PushTarget (k :: Lv) (s :: SCtx) :: Constraint where
+  PushTarget 'LLocal s = WriteOk s
+  PushTarget 'LStore s = WriteOk s
+  PushTarget _ _ = TypeError ('Text "push e pop só em arrays dinâmicos em storage")
+
+-- | O elemento empilhado: um valor, ou um objeto em memória sem array de
+-- structs ([assign_ok]).
+type family PushOk (t :: Type) :: Constraint where
+  PushOk t = If (IsValue t) (() :: Constraint)
+               ( MemOk t
+               , Require (Not (HasStructArray t))
+                   ('Text "copiar para storage um objeto com array de structs (R-STRUCT-ARRAY-COPY)") )
+
+push :: (PushTarget k s, PushOk t, EffOk e1 s, EffOk e2 s)
+     => Exp (CtrS s) e1 k (DArray t) -> Exp (CtrS s) e2 l (MemOf t) -> Code s ()
+push lv e = do
+  slv <- liftEr (eraseE lv)
+  se <- erase e
+  emitStmt (SsPush slv (Just se))
+
+-- | @lv.push();@: um elemento novo com o valor padrão.
+push0 :: (PushTarget k s, EffOk e s) => Exp (CtrS s) e k (DArray t) -> Code s ()
+push0 lv = liftEr (eraseE lv) >>= \slv -> emitStmt (SsPush slv Nothing)
+
+pop :: (PushTarget k s, EffOk e s) => Exp (CtrS s) e k (DArray t) -> Code s ()
+pop lv = liftEr (eraseE lv) >>= emitStmt . SsPop
+
+-- * Controle
+
+ifThen :: EffOk e s => Exp (CtrS s) e l Bool -> Code s () -> Code s ()
+ifThen c body = ifElse c body (pure ())
+
+ifElse :: EffOk e s => Exp (CtrS s) e l Bool -> Code s () -> Code s () -> Code s ()
+ifElse c a b = do
+  sc <- erase c
+  sa <- nested a
+  sb <- nested b
+  emitStmt (SsIf sc (SsBlock sa) (SsBlock sb))
+
+while :: EffOk e s => Exp (CtrS s) e l Bool -> Code (InLoop s) () -> Code s ()
+while c body = do
+  sc <- erase c
+  sb <- nested body
+  emitStmt (SsWhile sc (SsBlock sb))
+
+break_, continue_ :: LoopOk s => Code s ()
+break_ = emitStmt SsBreak
+continue_ = emitStmt SsContinue
+
+unchecked :: NotUnck s => Code (InUnck s) () -> Code s ()
+unchecked body = nested body >>= emitStmt . SsUnchecked
+
+-- | Um bloco @{ ... }@: as locais dele não valem depois dele.
+block :: Code s () -> Code s ()
+block body = nested body >>= emitStmt . SsBlock
+
+-- | O valor devolvido tem o tipo do retorno da função.
+type family ReturnOk (rs :: [Type]) (t :: Type) :: Constraint where
+  ReturnOk '[r] t = r ~ t
+  ReturnOk '[] _ = TypeError ('Text "a função não tem retorno: use ret_")
+  ReturnOk _ _ = TypeError ('Text "no máximo um retorno")
+
+type family Return0Ok (rs :: [Type]) :: Constraint where
+  Return0Ok '[] = ()
+  Return0Ok _ = TypeError ('Text "a função tem um retorno: use ret com o valor")
+
+-- | @return e;@
+ret :: (ReturnOk (RetS s) t, EffOk e s) => Exp (CtrS s) e l t -> Code s ()
+ret e = erase e >>= emitStmt . SsReturn . Just
+
+-- | @return;@ numa função sem retorno ou num modificador.
+ret_ :: Return0Ok (RetS s) => Code s ()
+ret_ = emitStmt (SsReturn Nothing)
+
+require :: EffOk e s => Exp (CtrS s) e l Bool -> String -> Code s ()
+require c m = erase c >>= \sc -> emitStmt (SsRequire sc (MStr m))
+
+require_ :: EffOk e s => Exp (CtrS s) e l Bool -> Code s ()
+require_ c = erase c >>= \sc -> emitStmt (SsRequire sc MNone)
+
+revert :: String -> Code s ()
+revert m = emitStmt (SsRevert (MStr m))
+
+revert_ :: Code s ()
+revert_ = emitStmt (SsRevert MNone)
+
+assert :: EffOk e s => Exp (CtrS s) e l Bool -> Code s ()
+assert c = erase c >>= emitStmt . SsAssert
+
+-- * Eventos e erros
+
+-- | Um evento do contrato @ctr@; os parâmetros podem ser 'Indexed'.
+newtype Event (ctr :: Type) (ps :: [Type]) = Event String
+
+-- | Um erro customizado do contrato @ctr@.
+newtype ErrorH (ctr :: Type) (ps :: [Type]) = ErrorH String
+
+-- | @emit E(args);@: os argumentos de tipo referência são objetos em memória
+-- (use @copy@ para um objeto em storage).
+emit :: forall s ps tup. (WriteOk s, ArgsOf (CtrS s) (MemOfs (UnIdxs ps)) tup, EffOk (ArgsEff tup) s)
+     => Event (CtrS s) ps -> tup -> Code s ()
+emit (Event n) args = do
+  as <- liftEr (eraseArgs @(CtrS s) @(MemOfs (UnIdxs ps)) args)
+  emitStmt (SsEmit n as)
+
+-- | @revert E(args);@
+revertWith :: forall s ps tup. (ArgsOf (CtrS s) (MemOfs ps) tup, EffOk (ArgsEff tup) s)
+           => ErrorH (CtrS s) ps -> tup -> Code s ()
+revertWith (ErrorH n) args = do
+  as <- liftEr (eraseArgs @(CtrS s) @(MemOfs ps) args)
+  emitStmt (SsRevertErr n as)
+
+-- | @require(c, E(args));@
+requireWith :: forall s ps tup e l. (ArgsOf (CtrS s) (MemOfs ps) tup, EffOk (ArgsEff tup) s, EffOk e s)
+            => Exp (CtrS s) e l Bool -> ErrorH (CtrS s) ps -> tup -> Code s ()
+requireWith c (ErrorH n) args = do
+  sc <- erase c
+  as <- liftEr (eraseArgs @(CtrS s) @(MemOfs ps) args)
+  emitStmt (SsRequireErr sc n as)
+
+-- * Chamadas
+
+-- | Chamada interna como comando (os retornos são descartados).
+call_ :: forall s ps rs v m tup. (ArgsOf (CtrS s) ps tup, EffOk (ArgsEff tup) s, NotExternal v, CallPermOk m s)
+      => Fn (CtrS s) ps rs v m -> tup -> Code s ()
+call_ f args = do
+  as <- liftEr (eraseArgs @(CtrS s) @ps args)
+  emitStmt (SsCall (fnName f) as)
+
+-- | Chamada interna com o resultado numa local nova.
+callAs :: forall s ps r v m tup. (ArgsOf (CtrS s) ps tup, EffOk (ArgsEff tup) s, NotExternal v,
+                                  CallPermOk m s, SolType r)
+       => String -> Fn (CtrS s) ps '[r] v m -> tup -> Code s (Exp (CtrS s) PureE 'LLocal r)
+callAs hint f args = do
+  as <- liftEr (eraseArgs @(CtrS s) @ps args)
+  x <- freshName hint
+  st <- ty @r
+  emitStmt (SsDecl st x (Just (SxCall (fnName f) as)))
+  pure (EVar x)
+
+type ExtCallOk s ps rs v m d tup e0 =
+  ( ArgsOf (CtrS s) ps tup, EffOk (ArgsEff tup) s, EffOk e0 s, PublicVis v, CallPermOk m s
+  , ExtTypesOk (CtrS s) d ps rs )
+
+extParts :: forall s ps tup d e0 l0. ArgsOf (CtrS s) ps tup
+         => Exp (CtrS s) e0 l0 (Contract d) -> tup -> Code s (Sexpr, [Sexpr])
+extParts target args = do
+  st <- liftEr (eraseE target)
+  as <- liftEr (eraseArgs @(CtrS s) @ps args)
+  pure (st, as)
+
+-- | Chamada externa como comando (o retorno, se houver, é descartado).
+ext_ :: forall s ps rs v m d tup e0 l0. ExtCallOk s ps rs v m d tup e0
+     => Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> tup -> Code s ()
+ext_ target f args = do
+  (st, as) <- extParts @s @ps target args
+  emitStmt (SsExt st (fnName f) Nothing as)
+
+-- | Chamada externa com valor: @t.f{value: v}(args);@
+extV_ :: forall s ps rs v m d tup e0 l0 ev lv. (ExtCallOk s ps rs v m d tup e0, PayableMut m, EffOk ev s)
+      => Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> Exp (CtrS s) ev lv (UInt 256) -> tup
+      -> Code s ()
+extV_ target f value args = do
+  (st, as) <- extParts @s @ps target args
+  sv <- erase value
+  emitStmt (SsExt st (fnName f) (Just sv) as)
+
+-- | Chamada externa com o resultado numa local nova.
+extAs :: forall s ps r v m d tup e0 l0. (ExtCallOk s ps '[r] v m d tup e0, SolType r)
+      => String -> Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps '[r] v m -> tup
+      -> Code s (Exp (CtrS s) PureE 'LLocal r)
+extAs hint target f args = do
+  (st, as) <- extParts @s @ps target args
+  x <- freshName hint
+  t <- ty @r
+  emitStmt (SsDecl t x (Just (SxExt st (fnName f) Nothing as)))
+  pure (EVar x)
+
+extVAs :: forall s ps r v m d tup e0 l0 ev lv.
+          (ExtCallOk s ps '[r] v m d tup e0, PayableMut m, EffOk ev s, SolType r)
+       => String -> Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps '[r] v m -> Exp (CtrS s) ev lv (UInt 256)
+       -> tup -> Code s (Exp (CtrS s) PureE 'LLocal r)
+extVAs hint target f value args = do
+  (st, as) <- extParts @s @ps target args
+  sv <- erase value
+  x <- freshName hint
+  t <- ty @r
+  emitStmt (SsDecl t x (Just (SxExt st (fnName f) (Just sv) as)))
+  pure (EVar x)
+
+-- | O valor de uma chamada de baixo nível.
+data CallValue (ctr :: Type) (e :: Eff) where
+  NoValue :: CallValue ctr ConstE
+  WithValue :: Exp ctr e l (UInt 256) -> CallValue ctr e
+
+lowParts :: Exp ctr e0 l0 a -> CallValue ctr ev -> Code s (Sexpr, Maybe Sexpr)
+lowParts target v = do
+  st <- erase target
+  sv <- case v of
+    NoValue -> pure Nothing
+    WithValue e -> Just <$> erase e
+  pure (st, sv)
+
+type LowOk s a e0 ev = (WriteOk s, AddressLike a, EffOk e0 s, EffOk ev s)
+
+-- | @a.call{value: v}("");@ com o resultado descartado. A chamada nunca
+-- reverte o chamador.
+lowCall_ :: LowOk s a e0 ev => Exp (CtrS s) e0 l0 a -> CallValue (CtrS s) ev -> Code s ()
+lowCall_ target v = do
+  (st, sv) <- lowParts target v
+  emitStmt (SsLow LtNone st sv)
+
+-- | @(bool ok, ) = a.call{value: v}("");@
+lowCallAs :: LowOk s a e0 ev => String -> Exp (CtrS s) e0 l0 a -> CallValue (CtrS s) ev
+          -> Code s (Exp (CtrS s) PureE 'LLocal Bool)
+lowCallAs hint target v = do
+  (st, sv) <- lowParts target v
+  x <- freshName hint
+  emitStmt (SsLow (LtDecl x) st sv)
+  pure (EVar x)
+
+-- | @(ok, ) = a.call{value: v}("");@ com uma local @bool@ existente.
+lowCallInto :: LowOk s a e0 ev => Exp (CtrS s) PureE 'LLocal Bool -> Exp (CtrS s) e0 l0 a
+            -> CallValue (CtrS s) ev -> Code s ()
+lowCallInto okVar target v = do
+  x <- case okVar of
+    EVar x -> pure x
+    _ -> liftEr (erErr "lowCallInto: o destino não é uma local")
+  (st, sv) <- lowParts target v
+  emitStmt (SsLow (LtSet x) st sv)
+
+-- | As cláusulas de um @try@: ao menos uma (não há 'Monoid'), cada uma no
+-- máximo uma vez.
+data Catches s = Catches
+  [Code s ()]
+  [Either (Code s ()) (Exp (CtrS s) PureE 'LLocal (UInt 256) -> Code s ())]
+  [Code s ()]
+
+instance Semigroup (Catches s) where
+  Catches a b c <> Catches a' b' c' = Catches (a <> a') (b <> b') (c <> c')
+
+-- | @catch Error(string memory) { ... }@ (a mensagem não é ligada: o MiniSol
+-- não tem strings).
+catchError :: Code s () -> Catches s
+catchError b = Catches [b] [] []
+
+-- | @catch Panic(uint256 code) { ... }@
+catchPanic :: (Exp (CtrS s) PureE 'LLocal (UInt 256) -> Code s ()) -> Catches s
+catchPanic f = Catches [] [Right f] []
+
+-- | @catch Panic(uint256) { ... }@
+catchPanic_ :: Code s () -> Catches s
+catchPanic_ b = Catches [] [Left b] []
+
+-- | @catch { ... }@
+catchAll :: Code s () -> Catches s
+catchAll b = Catches [] [] [b]
+
+-- | Os nomes de @returns@ de um @try@: todos os retornos, com os tipos deles.
+class SolTypes rs => TryBind (rs :: [Type]) where
+  tryBind :: Code s ([(Maybe String, Sty)], Tup (Exp (CtrS s) PureE 'LLocal) rs)
+
+instance TryBind '[] where
+  tryBind = pure ([], ())
+
+instance SolType r => TryBind '[r] where
+  tryBind = do
+    x <- freshName "result"
+    t <- ty @r
+    pure ([(Just x, t)], EVar x)
+
+type TryOk s ps rs v m d tup e0 = (ExtCallOk s ps rs v m d tup e0, TryBind rs)
+
+tryWith :: forall s ps rs v m d tup e0 l0. TryOk s ps rs v m d tup e0
+        => Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> Maybe Sexpr -> tup
+        -> (Tup (Exp (CtrS s) PureE 'LLocal) rs -> Code s ()) -> Catches s -> Code s ()
+tryWith target f sv args success (Catches errs panics alls) = do
+  (st, as) <- extParts @s @ps target args
+  (rets, vars) <- tryBind @rs
+  sb <- nested (success vars)
+  ce <- one "Error" errs >>= traverse nested
+  cp <- one "Panic" panics >>= traverse (\case
+    Left b -> (Nothing,) <$> nested b
+    Right k -> do
+      x <- freshName "code"
+      b <- nested (k (EVar x))
+      pure (Just x, b))
+  ca <- one "geral" alls >>= traverse nested
+  emitStmt (SsTry st (fnName f) sv as rets sb ce cp ca)
+  where
+    one :: String -> [x] -> Code s (Maybe x)
+    one _ [] = pure Nothing
+    one _ [x] = pure (Just x)
+    one k _ = liftEr (erErr ("try com mais de uma cláusula catch " <> k))
+
+-- | @try t.f(args) returns (r) { sucesso } catch ...@: o sucesso recebe o
+-- retorno (ou @()@); só a falha do chamado é capturada.
+try_ :: forall s ps rs v m d tup e0 l0. TryOk s ps rs v m d tup e0
+     => Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> tup
+     -> (Tup (Exp (CtrS s) PureE 'LLocal) rs -> Code s ()) -> Catches s -> Code s ()
+try_ target f = tryWith target f Nothing
+
+tryV_ :: forall s ps rs v m d tup e0 l0 ev lv. (TryOk s ps rs v m d tup e0, PayableMut m, EffOk ev s)
+      => Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> Exp (CtrS s) ev lv (UInt 256) -> tup
+      -> (Tup (Exp (CtrS s) PureE 'LLocal) rs -> Code s ()) -> Catches s -> Code s ()
+tryV_ target f value args success cs = do
+  sv <- erase value
+  tryWith target f (Just sv) args success cs
+
+-- * Modificadores e corpos
+
+-- | Um modificador do contrato @ctr@ com parâmetros @ps@, que exige a
+-- permissão @p@ e usa @msg.value@ se @v@.
+newtype Modifier (ctr :: Type) (ps :: [Type]) (p :: Perm) (v :: Bool) = Modifier String
+
+-- | O corpo de um modificador, com exatamente um @_@, no nível de cima
+-- (fora de laços e de @unchecked@, R-PLACEHOLDER).
+newtype ModBody (s :: SCtx) = ModBody (Code s ())
+
+-- | @antes; _; depois@: as locais ligadas antes do @_@ valem depois dele.
+around :: Code s a -> (a -> Code s ()) -> ModBody s
+around b a = ModBody (b >>= \x -> emitStmt SsPlaceholder >> a x)
+
+-- | @antes; _;@
+before :: Code s () -> ModBody s
+before b = around b pure
+
+-- | @_; depois@
+after :: Code s () -> ModBody s
+after a = around (pure ()) (const a)
+
+-- | A aplicação de um modificador a uma função: o nome e os argumentos,
+-- tipados no contexto da função.
+data ModUse (s :: SCtx) = ModUse String (Er [Sexpr])
+
+use :: forall s ps p v tup. (ModOk p v s, ArgsOf (CtrS s) ps tup, EffOk (ArgsEff tup) s)
+    => Modifier (CtrS s) ps p v -> tup -> ModUse s
+use (Modifier n) args = ModUse n (eraseArgs @(CtrS s) @ps args)
+
+-- | O corpo de uma função ou do construtor: os modificadores e os comandos.
+data Body (s :: SCtx) = Body [ModUse s] (Code s ())
+
+-- | Corpos: comandos (@Code s ()@, inclusive um @pure ()@ sozinho) ou
+-- comandos com modificadores ('withMods').
+class ToBody b (s :: SCtx) where
+  toBody :: b -> Body s
+
+instance (m ~ Code s) => ToBody (m ()) s where
+  toBody = Body []
+
+instance (s' ~ s) => ToBody (Body s') s where
+  toBody = id
+
+withMods :: [ModUse s] -> Code s () -> Body s
+withMods = Body

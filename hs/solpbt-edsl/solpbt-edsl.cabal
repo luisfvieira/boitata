@@ -1,0 +1,65 @@
+cabal-version:      3.0
+name:               solpbt-edsl
+version:            0.1.0.0
+synopsis:           EDSL Haskell tipada para o MiniSol (F5, ADR 0020)
+license:            NONE
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+  default-extensions:
+    DataKinds
+    GADTs
+    TypeFamilies
+    LambdaCase
+    FunctionalDependencies
+    RecursiveDo
+
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    SolPbt.EDSL
+    SolPbt.EDSL.Types
+    SolPbt.EDSL.Exp
+    SolPbt.EDSL.Code
+    SolPbt.EDSL.Decl
+    SolPbt.EDSL.Run
+    SolPbt.EDSL.Examples.MyToken
+    SolPbt.EDSL.Examples.Adoption
+    SolPbt.EDSL.Examples.ValueTypes
+    SolPbt.EDSL.Examples.Registry
+    SolPbt.EDSL.Examples.Ledger
+    SolPbt.EDSL.Examples.Payroll
+    SolPbt.EDSL.Examples.Catalog
+    SolPbt.EDSL.Examples.FeeVault
+    SolPbt.EDSL.Examples.Timelock
+    SolPbt.EDSL.Examples.Crowdfund
+    SolPbt.EDSL.Examples.Vault
+    SolPbt.EDSL.Examples.Bank
+  build-depends:
+    , base         >=4.18 && <5
+    , containers   >=0.6
+    , solpbt-core
+    , transformers >=0.5
+
+test-suite solpbt-edsl-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  other-modules:
+    Examples
+    Gen
+    Residual
+  build-depends:
+    , base
+    , containers
+    , QuickCheck        >=2.14
+    , solpbt-core
+    , solpbt-edsl
+    , solpbt-pbt
+    , tasty             >=1.4
+    , tasty-hunit       >=0.10
+    , tasty-quickcheck  >=0.10

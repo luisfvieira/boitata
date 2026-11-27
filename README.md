@@ -5,10 +5,11 @@ formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
 **Status:** marco M1 concluído, inclusive o checkpoint de desempenho, que manteve a arquitetura A.
-Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 no fragmento do M1
+Estão feitas as Fases 1 a 5 e a versão mínima da Fase 8
 ([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md),
 [ADR 0007](docs/decisoes/0007-api-execucao.md),
-[ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md)).
+[ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md),
+[ADR 0020](docs/decisoes/0020-f5-edsl-tipada.md)).
 - A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
@@ -38,6 +39,11 @@ Estão feitas as Fases 1 a 4 e a versão mínima da Fase 8, com as Fases 3 e 4 n
   [`Crowdfund`](examples/Crowdfund.sol), [`Vault`](examples/Vault.sol) e
   [`Bank`](examples/Bank.sol), com os resultados
   confirmados no EVM.
+- A EDSL tipada ([`hs/solpbt-edsl`](hs/solpbt-edsl/)) escreve contratos MiniSol em Haskell: um
+  programa que compila passa na elaboração e no type checker extraídos, e os erros de tipo,
+  permissão (`pure`/`view`/`payable`), efeitos e escopo aparecem na compilação Haskell. Os
+  exemplos estão reescritos nela ([`SolPbt.EDSL.Examples`](hs/solpbt-edsl/src/SolPbt/EDSL/Examples/)),
+  com o mesmo comportamento das versões escritas na forma concreta.
 - O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e

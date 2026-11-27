@@ -76,6 +76,8 @@ jobs:
       - run: cabal update
       - run: cabal build all
       - run: cabal test all --test-show-details=direct
+      # Programas mal tipados da EDSL não compilam (F5, ADR 0020).
+      - run: python3 scripts/check-edsl-ill-typed.py
       - run: cabal run solpbt
       # Checkpoint de desempenho do M1 (ADR 0003). Os números do CI são só
       # indicativos; a medição oficial é na máquina de desenvolvimento. O

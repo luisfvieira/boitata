@@ -215,6 +215,18 @@ depois de cada chamada. A primeira falha é reduzida a um contraexemplo mínimo.
 bugs plantados em `MyTokenM1SelfTransfer` e `MyTokenM1Unchecked`, e os contraexemplos são
 confirmados no EVM. Com o checkpoint feito, o M1 está concluído.
 
+**EDSL tipada (F5)** ([ADR 0020](decisoes/0020-f5-edsl-tipada.md)): o pacote `hs/solpbt-edsl`
+escreve contratos em Haskell com um GADT `Exp ctr e l t` (contrato, efeito, lugar e tipo) e
+comandos numa mônada indexada pelo contexto, e gera a forma concreta, que a elaboração e o type
+checker extraídos conferem. O compilador Haskell confere os tipos, as permissões (`pure`,
+`view`, `payable`, `msg.value`), a disciplina de efeitos (R-EFFECTS por construção: chamadas
+que alteram o estado são comandos), os lugares atribuíveis, os retornos e o escopo das locais;
+a montagem confere o resto (nomes de membros, literais fora da faixa, índices literais, structs
+recursivas). Os 14 exemplos estão reescritos na EDSL, com o mesmo comportamento das versões
+`SolPbt.Core.Build` em sequências aleatórias; contratos gerados aleatoriamente sempre passam no
+type checker, e um corpus de programas mal tipados (`hs/solpbt-edsl/ill-typed/`) é conferido no
+CI. A próxima fase é a F6.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -265,7 +277,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F2 Semântica em papel | LaTeX: expressões, comandos, chamadas internas/externas, transações, revert atômico, ether, eventos | Exemplos (Adoption, MyToken, Bank) derivados à mão |
 | F3 Formalização Coq | Sintaxe, tipagem, type checker, semântica relacional, interpretador com fuel, teoremas obrigatórios, `Extract.v`. Em dois incrementos: fragmento M1, e F3b após o checkpoint ([ADR 0006](decisoes/0006-formalizacao-coq-m1.md); tipos valor: [ADR 0009](decisoes/0009-f3b-tipos-valor.md); elaboração: [ADR 0010](decisoes/0010-elaboracao-rocq.md); storage: [ADR 0011](decisoes/0011-f3b-referencias-storage.md); memória: [ADR 0012](decisoes/0012-f3b-memoria.md); fronteira da ABI: [ADR 0013](decisoes/0013-f3b-abi-valores-profundos.md); eventos e erros: [ADR 0014](decisoes/0014-f3b-eventos-erros.md); constantes e imutáveis: [ADR 0015](decisoes/0015-f3b-constantes-imutaveis.md); modificadores: [ADR 0016](decisoes/0016-f3b-modificadores.md); ether e `payable`: [ADR 0017](decisoes/0017-f3b-ether-payable.md); chamadas externas: [ADR 0018](decisoes/0018-f3b-chamadas-externas.md); baixo nível e `try`: [ADR 0019](decisoes/0019-f3b-baixo-nivel-try.md)) | `coqc` sem `Admitted` nos teoremas obrigatórios |
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
-| F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
+| F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md); [ADR 0020](decisoes/0020-f5-edsl-tipada.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Core/AST → Solidity 0.8.x | Golden tests; todo código gerado compila com `solc` no CI |
 | F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
