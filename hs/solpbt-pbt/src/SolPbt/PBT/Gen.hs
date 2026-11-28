@@ -1,13 +1,17 @@
--- | Geradores de chamadas, dirigidos pela assinatura das entradas, com viés
+-- | Geradores de passos, dirigidos pela assinatura das entradas, com viés
 -- para valores de borda.
 module SolPbt.PBT.Gen
   ( GenEnv (..)
   , remember
+  , genStep
   , genCall
   , genValue
   , genUint
   , genInt
   , genAddress
+  , genWei
+  , genWarp
+  , genRoll
   , uintEdges
   , intEdges
   ) where
@@ -17,18 +21,23 @@ import SolPbt.Core.World
 import SolPbt.PBT.Call
 import Test.QuickCheck (Gen, arbitrary, choose, elements, frequency, vectorOf)
 
--- | O que os geradores sabem do mundo.
+-- | O que os geradores sabem do mundo e da campanha.
 data GenEnv = GenEnv
   { envActors :: [Address]     -- ^ remetentes e destinatários preferidos (não vazio)
   , envTargets :: [Address]    -- ^ contratos implantados
   , envUints :: [Integer]      -- ^ dicionário: inteiros vistos no estado e nas chamadas
+  , envSends :: [SendTarget]   -- ^ contratos com @receive@ ou @fallback@
+  , envBlockSteps :: Bool      -- ^ gerar mudanças do bloco
+  , envWeiCap :: Integer       -- ^ o maior saldo de um ator no mundo inicial
   }
 
--- | Acrescenta ao dicionário os inteiros usados numa chamada.
-remember :: Call -> GenEnv -> GenEnv
-remember c env = env {envUints = take dictionarySize (nub (new <> envUints env))}
+-- | Acrescenta ao dicionário os inteiros usados num passo.
+remember :: Step -> GenEnv -> GenEnv
+remember s env = env {envUints = take dictionarySize (nub (new <> envUints env))}
   where
-    new = concat (zipWith scalars (entryParams (entrySig (callEntry c))) (callArgs c))
+    new = case s of
+      StepCall c -> concat (zipWith scalars (entryParams (entrySig (callEntry c))) (callArgs c))
+      _ -> []
     scalars t d = case (t, d) of
       (TMem t', _) -> scalars t' d
       (TStruct _ fs, DTup ds) -> concat (zipWith scalars fs ds)
@@ -46,19 +55,64 @@ remember c env = env {envUints = take dictionarySize (nub (new <> envUints env))
 dictionarySize :: Int
 dictionarySize = 32
 
+-- | Um passo: quase sempre uma chamada; às vezes um envio de ether a um
+-- contrato com @receive@/@fallback@ ou uma mudança do bloco.
+genStep :: GenEnv -> [Entry] -> Gen Step
+genStep env entries = frequency $
+  [(16, StepCall <$> genCall env entries)]
+  <> [(2, genSend) | not (null (envSends env))]
+  <> (if envBlockSteps env
+        then [ (2, StepWarp <$> genWarp (envUints env))
+             , (1, StepRoll <$> genRoll (envUints env))
+             , (1, StepRandao <$> genUint (envUints env) 256) ]
+        else [])
+  where
+    genSend = do
+      t <- elements (envSends env)
+      from <- elements (envActors env)
+      v <- if sendPayable t then genWei env else pure 0
+      pure (StepSend from t v)
+
 genCall :: GenEnv -> [Entry] -> Gen Call
 genCall env entries = do
   e <- elements entries
   from <- elements (envActors env)
   args <- traverse (genValue env) (entryParams (entrySig e))
-  v <- if entryMutability (entrySig e) == Payable then genWei (envUints env) else pure 0
+  v <- if entryMutability (entrySig e) == Payable then genWei env else pure 0
   pure (Call from e args v)
 
--- | Valor enviado a uma função @payable@: às vezes zero, quase sempre pequeno
--- (cabe no saldo dos atores), às vezes um inteiro de 64 bits com viés de
--- borda, que pode passar do saldo e tornar a transação inválida.
-genWei :: [Integer] -> Gen Integer
-genWei dict = frequency [(1, pure 0), (4, choose (1, 1000)), (1, genUint dict 64)]
+-- | Valor enviado a uma função @payable@ ou num envio: às vezes zero, quase
+-- sempre pequeno, às vezes uniforme até o maior saldo de um ator, às vezes um
+-- inteiro de 64 bits com viés de borda, que pode passar do saldo e tornar a
+-- transação inválida.
+genWei :: GenEnv -> Gen Integer
+genWei env = frequency $
+  [(1, pure 0), (4, choose (1, 1000)), (1, genUint (envUints env) 64)]
+  <> [(2, choose (1, envWeiCap env)) | envWeiCap env > 1000]
+
+-- | Avanço do relógio: poucos segundos, as durações comuns (hora, dia,
+-- semana, 30 e 365 dias) com os vizinhos, os inteiros do dicionário que
+-- cabem em 40 bits (prazos e atrasos do estado) com os vizinhos, ou um valor
+-- qualquer até 2^32.
+genWarp :: [Integer] -> Gen Integer
+genWarp dict = frequency $
+  [ (3, choose (1, 100))
+  , (3, elements [d + k | d <- durations, k <- [-1, 0, 1]])
+  , (1, choose (1, 2 ^ (32 :: Int)))
+  ]
+  <> [(3, elements near) | not (null near)]
+  where
+    durations = [3600, 86400, 7 * 86400, 30 * 86400, 365 * 86400]
+    near = nub [v | d <- dict, v <- [d - 1, d, d + 1], v >= 1, v < 2 ^ (40 :: Int)]
+
+-- | Avanço do número do bloco: quase sempre pequeno, às vezes um inteiro do
+-- dicionário (com os vizinhos).
+genRoll :: [Integer] -> Gen Integer
+genRoll dict = frequency $
+  [(4, choose (1, 10)), (1, choose (11, 100000))]
+  <> [(2, elements near) | not (null near)]
+  where
+    near = nub [v | d <- dict, v <- [d - 1, d, d + 1], v >= 1, v < 2 ^ (40 :: Int)]
 
 -- | Um valor profundo do tipo dado (ADR 0013): structs campo a campo, arrays
 -- fixos com o comprimento do tipo e arrays dinâmicos curtos (quase sempre

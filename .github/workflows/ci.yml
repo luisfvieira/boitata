@@ -110,6 +110,10 @@ jobs:
         run: python3 scripts/check-corpus.py
       - name: Fatos de execução da semântica (legado e via-IR)
         run: tests/semantica/run-both.sh -vv
+      # Contraexemplos do motor PBT exportados como testes Foundry (F8, ADR 0023): cada um
+      # reproduz no EVM o bug plantado, com cada passo igual ao interpretador.
+      - name: Contraexemplos exportados do motor PBT (legado e via-IR)
+        run: python3 scripts/check-pbt-export.py
 
   pretty:
     name: Pretty-printer (solc e exemplos impressos no EVM)

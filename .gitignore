@@ -38,3 +38,7 @@ docs/semantica/*.synctex.gz
 
 # Python
 __pycache__/
+tests/pbt/out/
+tests/pbt/out-via-ir/
+tests/pbt/cache/
+tests/pbt/cache-via-ir/

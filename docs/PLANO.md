@@ -77,6 +77,7 @@ solpbt/
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
+  tests/pbt/       contratos com propriedades em Solidity e contraexemplos exportados (F8)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
   scripts/         setup-toolchain.sh · check-corpus.py
 ```
@@ -246,7 +247,19 @@ tem forma em `Surface.v` (tuplas, valores `string`, declarações de nível de a
 qualificados, tamanho de array dado por constante) é rejeitado como não suportado ainda. A
 propriedade `parse ∘ pretty = id` (módulo uma forma canônica) vale em contratos aleatórios da
 EDSL e num gerador da sintaxe toda, e o corpus `tests/minisol` é a suíte de aceitação do
-parser. A próxima fase é a F8.
+parser.
+
+**Motor PBT (F8)** ([ADR 0023](decisoes/0023-f8-motor-pbt.md)): as sequências também enviam
+ether a `receive`/`fallback` e mudam o bloco (`warp`, `roll`, `prevrandao`). O preparo da
+campanha é um roteiro registrado (implantações, saldos, chamadas). As funções `invariant_*()` e
+`property_*(...)` dos contratos alvo são propriedades em Solidity: as primeiras são conferidas
+depois de cada passo, e as segundas são chamadas com argumentos gerados. Um atacante gerado da
+interface dos alvos chama as funções deles e reentra uma vez a partir de `receive`/`fallback`.
+O contraexemplo é exportado como teste Foundry autocontido, que implanta os contratos nos
+endereços do interpretador e falha enquanto o bug existir. O motor encontra, com contraexemplo
+mínimo, os bugs plantados no MyToken e a reentrância no banco vulnerável, esta só com o
+atacante gerado. No CI, os contraexemplos exportados (`tests/pbt/export`) são executados no EVM
+com os dois geradores, cada passo comparado com o interpretador. A próxima fase é a F9.
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
@@ -301,7 +314,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md); [ADR 0020](decisoes/0020-f5-edsl-tipada.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Forma concreta → Solidity 0.8.x ([ADR 0021](decisoes/0021-f6-pretty-printer.md)) | Golden tests; todo código gerado compila com `solc` no CI |
 | F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo ([ADR 0022](decisoes/0022-f7-parser.md)) | Propriedade: parse ∘ pretty = id |
-| F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
+| F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |

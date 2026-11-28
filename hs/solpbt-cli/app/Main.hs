@@ -5,11 +5,11 @@ import SolPbt.Core.Examples (myTokenM1, myTokenM1SelfTransfer, myTokenM1Unchecke
 import SolPbt.Core.World
 import SolPbt.PBT
 
--- | Demonstração da API de execução (F4) e do motor PBT mínimo (F8) sobre o
+-- | Demonstração da API de execução (F4) e do motor PBT (F8) sobre o
 -- MyTokenM1 e as variantes com bugs plantados. A CLI de verdade é a F10.
 main :: IO ()
 main = do
-  putStrLn "solpbt 0.1.0.0 (marco M1: interpretador extraído do Rocq + motor PBT mínimo)"
+  putStrLn "solpbt 0.1.0.0 (interpretador extraído do Rocq + motor PBT)"
   w0 <- either (fail . renderTypeError) pure (newWorld [myTokenM1])
   let (o0, token, w1) = deploy alice "MyTokenM1" [uint 100] w0
       (results, w2) = runSequence

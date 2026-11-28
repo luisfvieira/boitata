@@ -39,7 +39,10 @@ de execução.
 - Programas Haskell novos são escritos na EDSL tipada (`SolPbt.EDSL`, ADR 0020), que gera a
   forma concreta elaborada pelo código extraído; um programa da EDSL que compila passa no type
   checker. `SolPbt.Core.Build` (forma concreta sem verificação) fica para os testes do núcleo, e
-  a forma anotada à mão (`SolPbt.Core.Build.Annotated`) só nos testes.
+  a forma anotada à mão (`SolPbt.Core.Build.Annotated`) só nos testes. A exceção é o atacante
+  gerado (`SolPbt.PBT.Attacker`, ADR 0023), escrito na forma concreta a partir de assinaturas
+  conhecidas só em tempo de execução: ele é conferido pela elaboração quando o mundo é criado,
+  e uma propriedade nos testes confere que o atacante de programas aleatórios é aceito.
 - Na EDSL, só a API de `SolPbt.EDSL`: não exporte construtores nem crie handles por fora dos
   combinadores. Toda restrição nova da elaboração ou do type checker vira uma restrição de tipo
   na EDSL (ou um erro residual da montagem, documentado no ADR 0020), com um caso em
@@ -66,10 +69,17 @@ de execução.
   confirmação no EVM contra a leitura impressa (`tests/semantica/test/Loops.t.sol`). Quando um
   recurso pendente ganhar forma em `Surface.v`, tire o caso de `pendingCases`
   (`hs/solpbt-syntax/test/Corpus.hs`).
+- O motor PBT (`SolPbt.PBT`, ADR 0008 e ADR 0023) executa campanhas preparadas por um roteiro
+  (`SetupM`, `fromSetup`), que a exportação para o Foundry (`SolPbt.PBT.Foundry`) refaz. Os
+  contraexemplos exportados em `tests/pbt/export` são golden (`SOLPBT_ACCEPT=1 cabal test
+  solpbt-pbt` os reescreve) e `scripts/check-pbt-export.py` confere no EVM, nos dois geradores,
+  que cada um falha na conferência final com cada passo igual ao interpretador. Uma mudança nos
+  geradores, no shrinking ou na exportação exige regenerar os golden e rodar o script.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
   da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e
   `scripts/check-pretty.py` (Solidity impresso no solc e no EVM),
+  `scripts/check-pbt-export.py` (contraexemplos exportados no EVM),
   teste diferencial em `hs/solpbt-difftest` (solc + forge).
 - Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
   (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.

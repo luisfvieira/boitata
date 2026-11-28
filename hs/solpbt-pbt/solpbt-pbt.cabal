@@ -11,30 +11,48 @@ common shared
 
 -- Executa contratos só pela API SolPbt.Core.World (ADR 0007). A geração
 -- aleatória usa o Gen do QuickCheck; o laço de execução, o shrinking de
--- sequências e o relatório são próprios (ADR 0008).
+-- sequências e o relatório são próprios (ADR 0008). Roteiros, propriedades
+-- em Solidity, o atacante gerado e a exportação para o Foundry: ADR 0023.
 library
   import:           shared
   hs-source-dirs:   src
   exposed-modules:
     SolPbt.PBT
+    SolPbt.PBT.Abi
+    SolPbt.PBT.Attacker
     SolPbt.PBT.Call
+    SolPbt.PBT.Foundry
     SolPbt.PBT.Gen
+    SolPbt.PBT.Setup
     SolPbt.PBT.Shrink
   build-depends:
-    , base        >=4.18 && <5
-    , containers  >=0.6
-    , QuickCheck  >=2.14
+    , base          >=4.18 && <5
+    , containers    >=0.6
+    , QuickCheck    >=2.14
     , solpbt-core
+    , solpbt-syntax
+    , text          >=2.0
+    , transformers  >=0.6
 
 test-suite solpbt-pbt-test
   import:           shared
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Main.hs
+  other-modules:
+    EdslExamples
+    F8
+    Fixtures
   build-depends:
     , base
+    , directory         >=1.3
     , QuickCheck
     , solpbt-core
+    , solpbt-edsl
+    , solpbt-edsl:gen
     , solpbt-pbt
-    , tasty        >=1.4
-    , tasty-hunit  >=0.10
+    , solpbt-syntax
+    , tasty             >=1.4
+    , tasty-hunit       >=0.10
+    , tasty-quickcheck  >=0.10
+    , text
