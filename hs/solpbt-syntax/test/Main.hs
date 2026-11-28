@@ -1,8 +1,11 @@
--- | Golden tests do pretty-printer (F6, ADR 0021): os exemplos da EDSL
--- impressos em @test/golden/<Exemplo>.sol@. Com @SOLPBT_ACCEPT=1@, os arquivos
--- são reescritos. O CI compila os arquivos golden com o solc (legado e
--- via-IR) e roda contra eles os testes dos exemplos no EVM
--- (@scripts/check-pretty.py@).
+-- | Testes do pretty-printer (F6, ADR 0021) e do parser (F7, ADR 0022).
+--
+-- Golden tests: os exemplos da EDSL impressos em @test/golden/<Exemplo>.sol@
+-- (com @SOLPBT_ACCEPT=1@, os arquivos são reescritos), e lidos de volta pelo
+-- parser. O CI compila os arquivos golden com o solc (legado e via-IR) e roda
+-- contra eles os testes dos exemplos no EVM (@scripts/check-pretty.py@). O
+-- parser também é conferido no corpus do MiniSol e na propriedade
+-- @parse ∘ pretty = canonical@ (módulo "RoundTrip").
 module Main (main) where
 
 import qualified Data.Text as T
@@ -20,7 +23,12 @@ import qualified SolPbt.EDSL.Examples.Registry as Registry
 import qualified SolPbt.EDSL.Examples.Timelock as Timelock
 import qualified SolPbt.EDSL.Examples.ValueTypes as ValueTypes
 import qualified SolPbt.EDSL.Examples.Vault as Vault
+import Corpus (corpusTests)
+import Loops (loopTests)
+import ParseUnit (parseUnitTests)
+import RoundTrip (roundTripTests)
 import SolPbt.Core.Interp (Sprogram, elaborate)
+import SolPbt.Syntax (canonical, parseProgram, renderDiagnostic)
 import SolPbt.Syntax.Pretty (renderProgram)
 import Showcase (showcase)
 import Unit (unitTests)
@@ -78,12 +86,33 @@ firstDiff a b = case [ (i, x, y) | (i, x, y) <- zip3 [1 :: Int ..] (ls a <> repe
   [] -> "a saída é mais curta"
   where ls = T.lines
 
+-- | O arquivo golden lido pelo parser é o programa (na forma canônica).
+readBack :: (String, Either String Sprogram) -> TestTree
+readBack (n, ep) = testCase n $ do
+  p <- either assertFailure pure ep
+  let file = goldenDir </> n <.> "sol"
+  src <- T.readFile file
+  case parseProgram file src of
+    Left d -> assertFailure (T.unpack (renderDiagnostic file d))
+    Right q -> assertBool (file <> ": a leitura difere do programa") (q == canonical p)
+
 main :: IO ()
 main = do
   accept <- maybe False (== "1") <$> lookupEnv "SOLPBT_ACCEPT"
-  defaultMain $ testGroup "pretty-printer"
-    [ testGroup "golden: exemplos da EDSL"
-        [golden accept (n, compileProgram cs) | (n, cs) <- examples]
-    , testGroup "golden: forma concreta" [golden accept ("Showcase", Right showcase)]
-    , unitTests
+  corpus <- corpusTests
+  let programs = [(n, compileProgram cs) | (n, cs) <- examples] <> [("Showcase", Right showcase)]
+  defaultMain $ testGroup "solpbt-syntax"
+    [ testGroup "pretty-printer"
+        [ testGroup "golden: exemplos da EDSL"
+            [golden accept (n, compileProgram cs) | (n, cs) <- examples]
+        , testGroup "golden: forma concreta" [golden accept ("Showcase", Right showcase)]
+        , unitTests
+        ]
+    , testGroup "parser"
+        [ testGroup "golden lidos de volta" (map readBack programs)
+        , parseUnitTests
+        , roundTripTests
+        , corpus
+        , loopTests accept
+        ]
     ]

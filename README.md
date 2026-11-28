@@ -5,12 +5,13 @@ formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
 **Status:** marco M1 concluído, inclusive o checkpoint de desempenho, que manteve a arquitetura A.
-Estão feitas as Fases 1 a 6 e a versão mínima da Fase 8
+Estão feitas as Fases 1 a 7 e a versão mínima da Fase 8
 ([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md),
 [ADR 0007](docs/decisoes/0007-api-execucao.md),
 [ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md),
 [ADR 0020](docs/decisoes/0020-f5-edsl-tipada.md),
-[ADR 0021](docs/decisoes/0021-f6-pretty-printer.md)).
+[ADR 0021](docs/decisoes/0021-f6-pretty-printer.md),
+[ADR 0022](docs/decisoes/0022-f7-parser.md)).
 - A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
@@ -49,6 +50,10 @@ Estão feitas as Fases 1 a 6 e a versão mínima da Fase 8
   Solidity 0.8.x. No CI, os exemplos impressos ([golden](hs/solpbt-syntax/test/golden/)) e
   contratos aleatórios da EDSL compilam com o `solc`, e os testes dos exemplos no EVM passam
   contra os exemplos impressos.
+- O parser, no mesmo pacote, lê arquivos MiniSol e os entrega à elaboração extraída
+  (`cabal run parse-check -- arquivo.sol`), com erros que citam a restrição ou o recurso fora do
+  escopo. Ler um programa impresso devolve o mesmo programa, e o corpus `tests/minisol/` é a
+  suíte de aceitação dele.
 - O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
   invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e

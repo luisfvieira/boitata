@@ -1,7 +1,7 @@
 cabal-version:      3.0
 name:               solpbt-syntax
 version:            0.1.0.0
-synopsis:           Pretty-printer (F6, ADR 0021) e parser (F7) da forma concreta do MiniSol
+synopsis:           Pretty-printer (F6, ADR 0021) e parser (F7, ADR 0022) da forma concreta do MiniSol
 license:            NONE
 build-type:         Simple
 
@@ -14,13 +14,19 @@ library
   import:           shared
   hs-source-dirs:   src
   exposed-modules:
+    SolPbt.Syntax
+    SolPbt.Syntax.Cst
+    SolPbt.Syntax.Lower
+    SolPbt.Syntax.Parser
     SolPbt.Syntax.Pretty
   build-depends:
     , base           >=4.18 && <5
     , containers     >=0.6
+    , megaparsec     >=9.6 && <10
     , prettyprinter  >=1.7
     , solpbt-core
     , text           >=2.0
+    , transformers   >=0.6
 
 -- Contratos aleatórios da EDSL impressos para o solc (scripts/check-pretty.py).
 executable pretty-gen
@@ -37,23 +43,40 @@ executable pretty-gen
     , solpbt-syntax
     , text
 
--- Golden tests: os exemplos da EDSL impressos (test/golden). Com
--- SOLPBT_ACCEPT=1, os arquivos golden são reescritos.
+-- Lê arquivos MiniSol e os confere com a elaboração extraída (F7, ADR 0022).
+executable parse-check
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          ParseCheck.hs
+  build-depends:
+    , base
+    , solpbt-syntax
+    , text
+
+-- Golden tests (test/golden; com SOLPBT_ACCEPT=1, os arquivos golden são
+-- reescritos), o parser no corpus do MiniSol e a propriedade parse ∘ pretty.
 test-suite solpbt-syntax-test
   import:           shared
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Main.hs
   other-modules:
+    Corpus
+    Loops
+    ParseUnit
+    RoundTrip
     Showcase
     Unit
   build-depends:
     , base
-    , directory      >=1.3
-    , filepath       >=1.4
+    , directory        >=1.3
+    , filepath         >=1.4
+    , QuickCheck       >=2.14
     , solpbt-core
     , solpbt-edsl
+    , solpbt-edsl:gen
     , solpbt-syntax
-    , tasty          >=1.4
-    , tasty-hunit    >=0.10
+    , tasty            >=1.4
+    , tasty-hunit      >=0.10
+    , tasty-quickcheck >=0.10
     , text

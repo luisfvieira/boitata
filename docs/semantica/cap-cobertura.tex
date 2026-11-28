@@ -112,6 +112,15 @@ identificador & recurso \\
         um retorno esperam as tuplas, eventos e erros de nível de arquivo ou qualificados
         esperam as declarações de nível de arquivo, e o comprimento de array fixo dado por
         uma constante (\texttt{uint256[N]}) ainda não é aceito.
+  \item \textbf{F7.} O parser (ADR~0022) lê toda a gramática da seção~\ref{sec:concreta}, mas
+        rejeita como ``não suportados ainda'' os recursos sem forma concreta em Rocq: tuplas
+        (múltiplos retornos com \kw{return} de tupla e desestruturações, exceto
+        \texttt{(bool ok, ) = $e$.call\{\dots\}("")}), valores \texttt{string} (variáveis,
+        parâmetros, e literais fora das mensagens de \texttt{require} e \texttt{revert},
+        inclusive o literal atribuído a \texttt{bytesM}), declarações de nível de arquivo,
+        nomes qualificados, tamanho de array dado por constante ou expressão e
+        \texttt{catch Error(string memory $x$)} com o nome. Os casos do corpus que os usam estão
+        listados em \texttt{hs/solpbt-syntax/test/Corpus.hs}.
   \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
         (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os

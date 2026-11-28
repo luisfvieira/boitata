@@ -173,3 +173,29 @@ da forma concreta diferem das anotadas só por $\passa$ no lugar de tipos idênt
 anotada ainda não tem $e.\sx{length}$ para $\tbytes{M}$: o \texttt{solc} avalia $e$, com os
 seus efeitos e reverts (teste \texttt{test\_bytesLengthEvaluatesOperand}), e trocar a
 expressão pelo literal $M$ só é correto quando $e$ não tem efeitos nem pode reverter.
+
+\paragraph{Leitura do texto (Fase~7).} O parser (ADR~0022, \texttt{hs/solpbt-syntax}) faz os
+itens 1 a 5 acima e entrega a forma concreta de Rocq à elaboração extraída. Ele resolve os
+nomes que a gramática não distingue: $E.V$ com $E$ um enum do contrato é um membro de enum;
+$D(a)$ com $D$ contrato, interface ou enum é uma conversão; \texttt{address(this)},
+\texttt{msg.sender} e os demais são as variáveis de ambiente. Laços \kw{for} e
+\kw{do}-\kw{while} viram \kw{while} com a mesma execução: $\kwm{for}(\mathit{st}_0; e;
+\mathit{st}_2)\ \mathit{st}$ é $\{\mathit{st}_0;\ \kwm{while}\ e\ \{\mathit{st};
+\mathit{st}_2\}\}$ quando $\mathit{st}$ não tem \kw{continue} próprio (fora de laços
+internos), e $\kwm{do}\ \mathit{st}\ \kwm{while}\ e$ é $\kwm{while}\ \kwm{true}\
+\{\mathit{st};\ \kwm{if}\ (!e)\ \kwm{break};\}$. Um \kw{continue} próprio precisa
+executar $\mathit{st}_2$ (ou a condição do \kw{do}): o corpo fica dentro de um laço de uma
+volta, $\kwm{while}\ \kwm{true}\ \{\mathit{st}';\ \kwm{break};\}$, em que o
+\kw{continue} vira \kw{break}; se o corpo também tem \kw{break} próprio, ele atribui
+\kwm{true} a uma local nova do tipo \texttt{bool}, testada depois do laço interno. O
+pós-comando executado depois de um \kw{continue} continua checked, e \kw{return} atravessa os
+laços [Loops: \texttt{test\_loopRewriteFor}, \texttt{test\_loopRewriteDo},
+\texttt{test\_loopRewriteCheckedPost}]. Como o tipo de $e$ só é conhecido na elaboração,
+$e.\sx{length}$ e $e.\sx{balance}$ são sempre lidos como o comprimento e o saldo, e
+\texttt{$e$.push(\dots)} e \texttt{$e$.pop()} como comandos, como $\sx{push}$ e $\sx{pop}$; a
+elaboração os lê como o campo de uma struct com esse nome, ou como a chamada externa a uma
+função \texttt{push} ou \texttt{pop} quando $e$ tem tipo contrato (regras
+\texttt{EL\_LengthField}, \texttt{EL\_BalanceField}, \texttt{ES\_PushExt},
+\texttt{ES\_Push0Ext} e \texttt{ES\_PopExt} de \texttt{coq/Elab.v}; caso
+\texttt{accept/37-member-names}). Os recursos do MiniSol que ainda não têm forma concreta em
+Rocq são rejeitados pelo parser como ``não suportados ainda'' (seção~\ref{sec:cobertura}).

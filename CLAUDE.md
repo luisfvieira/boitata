@@ -31,7 +31,8 @@ de execução.
   eventos e erros customizados: ADR 0014; constantes e imutáveis: ADR 0015; modificadores:
   ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018;
   `receive`, `fallback`, chamada de baixo nível e `try`: ADR 0019; literais de endereço e
-  literal à esquerda de `bytesM`: ADR 0021).
+  literal à esquerda de `bytesM`: ADR 0021; `e.length`, `e.balance`, `e.push`, `e.pop`
+  resolvidos pelo tipo: ADR 0022).
   O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
@@ -56,6 +57,15 @@ de execução.
   reescreve), e `scripts/check-pretty.py` compila os golden e contratos aleatórios da EDSL
   impressos (`cabal run pretty-gen`) e roda os testes dos exemplos no EVM contra os exemplos
   impressos.
+- O parser (`SolPbt.Syntax`, ADR 0022) lê `.sol` como a forma concreta (`parseProgram`) e a
+  elabora (`loadProgram`); `cabal run parse-check -- ARQUIVO...` confere arquivos. Ele precisa
+  satisfazer `parseProgram (renderProgram p) == Right (canonical p)`: uma forma nova no
+  pretty-printer ou em `Surface.v` exige o caso correspondente no parser, no gerador de
+  `hs/solpbt-syntax/test/RoundTrip.hs` e, se o printer a escreve ambígua, em `canonical`.
+  Reescritas de comandos no parser (como `for` e `do`-`while` → `while`) precisam de
+  confirmação no EVM contra a leitura impressa (`tests/semantica/test/Loops.t.sol`). Quando um
+  recurso pendente ganhar forma em `Surface.v`, tire o caso de `pendingCases`
+  (`hs/solpbt-syntax/test/Corpus.hs`).
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
   da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e
