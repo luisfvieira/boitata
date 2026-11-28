@@ -164,6 +164,11 @@ Definition cty_of (r : eres) : cty :=
 (** R-LITERAL: literais e expressões literais têm [|z| < 2^512]. *)
 Definition lit_ok (z : Z) : bool := Z.abs z <? 2 ^ 512.
 
+(** Um literal hexadecimal com 39 a 41 dígitos é, no solc, um literal de
+    endereço (com checksum e tipo [address]), que o MiniSol não tem: o
+    elaborador o rejeita (corpus: [type/hex-address-literal.sol]). *)
+Definition hex_ok (z d : Z) : bool := lit_ok z && negb ((39 <=? d) && (d <=? 41)).
+
 (** ** Tipo móvel *)
 
 Definition widths : list Z := map (fun i => 8 * Z.of_nat (S i)) (seq 0 32).
@@ -329,9 +334,15 @@ Definition elab_un (u : bool) (op : unop) (r : eres) : option eres :=
 (** [bin(⊕, θ1, θ2)] com a anotação: entre literais, o valor calculado; em
     [**], [<<] e [>>], o tipo da base; nos demais casos, o tipo comum, com os
     dois operandos convertidos para ele. *)
+(** O solc tipa [a ⊕ b] pelo operando da esquerda, e um literal não tem
+    operadores com [bytesM]: um literal à esquerda de um [bytesM] é um erro,
+    mesmo [0] (corpus: [type/literal-left-bytes.sol]). *)
+Definition lit_left_ok (r1 : eres) (t : ty) : bool :=
+  match r1, t with RLit _ _, TBytes _ => false | _, _ => true end.
+
 Definition elab_common (u : bool) (op : binop) (r1 r2 : eres) : option eres :=
   let* t := ct (cty_of r1) (cty_of r2) in
-  if negb (wf_vty t) then None else
+  if negb (wf_vty t && lit_left_ok r1 t) then None else
   let* e1 := coerce r1 t in
   let* e2 := coerce r2 t in
   let* tr := binop_ty op t t in
@@ -539,7 +550,7 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     lit_ok z = true ->
     elab_e D C u G (SxNum z) (RLit z None) MPure
 | EL_Hex : forall z d,
-    lit_ok z = true ->
+    hex_ok z d = true ->
     elab_e D C u G (SxHex z d) (RLit z (Some d)) MPure
 | EL_Local : forall x t,
     SMap.get G x = Some t ->
@@ -1086,7 +1097,7 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
   match e with
   | SxBool b => Some (RExp TBool (ELit TBool (VBool b)), MPure)
   | SxNum z => if lit_ok z then Some (RLit z None, MPure) else None
-  | SxHex z d => if lit_ok z then Some (RLit z (Some d), MPure) else None
+  | SxHex z d => if hex_ok z d then Some (RLit z (Some d), MPure) else None
   | SxName x =>
       match SMap.get G x with
       | Some t => Some (RExp t (EVar x), MPure)
@@ -2009,7 +2020,7 @@ Proof.
     try rename H into IHargs; rename Hx into H.
   - some_inv. constructor.
   - destruct (lit_ok z) eqn:E; [|discriminate]. some_inv. now constructor.
-  - destruct (lit_ok z) eqn:E; [|discriminate]. some_inv. now constructor.
+  - destruct (hex_ok z d) eqn:E; [|discriminate]. some_inv. now constructor.
   - destruct (SMap.get G x) eqn:E.
     + some_inv. now constructor.
     + destruct (find_var (c_vars C) x) eqn:E2; [|discriminate]. some_inv.
@@ -2597,7 +2608,8 @@ Lemma elab_common_typed : forall C u G op r1 r2 mu1 mu2 r,
 Proof.
   unfold elab_common. intros C u G op r1 r2 mu1 mu2 r H1 H2 H.
   destruct (ct (cty_of r1) (cty_of r2)) as [t|]; [|discriminate].
-  destruct (wf_vty t) eqn:Hw; [|discriminate]. simpl in H.
+  destruct (wf_vty t) eqn:Hw; [|discriminate].
+  destruct (lit_left_ok r1 t); [|discriminate]. simpl in H.
   destruct (coerce r1 t) as [e1|] eqn:E1; [|discriminate].
   destruct (coerce r2 t) as [e2|] eqn:E2; [|discriminate].
   destruct (binop_ty op t t) as [tr|] eqn:Eb; [|discriminate]. some_inv. simpl.

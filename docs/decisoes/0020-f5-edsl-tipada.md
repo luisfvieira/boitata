@@ -70,7 +70,9 @@ não confere nada: um erro só aparecia na elaboração.
    na execução, como as demais: a EDSL nunca produz um erro de avaliação de constantes. Os
    fatos estão no corpus (`accept/37-edsl-literals.sol`) e no EVM
    (`test_typedLiteralsNotFolded`, `test_typedDivisorAtRuntime`,
-   `test_negativeAndBytesLiterals`, em `tests/semantica/test/Edsl.t.sol`).
+   `test_negativeAndBytesLiterals`, em `tests/semantica/test/Edsl.t.sol`). Pelo ADR 0021, um
+   literal `bytes20` é `bytes20(uint160(z))` (40 dígitos seriam um literal de endereço), e
+   um literal à esquerda de um `bytesM` sempre tem o tipo explícito.
 
 10. **Erros residuais.** A montagem (`program`) confere o que o compilador Haskell não vê: nomes
     de membros repetidos ou inválidos (inclusive iguais a contratos e tipos), contratos com o

@@ -601,8 +601,8 @@ other :: Sexpr -> Er Ex
 other s = pure (Ex s KOther)
 
 -- | A tradução. Literais saem com o tipo explícito, exceto onde a elaboração
--- dá a eles exatamente o tipo da EDSL (o operando ao lado de um não literal e
--- as posições de 'eraseP'): assim um literal nunca é dobrado com outro nem
+-- dá a eles exatamente o tipo da EDSL (o operando ao lado de um não literal,
+-- mas nunca à esquerda de um @bytesM@, e as posições de 'eraseP'): assim um literal nunca é dobrado com outro nem
 -- recebe o tipo móvel. Uma divisão cujos dois operandos seriam avaliados na
 -- compilação ([div_ok]) recebe o divisor convertido para o próprio tipo, e é
 -- feita na execução, como as demais.
@@ -669,7 +669,8 @@ eraseBin op based isDiv ty (Ex ls lk) (Ex rs rk) =
       plainL = case lk of KTyped p -> Just p; _ -> Nothing
       (l1, r1)
         | Just p <- plainR, based P.|| P.not (isTyped lk) = (Ex ls lk, Ex p KEval)
-        | Just p <- plainL, P.not based = (Ex p KEval, Ex rs rk)
+        -- um literal à esquerda de um bytesM é um erro no solc (bin): fica com o tipo
+        | Just p <- plainL, P.not based, P.not (isBytes ty) = (Ex p KEval, Ex rs rk)
         | Just p <- plainR = (Ex ls lk, Ex p KEval)
         | otherwise = (Ex ls lk, Ex rs rk)
       Ex ls1 lk1 = l1
@@ -678,6 +679,9 @@ eraseBin op based isDiv ty (Ex ls lk) (Ex rs rk) =
         | isDiv P.&& isEval lk1 P.&& isEval rk1 = (SxConv ty rs1, KOther)
         | otherwise = (rs1, rk1)
   in Ex (SxBin op ls1 rs2) (if isEval lk1 P.&& isEval rk2 then KEval else KOther)
+
+isBytes :: Sty -> Bool
+isBytes = \case SyBytes _ -> True; _ -> False
 
 envVar :: Env e t -> Env_var
 envVar = \case

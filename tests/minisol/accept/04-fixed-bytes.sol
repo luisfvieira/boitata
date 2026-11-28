@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 // solc: ok
 // minisol: ok
-// bytesN: literais, indexação, length (uint8), alargamento, conversão com uint de mesma largura, operadores.
+// bytesN: literais, indexação, length (uint8), alargamento, conversão com uint de mesma largura, operadores (literal só à direita).
 pragma solidity ^0.8.0;
 
 contract FixedBytes {
@@ -28,5 +28,10 @@ contract FixedBytes {
 
     function ops(bytes2 a, bytes1 b, uint8 s) public pure returns (bytes2, bytes2, bool) {
         return (a & b, a << s, a < b);
+    }
+
+    // literal à direita de um bytesM (à esquerda é erro: type/literal-left-bytes)
+    function literalRight(bytes1 b) public pure returns (bytes1, bool) {
+        return (b | 0x01, b == 0);
     }
 }

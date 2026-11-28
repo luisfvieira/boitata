@@ -1834,6 +1834,21 @@ elabTests =
       elabRet [] (bytesN 2) (conv (bytesN 2) (hex 2 0x12)) @?= Nothing
       elabRet [] uint8 (conv uint8 (lit 256)) @?= Nothing
       elabRet [] (intN 8) (neg (lit 128)) @?= Just (ELit (TInt 8) (VInt (-128)))
+  , testCase "hexadecimais de 39 a 41 dígitos são literais de endereço (type/hex-address-like, type/bytes20-hex-literal)" $ do
+      elabRet [] (bytesN 20) (hex 40 1) @?= Nothing
+      elabRet [] uint256 (hex 39 1) @?= Nothing
+      elabRet [] uint256 (hex 41 1) @?= Nothing
+      elabRet [] (bytesN 19) (hex 38 1) @?= Just (ELit (TBytes 19) (VInt 1))
+      elabRet [] (bytesN 21) (hex 42 1) @?= Just (ELit (TBytes 21) (VInt 1))
+      elabRet [] (bytesN 20) (conv (bytesN 20) (conv (uintN 160) (lit 1)))
+        @?= Just (EConv (TUint 160) (TBytes 20) (ELit (TUint 160) (VInt 1)))
+  , testCase "literal à esquerda de bytesM (type/literal-left-bytes, type/literal-left-bytes-compare)" $ do
+      elabRet [("b", bytesN 1)] (bytesN 1) (bitOr (hex 2 1) (var "b")) @?= Nothing
+      elabRet [("b", bytesN 4)] boolT (eq (lit 0) (var "b")) @?= Nothing
+      elabRet [("b", bytesN 1)] (bytesN 1) (bitOr (var "b") (hex 2 1))
+        @?= Just (EBin BBitOr (TBytes 1) Chk (EVar "b") (ELit (TBytes 1) (VInt 1)))
+      elabRet [("b", bytesN 4)] boolT (eq (var "b") (lit 0))
+        @?= Just (EBin BEq (TBytes 4) Chk (EVar "b") (ELit (TBytes 4) (VInt 0)))
   , testCase "type(T).min e type(T).max" $ do
       elabRet [] uint8 (typeMax uint8) @?= Just (ELit a8 (VInt 255))
       elabRet [] (intN 8) (typeMin (intN 8)) @?= Just (ELit (TInt 8) (VInt (-128)))

@@ -403,10 +403,17 @@ instance (KnownNat n, ValidWidth n) => ValueType (SInt n) where
 instance (KnownNat n, ValidBytes n) => SolType (BytesN n) where
   solTy _ = SyBytes (natVal (Proxy @n))
 
--- | Um literal @bytesN@ é hexadecimal com exatamente @2N@ dígitos.
+-- | Um literal @bytesN@ é hexadecimal com exatamente @2N@ dígitos. Com
+-- @N = 20@ seriam 40 dígitos, um literal de endereço no solc (T-Hex,
+-- R-ADDRESS-LITERAL): @bytes20@ é escrito @bytes20(uint160(z))@, que já tem
+-- o tipo exato.
 instance (KnownNat n, ValidBytes n) => ValueType (BytesN n) where
-  litPlain (BytesN z) = SxHex z (2 * natVal (Proxy @n))
-  litTyped b = Just (SxConv (SyBytes (natVal (Proxy @n))) (litPlain b))
+  litPlain (BytesN z)
+    | natVal (Proxy @n) == 20 = SxConv (SyBytes 20) (SxConv (SyUint 160) (SxNum z))
+    | otherwise = SxHex z (2 * natVal (Proxy @n))
+  litTyped b
+    | natVal (Proxy @n) == 20 = Nothing
+    | otherwise = Just (SxConv (SyBytes (natVal (Proxy @n))) (litPlain b))
   litInt (BytesN z) = Just z
   fromNum z
     | 0 <= z && z < 2 ^ (8 * natVal (Proxy @n)) = Right (BytesN z)

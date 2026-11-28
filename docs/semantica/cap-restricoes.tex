@@ -133,7 +133,7 @@ identificador & restrição (e motivo) \\
 \rdef{R-STRING} & \texttt{string} é opaca: sem \texttt{bytes(s)}, \texttt{string.concat}, indexação ou comprimento. \\
 \rdef{R-LITERAL} & Valores de literais e de expressões literais (inclusive intermediários) são inteiros com $|z| < 2^{512}$; o \texttt{solc} admite racionais intermediários. \\
 \rdef{R-ARRAY-LITERAL} & Sem literais de array (\texttt{[1, 2, 3]}). \\
-\rdef{R-ADDRESS-LITERAL} & Sem literais de endereço (hexadecimais de 40 dígitos). \\
+\rdef{R-ADDRESS-LITERAL} & Sem literais de endereço (hexadecimais de 39 a 41 dígitos; T-Hex exige $d \notin \{39, 40, 41\}$). \\
 \rdef{R-HEX-STRING} & Sem literais \texttt{hex"\dots"}. \\
 \rdef{R-ARRAY-COPY} & Cópias e atribuições entre arrays exigem tipos idênticos. \\
 \rdef{R-STRUCT-ARRAY-COPY} & Sem cópia de memory para storage (atribuição, \texttt{push}, inicializador) de um tipo que contém array de structs. O gerador legado não implementa essa cópia (``not supported in legacy''); só o via-IR aceita, o que violaria P1. Rejeita também \texttt{S[][]}, que o legado aceita: a regra simples é conservadora. \\

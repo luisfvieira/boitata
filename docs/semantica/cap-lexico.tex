@@ -48,10 +48,12 @@ parte fracionária opcional e expoente opcional (\tm{e} ou \tm{E}, com sinal opc
 \tm{42}, \tm{1\_000}, \tm{2.5e3}, \tm{1e18}. Literais hexadecimais: \tm{0x} seguido de
 dígitos hexadecimais, com \tm{\_} opcional entre dígitos.
 
-Um literal hexadecimal de exatamente 40 dígitos é um \emph{literal de endereço} no Solidity
-(e um erro, se o checksum EIP-55 estiver errado). O MiniSol não aceita literais
-hexadecimais de 40 dígitos (\rref{R-ADDRESS-LITERAL}); use
-\texttt{address(uint160(\dots))}.
+Um literal hexadecimal de 39 a 41 dígitos é um \emph{literal de endereço} no Solidity, de
+tipo $\taddr$: é um erro se não tiver exatamente 40 dígitos ou se o checksum EIP-55 estiver
+errado, e nunca é convertido implicitamente para \texttt{bytes20} nem para um inteiro
+(\texttt{type/hex-address-like}, \texttt{type/bytes20-hex-literal}). O MiniSol não aceita
+literais hexadecimais de 39 a 41 dígitos (\rref{R-ADDRESS-LITERAL}); use
+\texttt{address(uint160(\dots))} ou \texttt{bytes20(uint160(\dots))}.
 
 \paragraph{Unidades.} Um literal \emph{decimal} pode ser seguido de uma unidade: \kw{wei}~($1$),
 \kw{gwei}~($10^{9}$), \kw{ether}~($10^{18}$), \kw{seconds}~($1$), \kw{minutes}~($60$),
