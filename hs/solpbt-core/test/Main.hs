@@ -3,8 +3,9 @@ module Main (main) where
 import qualified Data.Map.Strict as Map
 import Annotated (elabExampleTests, typecheckTests)
 import SolPbt.Core.Build
+import qualified SolPbt.Core.Build as B
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Scontract,
+import SolPbt.Core.Interp (Binop (..), Expr (..), Fun_decl (..), Mode (..), Revdata (..), Scontract (..),
                            Sexpr, Sfun_decl, Sprogram, Sstmt, Stmt (..),
                            Xres (..), elabContract, evalBinop, zLand, zLor, zLxor, zQuot, zRem,
                            zOfNat, zToNat, zmapSum)
@@ -34,6 +35,8 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "ether e payable: corpus e fatos de execução" etherTests
   , testGroup "Vault (F3b: chamadas externas)" vaultTests
   , testGroup "chamadas externas: corpus e fatos de execução" extCallTests
+  , testGroup "Bank (F3b: receive, chamada de baixo nível)" bankTests
+  , testGroup "try, baixo nível, receive e fallback: fatos de execução" lowTryTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -1185,6 +1188,267 @@ corpusExt =
       (Just (ctor [("t", named "ICounter")] [st "target" =: var "t"]))
   ]
 
+-- * Bank (examples/Bank.sol; confirmados em Examples.t.sol, test_vulnerableBank e test_bank)
+
+bankTests :: [TestTree]
+bankTests =
+  [ testCase "Examples.t.sol: test_vulnerableBank (5 reentradas drenam 6 ether)" $ do
+      let (b, w1) = deployedAt alice "VulnerableBank" [] w0
+          (k, w2) = deployedAt alice "Attacker" [address b] w1
+          (o1, w3) = callWith (5 * eth) vic b "deposit" [] w2
+          (o2, w4) = callWith eth mal k "attack" [] w3
+      o1 @?= Success []
+      o2 @?= Success []
+      etherBalance b w4 @?= 0
+      etherBalance k w4 @?= 6 * eth
+      query alice k "reentries" [] w4 @?= Success [uint 5]
+      query alice b "balances" [address vic] w4 @?= Success [uint (5 * eth)]
+      query alice b "balances" [address k] w4 @?= Success [uint 0]
+      length (lastEvents w4) @?= 7
+  , testCase "Examples.t.sol: test_bank (o ataque reverte com TransferFailed)" $ do
+      let (b, w1) = deployedAt alice "Bank" [] w0
+          (k, w2) = deployedAt alice "Attacker" [address b] w1
+          (_, w3) = callWith (5 * eth) vic b "deposit" [] w2
+          (o, w4) = callWith eth mal k "attack" [] w3
+      o @?= Reverted (RevertCustom "TransferFailed()" [])
+      etherBalance b w4 @?= 5 * eth
+      etherBalance k w4 @?= 0
+      etherBalance mal w4 @?= 10 * eth
+      query alice k "reentries" [] w4 @?= Success [uint 0]
+  , testCase "saque comum pelo banco correto e transação com dados vazios para o atacante" $ do
+      let (b, w1) = deployedAt alice "Bank" [] w0
+          (k, w2) = deployedAt alice "Attacker" [address b] w1
+          (_, w3) = callWith 50 vic b "deposit" [] w2
+          (o1, w4) = call vic b "withdraw" [] w3
+      o1 @?= Success []
+      etherBalance vic w4 @?= 10 * eth
+      query alice b "balances" [address vic] w4 @?= Success [uint 0]
+      let (o2, w5) = send 7 vic k w4
+      o2 @?= Success []
+      etherBalance k w5 @?= 7
+      query alice k "reentries" [] w5 @?= Success [uint 0]
+  ]
+  where
+    eth = 10 ^ (18 :: Int)
+    vic = bob
+    mal = carol
+    src = either (error . renderTypeError) id (newWorldFromSource bankSource)
+    w0 = deal vic (10 * eth) (deal mal (10 * eth) src)
+
+-- * try, chamada de baixo nível, receive e fallback (tests/semantica/test/Calls.t.sol)
+
+lowTryTests :: [TestTree]
+lowTryTests =
+  [ testCase "Calls.t.sol: test_tryCatch" $ do
+      let q f = query alice c f [] w0
+      q "tryError" @?= Success [uint 1]
+      q "tryPanic" @?= Success [uint 2]
+      query alice c "code" [] (snd (call alice c "tryPanic" [] w0)) @?= Success [uint 0x12]
+      q "tryCustomAll" @?= Success [uint 3]
+      q "tryCustomRethrow" @?= Reverted (RevertCustom "Custom(uint256)" [uint 7])
+      q "tryEmpty" @?= Success [uint 4]
+      q "trySuccessBlockReverts" @?= Reverted (RevertError "in success block")
+      let (o, w1) = call alice c "tryError" [] w0
+      o @?= Success [uint 1]
+      query alice t "stored" [] w1 @?= Success [uint 0]
+  , testCase "Calls.t.sol: test_value e test_staticCall (falhas capturáveis)" $ do
+      query alice c "tryPayTarget" [uint 100] w0 @?= Success [uint 77]
+      query alice c "tryPayTarget" [uint 3] w0 @?= Success [uint 3]
+      query alice c "tryStaticViolation" [] w0 @?= Success [uint 55]
+  , testCase "Calls.t.sol: test_returnDecoding e test_noCode (falhas não capturadas)" $ do
+      query alice c "tryDecodeTooWide" [] w0 @?= Reverted RevertEmpty
+      query alice c "tryNoCode" [address 0xBEEF] w0 @?= Reverted RevertEmpty
+  , testCase "Calls.t.sol: test_fallbackDispatch" $ do
+      query alice c "missingFunction" [] w0 @?= Reverted RevertEmpty
+      let (o, w1) = call alice c "missingNoReturn" [] w0
+      o @?= Success []
+      query alice t "fallbackHits" [] w1 @?= Success [uint 1]
+  , testCase "Calls.t.sol: test_lowLevel" $ do
+      let (o1, w1) = call alice c "lowLevel" [address t, uint 1] w0
+      o1 @?= Success [bool True]
+      query alice t "receiveHits" [] w1 @?= Success [uint 1]
+      query alice t "fallbackHits" [] w1 @?= Success [uint 0]
+      let (np, w2) = deployedAt alice "NonPayableFallback" [] w1
+      query alice c "lowLevel" [address np, uint 0] w2 @?= Success [bool True]
+      query alice c "lowLevel" [address np, uint 1] w2 @?= Success [bool False]
+      let (nr, w3) = deployedAt alice "NoReceive" [] w2
+      query alice c "lowLevel" [address nr, uint 0] w3 @?= Success [bool False]
+      let (o4, w4) = call alice c "lowLevel" [address 0xBEEF, uint 2] w3
+      o4 @?= Success [bool True]
+      etherBalance 0xBEEF w4 @?= 2
+      query alice c "lowLevel" [address 0xBEEF, uint (100 * 10 ^ (18 :: Int))] w4
+        @?= Success [bool False]
+  , testCase "Calls.t.sol: test_constructorCalls" $ do
+      let (o1, cc, w1) = deploy alice "ConstructorCalls" [] w0
+      o1 @?= Success []
+      query alice cc "lowLevelOk" [] w1 @?= Success [bool True]
+      let (o2, _, _) = deploy alice "ConstructorTry" [] w0
+      o2 @?= Reverted RevertEmpty
+  , testCase "corpus: accept/36-receive-low-level-try.sol" $ do
+      let w = either (error . renderTypeError) id (newWorldFromSource walletProg)
+          (wl, w1) = deployedAt alice "Wallet" [] (deal alice 100 w)
+          (o1, w2) = send 5 alice wl w1
+      o1 @?= Success []
+      query alice wl "received" [] w2 @?= Success [uint 1]
+      etherBalance wl w2 @?= 5
+      let (o2, w3) = call alice wl "nope" [uint 1] w2
+      o2 @?= Success []
+      query alice wl "pings" [] w3 @?= Success [uint 1]
+  , testCase "corpus: type/msg-value-fallback-nonpayable, view-low-level-call, try-returns-count;\
+             \ restrict/shadow-try-return" $
+      mapM_ (\(n, p) -> assertBool n (either (const True) (const False) (newWorldFromSource p)))
+        [ ("msg-value-fallback-nonpayable",
+            [withFallback False [st "x" =: msgValue] $ contract "C" [stateVar Internal uint256 "x" Nothing] [] Nothing])
+        , ("view-low-level-call",
+            [contract "C" [] [fun "f" [("a", addressT)] [("ok", boolT)] Public View
+               [lowCall (LtSet "ok") (var "a") Nothing]] Nothing])
+        , ("try-returns-count",
+            [ interface "I" [extFun "f" [] [("", uint256)] Nonpayable]
+            , contract "C" [] [fun "g" [("i", named "I")] [] Public Nonpayable
+                [tryCall (var "i") "f" Nothing [] [(Just "a", uint256), (Just "b", uint256)] []
+                   noCatch {catchAll = Just []}]] Nothing ])
+        , ("shadow-try-return",
+            [ interface "I" [extFun "f" [] [("", uint256)] Nonpayable]
+            , contract "C" [] [fun "g" [("i", named "I")] [] Public Nonpayable
+                [ decl0 uint256 "x"
+                , tryCall (var "i") "f" Nothing [] [(Just "x", uint256)] [] noCatch {catchAll = Just []}]]
+                Nothing ]) ]
+  , testCase "Calls.t.sol: test_eventsRolledBack" $ do
+      let (e, w1) = deployedAt alice "Emitter" [] w0
+          (ec, w2) = deployedAt alice "EmitCaller" [address e] w1
+          (o, w3) = call alice ec "run" [] w2
+      o @?= Success []
+      lastEvents w3 @?= [Event e "Ping" [uint 2]]
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource callFacts)
+    (t, w1') = deployedAt alice "Callee" [] (deal alice (100 * 10 ^ (18 :: Int)) src)
+    (c, w2') = deployedAt alice "Caller" [address t] w1'
+    w0 = deal c 10 w2'
+
+-- | tests/minisol/accept/36-receive-low-level-try.sol.
+walletProg :: Sprogram
+walletProg =
+  [ interface "IRisky" [extFun "run" [("v", uint256)] [("", uint256)] Nonpayable]
+  , withRecv
+    $ withFallback True [st "pings" +=: lit 1]
+    $ withModifiers [modifier "counted" [] [st "received" +=: lit 1, placeholder]]
+    $ contract "Wallet"
+      [stateVar Public uint256 "received" Nothing, stateVar Public uint256 "pings" Nothing]
+      [ fun "forward" [("to", addressT), ("amount", uint256)] [("", boolT)] Public Nonpayable
+          [ lowCall (LtDecl "ok") (var "to") (Just (var "amount"))
+          , decl0 boolT "again"
+          , lowCall (LtSet "again") (var "to") Nothing
+          , lowCall LtNone (var "to") Nothing
+          , ret (andE (var "ok") (var "again")) ]
+      , fun "attempt" [("r", named "IRisky"), ("v", uint256)] [("", uint256)] Public Nonpayable
+          [tryCall (var "r") "run" Nothing [var "v"] [(Just "out", uint256)] [ret (var "out")]
+             (Catch (Just [ret (lit 1)]) (Just (Just "code", [ret (var "code")])) (Just [ret (lit 0)]))] ]
+      Nothing
+  ]
+  where
+    withRecv (MkSContract n ss es vs fs k evs ers ms i _ fb) =
+      MkSContract n ss es vs fs k evs ers ms i
+        (Just (mods [("counted", [])] (fun "receive" [] [] External Payable []))) fb
+
+-- | Os contratos de tests/semantica/test/Calls.t.sol usados por 'lowTryTests', no
+-- fragmento formalizado (as mensagens de revert são literais: strings ainda não
+-- estão no fragmento).
+callFacts :: Sprogram
+callFacts =
+  [ withReceive [st "receiveHits" +=: lit 1]
+    $ withFallback True [st "fallbackHits" +=: lit 1]
+    $ withEvents [] [customError "Custom" [uint256]]
+    $ contract "Callee"
+      [ stateVar Public uint256 "stored" Nothing
+      , stateVar Public uint256 "lastValue" Nothing
+      , stateVar Public uint256 "fallbackHits" Nothing
+      , stateVar Public uint256 "receiveHits" Nothing ]
+      [ fun "ok" [("x", uint256)] [("", uint256)] External Nonpayable
+          [st "stored" =: var "x", ret (add (var "x") (lit 1))]
+      , fun "failDeep" [] [] External Nonpayable [st "stored" =: lit 123, revertMsg "deep"]
+      , fun "failPanic" [] [("", uint256)] External Pure
+          [decl uint256 "zero" (lit 0), ret (divE (lit 1) (var "zero"))]
+      , fun "failCustom" [] [] External Pure [revertE "Custom" [lit 7]]
+      , fun "failEmpty" [] [] External Pure [revert0]
+      , fun "pay" [] [("", uint256)] External Payable
+          [st "lastValue" =: msgValue, ret (balanceE self)]
+      , fun "sneakyWrite" [] [("", uint256)] External Nonpayable [st "stored" =: lit 1, ret (lit 1)]
+      , fun "wide" [] [("", uint256)] External Pure [ret (lit 300)] ]
+      Nothing
+  , interface "ICallee"
+      [ extFun "ok" [("x", uint256)] [("", uint256)] Nonpayable
+      , extFun "failDeep" [] [] Nonpayable
+      , extFun "failPanic" [] [("", uint256)] Nonpayable
+      , extFun "failCustom" [] [] Nonpayable
+      , extFun "failEmpty" [] [] Nonpayable
+      , extFun "pay" [] [("", uint256)] Payable
+      , extFun "sneakyWrite" [] [("", uint256)] View
+      , extFun "wide" [] [("", uint8)] Nonpayable
+      , extFun "missing" [] [("", uint256)] Nonpayable
+      , extFun "missingNoReturn" [] [] Nonpayable ]
+  , contract "NoReceive" [] [fun "f" [] [] External Pure []] Nothing
+  , withFallback False [] $ contract "NonPayableFallback" [] [] Nothing
+  , contract "Caller"
+      [ immutable Public (named "ICallee") "target" Nothing
+      , stateVar Public uint256 "code" Nothing ]
+      [ fun "tryError" [] [("", uint256)] External Nonpayable
+          [tryCall tgt "failDeep" Nothing [] [] [ret (lit 0)] noCatch {catchError = Just [ret (lit 1)]}]
+      , fun "tryPanic" [] [("", uint256)] External Nonpayable
+          [tryCall tgt "failPanic" Nothing [] [(Nothing, uint256)] [ret (lit 0)]
+             noCatch {catchPanic = Just (Just "c", [st "code" =: var "c", ret (lit 2)])}]
+      , fun "tryCustomAll" [] [("", uint256)] External Nonpayable
+          [tryCall tgt "failCustom" Nothing [] [] [ret (lit 0)]
+             noCatch {catchError = Just [ret (lit 1)], catchAll = Just [ret (lit 3)]}]
+      , fun "tryCustomRethrow" [] [("", uint256)] External Nonpayable
+          [tryCall tgt "failCustom" Nothing [] [] [ret (lit 0)] noCatch {catchError = Just [ret (lit 1)]}]
+      , fun "tryEmpty" [] [("", uint256)] External Nonpayable
+          [tryCall tgt "failEmpty" Nothing [] [] [ret (lit 0)]
+             noCatch {catchError = Just [ret (lit 1)], catchAll = Just [ret (lit 4)]}]
+      , fun "trySuccessBlockReverts" [] [("", uint256)] External Nonpayable
+          [tryCall tgt "ok" Nothing [lit 1] [(Nothing, uint256)] [revertMsg "in success block"]
+             noCatch {catchAll = Just [ret (lit 9)]}]
+      , fun "tryPayTarget" [("amount", uint256)] [("", uint256)] External Nonpayable
+          [tryCall tgt "pay" (Just (var "amount")) [] [(Just "b", uint256)] [ret (var "b")]
+             noCatch {catchAll = Just [ret (lit 77)]}]
+      , fun "tryStaticViolation" [] [("", uint256)] External View
+          [tryCall tgt "sneakyWrite" Nothing [] [(Just "v", uint256)] [ret (var "v")]
+             noCatch {catchAll = Just [ret (lit 55)]}]
+      , fun "tryDecodeTooWide" [] [("", uint8)] External Nonpayable
+          [tryCall tgt "wide" Nothing [] [(Just "v", uint8)] [ret (var "v")]
+             noCatch {catchAll = Just [ret (lit 66)]}]
+      , fun "tryNoCode" [("eoa", addressT)] [("", uint256)] External Nonpayable
+          [tryCall (conv (named "ICallee") (var "eoa")) "missingNoReturn" Nothing [] [] [ret (lit 0)]
+             noCatch {catchAll = Just [ret (lit 88)]}]
+      , fun "missingFunction" [] [("", uint256)] External Nonpayable
+          [ret (extCall tgt "missing" [])]
+      , fun "missingNoReturn" [] [] External Nonpayable [extS tgt "missingNoReturn" []]
+      , fun "lowLevel" [("to", addressT), ("amount", uint256)] [("", boolT)] External Nonpayable
+          [lowCall (LtDecl "ok") (var "to") (Just (var "amount")), ret (var "ok")] ]
+      (Just (ctor [("t", named "ICallee")] [st "target" =: var "t"]))
+  , payableCtor $ ctorOnly "ConstructorCalls" [stateVar Public boolT "lowLevelOk" Nothing]
+      [ lowCall (LtDecl "ok") self (Just (lit 0)), st "lowLevelOk" =: var "ok" ]
+  , contract "ConstructorTry" []
+      [fun "ping" [] [] External Pure []]
+      (Just (ctor [] [tryCall thisE "ping" Nothing [] [] [] noCatch {catchAll = Just []}]))
+  , withEvents [event "Ping" [(uint256, False)]] []
+    $ contract "Emitter" []
+      [ fun "emitThenRevert" [] [] External Nonpayable [emit "Ping" [lit 1], revertMsg "x"]
+      , fun "emitOk" [] [] External Nonpayable [emit "Ping" [lit 2]] ]
+      Nothing
+  , contract "EmitCaller" [immutable Internal (named "Emitter") "e" Nothing]
+      [ fun "run" [] [] External Nonpayable
+          [ tryCall (st "e") "emitThenRevert" Nothing [] [] [] noCatch {catchAll = Just []}
+          , extS (st "e") "emitOk" [] ] ]
+      (Just (ctor [("target", named "Emitter")] [st "e" =: var "target"]))
+  ]
+  where
+    tgt = st "target"
+    payableCtor (MkSContract n ss es vs fs (Just k) evs ers ms i rv fb) =
+      MkSContract n ss es vs fs (Just (B.payableCtor k)) evs ers ms i rv fb
+    payableCtor c = c
+    ctorOnly n vs body = contract n vs [] (Just (ctor [] body))
+
 -- * Ether e payable (tests/semantica/test/Ether.t.sol e corpus)
 
 etherTests :: [TestTree]
@@ -1515,7 +1779,7 @@ immutTarget = contract "ImmutTarget"
 -- tipo de retorno dados ('Nothing' se não se elabora).
 elabRet :: [(String, Sty)] -> Sty -> Sexpr -> Maybe Expr
 elabRet ps t e = case elabContract (contract "T" [] [fun "f" ps [("", t)] Public Pure [ret e]] Nothing) of
-  Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SReturn (Just e')]] _ _ _) -> Just e'
+  Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SReturn (Just e')]] _ _ _ _ _) -> Just e'
   _ -> Nothing
 
 -- | Elabora e cria o mundo para um contrato com uma única função.
@@ -1580,7 +1844,7 @@ elabTests =
              [fun "f" [("a", uint8)] [("r", uint8)] Public Pure
                [unchecked [var "r" =: add (var "a") (lit 1)]]] Nothing] of
         Right w -> case worldProgram w of
-          [I.MkContract _ _ [MkFun _ _ _ _ _ [SUnchecked [SAssign _ e]]] _ _ _] ->
+          [I.MkContract _ _ [MkFun _ _ _ _ _ [SUnchecked [SAssign _ e]]] _ _ _ _ _] ->
             e @?= EBin BAdd a8 Wrap (EVar "a") (ELit a8 (VInt 1))
           _ -> assertFailure "forma inesperada"
         Left e -> assertFailure (renderTypeError e)
@@ -1605,7 +1869,7 @@ elabTests =
              , fun "h" [] [("", uint256)] Public View [ret (lengthE (st "ps"))] ]) of
         Just (I.MkContract _ _ [ MkFun _ _ _ _ _ [SReturn (Just e1)]
                                , MkFun _ _ _ _ _ [SReturn (Just e2)]
-                               , MkFun _ _ _ _ _ [SReturn (Just e3)] ] _ _ _) -> do
+                               , MkFun _ _ _ _ _ [SReturn (Just e3)] ] _ _ _ _ _) -> do
           e1 @?= EField (EArrIdx (EState "ps") (EVar "i")) 0
           e2 @?= ELit sT (VInt 2)
           e3 @?= ELength (EState "ps")
@@ -1701,7 +1965,7 @@ elabTests =
   , testCase "a cópia de storage para memória é explícita na forma anotada" $
       case elabContract (memCase [fun "f" [] [("", uint256)] Public View
              [decl (memory outer) "m" (st "stored"), ret (field (var "m") "a")]]) of
-        Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SDecl _ "m" (Just e), _]] _ _ _) ->
+        Just (I.MkContract _ _ [MkFun _ _ _ _ _ [SDecl _ "m" (Just e), _]] _ _ _ _ _) ->
           e @?= EToMem outerT (EState "stored")
         r -> assertFailure (show r)
     -- Valores profundos na fronteira ABI (incremento 3c).

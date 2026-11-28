@@ -37,6 +37,7 @@ main = do
     showTx (CallValueTx f _ fn args v) =
       fn <> "{value: " <> show v <> "}(" <> unwords (map renderValue args) <> ") por " <> renderAddress f
     showTx (DeployTx _ _ c _) = "deploy " <> c
+    showTx (SendTx f _ v) = "send{value: " <> show v <> "} por " <> renderAddress f
     tokenCampaign :: Contract -> String -> Either String Campaign
     tokenCampaign c name = do
       w0 <- either (Left . renderTypeError) Right (newWorld [c])

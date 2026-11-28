@@ -703,6 +703,44 @@ Definition elab_store_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (
     [Γ'] acrescenta as declarações, como em [wt_stmt]. [lv op= e] vira
     [lv := lv op e] (seção "Elaboração", item 2). *)
 
+(** Chamada de baixo nível e [try] (ADR 0019). *)
+Definition lt_env (G : tenv) (k : ltarget) : tenv :=
+  match k with LtDecl x => SMap.set G x TBool | _ => G end.
+
+Fixpoint tys_eqb (l1 l2 : list ty) : bool :=
+  match l1, l2 with
+  | [], [] => true
+  | t1 :: l1', t2 :: l2' => ty_eqb t1 t2 && tys_eqb l1' l2'
+  | _, _ => false
+  end.
+
+(** Os tipos de [returns] de um [try] são idênticos aos retornos do chamado,
+    sem conversão implícita ([type/try-returns-type]). *)
+Definition try_rets_ok (D : scontract) (rets : list (option ident * sty)) (rs : list ty) : bool :=
+  match rets with
+  | [] => true
+  | _ => match map_opt (fun p => resolve_l D (snd p)) rets with
+         | Some ts => tys_eqb ts rs
+         | None => false
+         end
+  end.
+
+Definition sopt_body (o : option (list sstmt)) : list sstmt :=
+  match o with Some b => b | None => [] end.
+
+Definition spbody (o : option (option ident * list sstmt)) : list sstmt :=
+  match o with Some (_, b) => b | None => [] end.
+
+Definition spbind (G : tenv) (o : option (option ident * list sstmt)) : tenv :=
+  match o with Some (Some x, _) => SMap.set G x (TUint 256) | _ => G end.
+
+Definition oput {A : Type} (o : option A) (b : list stmt) : option (list stmt) :=
+  match o with Some _ => Some b | None => None end.
+
+Definition pput (o : option (option ident * list sstmt)) (b : list stmt)
+    : option (option ident * list stmt) :=
+  match o with Some (x, _) => Some (x, b) | None => None end.
+
 Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt -> tenv -> Prop :=
 | ES_Decl0 : forall k G st t x,
     resolve_l D st = Some t ->
@@ -805,6 +843,46 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     coerce r1 (TUint 256) = Some e1' ->
     elab_as D C (k_unck k) G args ps args' mua ->
     elab_s D C k G (SsExt e0 f (Some e1) args) (SExt e0' f ps rs Payable (Some e1') args') G
+| ES_Low : forall k G kt ea ra mua ea',
+    elab_e D C (k_unck k) G ea ra mua ->
+    coerce ra TAddress = Some ea' ->
+    elab_s D C k G (SsLow kt ea None) (SLow kt ea' (ELit (TUint 256) (VInt 0))) (lt_env G kt)
+| ES_LowV : forall k G kt ea ra mua ea' e1 r1 mu1 e1',
+    elab_e D C (k_unck k) G ea ra mua ->
+    coerce ra TAddress = Some ea' ->
+    elab_e D C (k_unck k) G e1 r1 mu1 ->
+    coerce r1 (TUint 256) = Some e1' ->
+    elab_s D C k G (SsLow kt ea (Some e1)) (SLow kt ea' e1') (lt_env G kt)
+| ES_Try : forall k G e0 f args rets body cerr cpanic call d e0' mu0 ps rs m args' mua
+    body' G1 be Ge bp Gp ba Ga,
+    elab_e D C (k_unck k) G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, m) ->
+    ext_ok C d ps rs = true ->
+    elab_as D C (k_unck k) G args ps args' mua ->
+    try_rets_ok D rets rs = true ->
+    elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1 ->
+    elab_ss D C k G (sopt_body cerr) be Ge ->
+    elab_ss D C k (spbind G cpanic) (spbody cpanic) bp Gp ->
+    elab_ss D C k G (sopt_body call) ba Ga ->
+    elab_s D C k G (SsTry e0 f None args rets body cerr cpanic call)
+      (STry e0' f ps rs m None args' (map fst rets) body' (oput cerr be) (pput cpanic bp)
+            (oput call ba)) G
+| ES_TryV : forall k G e0 f e1 args rets body cerr cpanic call d e0' mu0 ps rs r1 mu1 e1' args'
+    mua body' G1 be Ge bp Gp ba Ga,
+    elab_e D C (k_unck k) G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, Payable) ->
+    ext_ok C d ps rs = true ->
+    elab_e D C (k_unck k) G e1 r1 mu1 ->
+    coerce r1 (TUint 256) = Some e1' ->
+    elab_as D C (k_unck k) G args ps args' mua ->
+    try_rets_ok D rets rs = true ->
+    elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1 ->
+    elab_ss D C k G (sopt_body cerr) be Ge ->
+    elab_ss D C k (spbind G cpanic) (spbody cpanic) bp Gp ->
+    elab_ss D C k G (sopt_body call) ba Ga ->
+    elab_s D C k G (SsTry e0 f (Some e1) args rets body cerr cpanic call)
+      (STry e0' f ps rs Payable (Some e1') args' (map fst rets) body' (oput cerr be)
+            (pput cpanic bp) (oput call ba)) G
 
 with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
 | ESS_Nil : forall k G, elab_ss D C k G [] [] G
@@ -865,7 +943,7 @@ Definition hdr_error (c : scontract) (d : serror_decl) : option error_decl :=
 Definition header (c : scontract) : option contract :=
   match map_opt (hdr_var c) (sc_vars c), map_opt (hdr_fun c) (sc_funs c),
         map_opt (hdr_event c) (sc_events c), map_opt (hdr_error c) (sc_errors c) with
-  | Some vs, Some fs, Some evs, Some ers => Some (mkContract (sc_name c) vs fs None evs ers)
+  | Some vs, Some fs, Some evs, Some ers => Some (mkContract (sc_name c) vs fs None evs ers None None)
   | _, _, _, _ => None
   end.
 
@@ -878,6 +956,16 @@ Fixpoint decl_names (s : sstmt) : list ident :=
   | SsWhile _ s1 => decl_names s1
   | SsMod ps _ ss => map fst ps ++ flat_map decl_names ss
   | SsPlace ss => flat_map decl_names ss
+  | SsLow (LtDecl x) _ _ => [x]
+  | SsTry _ _ _ _ rets body cerr cpanic call =>
+      somes (map fst rets) ++ flat_map decl_names body
+      ++ match cerr with Some b => flat_map decl_names b | None => [] end
+      ++ match cpanic with
+         | Some (Some x, b) => x :: flat_map decl_names b
+         | Some (None, b) => flat_map decl_names b
+         | None => []
+         end
+      ++ match call with Some b => flat_map decl_names b | None => [] end
   | _ => []
   end.
 
@@ -892,7 +980,10 @@ Definition local_names (c : scontract) : list ident :=
      | Some k => map fst (sk_params k) ++ flat_map decl_names (sk_body k)
      | None => []
      end
-  ++ flat_map mod_locals (sc_mods c).
+  ++ flat_map mod_locals (sc_mods c)
+  ++ flat_map (fun f => flat_map decl_names (sf_body f))
+       (match sc_receive c with Some f => [f] | None => [] end
+        ++ match sc_fallback c with Some f => [f] | None => [] end).
 
 (** Ocorrências do [_] num comando. *)
 Fixpoint ph_count (s : sstmt) : nat :=
@@ -949,6 +1040,14 @@ Definition elab_ctor_rel (c : scontract) (H : contract) (k : sctor_decl) (k' : c
     k' = mkCtor ps body (sk_payable k).
 
 (** Elaboração de um contrato já sem constantes (resultado de [prep]). *)
+(** Uma declaração opcional e a sua elaboração. *)
+Definition opt_rel {A B : Type} (R : A -> B -> Prop) (o : option A) (o' : option B) : Prop :=
+  match o, o' with
+  | None, None => True
+  | Some a, Some b => R a b
+  | _, _ => False
+  end.
+
 Definition elab_contract_rel0 (c : scontract) (c' : contract) : Prop :=
   tdecls_ok c = true /\
   exists H, header c = Some H /\
@@ -961,7 +1060,9 @@ Definition elab_contract_rel0 (c : scontract) (c' : contract) : Prop :=
   | None, None => True
   | Some k, Some k' => elab_ctor_rel c H k k'
   | _, _ => False
-  end.
+  end /\
+  opt_rel (elab_fun_rel c H) (sc_receive c) (c_receive c') /\
+  opt_rel (elab_fun_rel c H) (sc_fallback c) (c_fallback c').
 
 (** ** Funções executáveis *)
 
@@ -1380,6 +1481,72 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
           end
       | _ => None
       end
+  | SsLow kt ea ev =>
+      match elab_exp D C u G ea with
+      | Some (ra, _) =>
+          match coerce ra TAddress with
+          | Some ea' =>
+              match ev with
+              | None => Some (SLow kt ea' (ELit (TUint 256) (VInt 0)), lt_env G kt)
+              | Some e1 =>
+                  match elab_exp D C u G e1 with
+                  | Some (r1, _) =>
+                      match coerce r1 (TUint 256) with
+                      | Some e1' => Some (SLow kt ea' e1', lt_env G kt)
+                      | None => None
+                      end
+                  | None => None
+                  end
+              end
+          | None => None
+          end
+      | None => None
+      end
+  | SsTry e0 f ev args rets body cerr cpanic call =>
+      match elab_exp D C u G e0 with
+      | Some (RExp (TContract d) e0', _) =>
+          match find_x X d f with
+          | Some (ps, rs, m) =>
+              if ext_ok C d ps rs && try_rets_ok D rets rs then
+                match elab_args (elab_exp D C u G) args ps,
+                      match ev with
+                      | None => Some None
+                      | Some e1 =>
+                          if is_payable m then
+                            match elab_exp D C u G e1 with
+                            | Some (r1, _) =>
+                                match coerce r1 (TUint 256) with
+                                | Some e1' => Some (Some e1')
+                                | None => None
+                                end
+                            | None => None
+                            end
+                          else None
+                      end,
+                      elab_seq (elab_stmt D C) k (tenv_opt G (map fst rets) rs) body,
+                      match cerr with
+                      | Some b => elab_seq (elab_stmt D C) k G b
+                      | None => Some ([], G)
+                      end,
+                      match cpanic with
+                      | Some (_, b) => elab_seq (elab_stmt D C) k (spbind G cpanic) b
+                      | None => Some ([], G)
+                      end,
+                      match call with
+                      | Some b => elab_seq (elab_stmt D C) k G b
+                      | None => Some ([], G)
+                      end with
+                | Some (args', _), Some ev', Some (body', _), Some (be, _), Some (bp, _),
+                  Some (ba, _) =>
+                    Some (STry e0' f ps rs m ev' args' (map fst rets) body' (oput cerr be)
+                            (pput cpanic bp) (oput call ba), G)
+                | _, _, _, _, _, _ => None
+                end
+              else None
+          | None => None
+          end
+      | _ => None
+      end
   end.
 
 Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_decl :=
@@ -1417,6 +1584,23 @@ Definition elab_ctor (c : scontract) (H : contract) (k : sctor_decl) : option ct
   | None => None
   end.
 
+(** Elabora uma declaração opcional: [Some None] se não há declaração. *)
+Definition opt_map {A B : Type} (f : A -> option B) (o : option A) : option (option B) :=
+  match o with
+  | None => Some None
+  | Some a => match f a with Some b => Some (Some b) | None => None end
+  end.
+
+Lemma opt_map_correct : forall {A B} (f : A -> option B) (R : A -> B -> Prop),
+  (forall a b, f a = Some b <-> R a b) ->
+  forall o o', opt_map f o = Some o' <-> opt_rel R o o'.
+Proof.
+  intros A B f R Hf [a|] [b|]; simpl; split; intro H; try discriminate; try contradiction; auto.
+  - destruct (f a) eqn:E; [|discriminate]. injection H as <-. now apply Hf.
+  - apply Hf in H. now rewrite H.
+  - destruct (f a); discriminate.
+Qed.
+
 Definition elab_contract0 (c : scontract) : option contract :=
   if tdecls_ok c then
     match header c with
@@ -1425,10 +1609,11 @@ Definition elab_contract0 (c : scontract) : option contract :=
               match sc_ctor c with
               | None => Some None
               | Some k => match elab_ctor c H k with Some k' => Some (Some k') | None => None end
-              end with
-        | Some vs, Some fs, Some k =>
-            Some (mkContract (sc_name c) vs fs k (c_events H) (c_errors H))
-        | _, _, _ => None
+              end,
+              opt_map (elab_fun c H) (sc_receive c), opt_map (elab_fun c H) (sc_fallback c) with
+        | Some vs, Some fs, Some k, Some rv, Some fb =>
+            Some (mkContract (sc_name c) vs fs k (c_events H) (c_errors H) rv fb)
+        | _, _, _, _, _ => None
         end
     | None => None
     end
@@ -1548,6 +1733,24 @@ Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : op
   | SsExt e0 f ev args =>
       let* e0' := ie e0 in let* ev' := inline_o n ds ev in let* a := map_opt ie args in
       Some (SsExt e0' f ev' a)
+  | SsLow kt ea ev =>
+      let* ea' := ie ea in let* ev' := inline_o n ds ev in Some (SsLow kt ea' ev')
+  | SsTry e0 f ev args rets body cerr cpanic call =>
+      let* e0' := ie e0 in let* ev' := inline_o n ds ev in let* a := map_opt ie args in
+      let* b := map_opt (inline_s n ds) body in
+      let* ce := match cerr with
+                 | Some bb => let* bb' := map_opt (inline_s n ds) bb in Some (Some bb')
+                 | None => Some None
+                 end in
+      let* cp := match cpanic with
+                 | Some (x, bb) => let* bb' := map_opt (inline_s n ds) bb in Some (Some (x, bb'))
+                 | None => Some None
+                 end in
+      let* ca := match call with
+                 | Some bb => let* bb' := map_opt (inline_s n ds) bb in Some (Some bb')
+                 | None => Some None
+                 end in
+      Some (SsTry e0' f ev' a rets b ce cp ca)
   end.
 
 Definition inline_f (n : nat) (ds : list (ident * (sty * sexpr))) (f : sfun_decl)
@@ -1647,6 +1850,15 @@ Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
       SsMod (map (fun p => (r (fst p), snd p)) ps) (map (rn_e r) args) (map (rn_s r) body)
   | SsPlace ss => SsPlace (map (rn_s r) ss)
   | SsExt e0 f ev args => SsExt (rn_e r e0) f (option_map (rn_e r) ev) (map (rn_e r) args)
+  | SsLow kt ea ev =>
+      SsLow (match kt with LtNone => LtNone | LtDecl x => LtDecl (r x) | LtSet x => LtSet (r x) end)
+        (rn_e r ea) (option_map (rn_e r) ev)
+  | SsTry e0 f ev args rets body cerr cpanic call =>
+      SsTry (rn_e r e0) f (option_map (rn_e r) ev) (map (rn_e r) args)
+        (map (fun p => (option_map r (fst p), snd p)) rets) (map (rn_s r) body)
+        (option_map (map (rn_s r)) cerr)
+        (option_map (fun p => (option_map r (fst p), map (rn_s r) (snd p))) cpanic)
+        (option_map (map (rn_s r)) call)
   end.
 
 (** Substitui o [_] por [SsPlace inner]. *)
@@ -1706,7 +1918,10 @@ Definition prep (c : scontract) : option scontract :=
                 let* b := map_opt (inline_s n ds) b0 in
                 Some (Some (mkSCtor (sk_params k) b [] (sk_payable k)))
             end in
-  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c) [] (sc_iface c)).
+  let* rv := opt_map (fun f => let* f0 := expand_f c f in inline_f n ds f0) (sc_receive c) in
+  let* fb := opt_map (fun f => let* f0 := expand_f c f in inline_f n ds f0) (sc_fallback c) in
+  Some (mkSContract (sc_name c) (sc_structs c) (sc_enums c) vs fs k (sc_events c) (sc_errors c) []
+          (sc_iface c) rv fb).
 
 (** Expressões constantes: literais, outras constantes, operadores,
     conversões, [?:], índices de [bytesM], [E.V] e [type(T).min/max]. *)
@@ -1969,6 +2184,16 @@ Proof.
   - now apply elab_to_correct.
 Qed.
 
+Lemma seq_opt : forall D C k G (o : option (list sstmt)),
+  match o with Some b => elab_seq (elab_stmt D C) k G b | None => Some ([], G) end =
+  elab_seq (elab_stmt D C) k G (sopt_body o).
+Proof. intros D C k G [b|]; reflexivity. Qed.
+
+Lemma seq_popt : forall D C k G (o : option (option ident * list sstmt)),
+  match o with Some (_, b) => elab_seq (elab_stmt D C) k (spbind G o) b | None => Some ([], G) end =
+  elab_seq (elab_stmt D C) k (spbind G o) (spbody o).
+Proof. intros D C k G [[x b]|]; reflexivity. Qed.
+
 Theorem elab_stmt_sound : forall D C s k G s' G',
   elab_stmt D C k G s = Some (s', G') -> elab_s D C k G s s' G'.
 Proof.
@@ -2061,6 +2286,76 @@ Proof.
       destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec; [|discriminate].
       apply elab_exp_sound in E1. some_inv. eapply ES_ExtV; eauto.
     + some_inv. eapply ES_Ext; eauto.
+  - destruct (elab_exp D C (k_unck k) G ea) as [[ra mua]|] eqn:E0; [|discriminate].
+    destruct (coerce ra TAddress) as [ea'|] eqn:Ec; [|discriminate].
+    apply elab_exp_sound in E0.
+    destruct ev as [e1|].
+    + destruct (elab_exp D C (k_unck k) G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+      destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec1; [|discriminate].
+      apply elab_exp_sound in E1. some_inv. eapply ES_LowV; eauto.
+    + some_inv. eapply ES_Low; eauto.
+  - rewrite !seq_opt, seq_popt in H.
+    destruct (elab_exp D C (k_unck k) G e0) as [[[z h|t0 e0'] mu0]|] eqn:E0; try discriminate.
+    destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+    destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
+    destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
+    destruct (try_rets_ok D rets rs) eqn:Ert; [|discriminate]. simpl in H.
+    destruct (elab_args (elab_exp D C (k_unck k) G) args ps) as [[args' mua]|] eqn:Ea;
+      [|discriminate].
+    apply elab_exp_sound in E0. apply elab_args_correct in Ea.
+    assert (Hev : exists ev', (match ev with
+                  | None => Some None
+                  | Some e1 =>
+                      if is_payable m then
+                        match elab_exp D C (k_unck k) G e1 with
+                        | Some (r1, _) =>
+                            match coerce r1 (TUint 256) with
+                            | Some e1' => Some (Some e1')
+                            | None => None
+                            end
+                        | None => None
+                        end
+                      else None
+                  end) = Some ev').
+    { destruct (match ev with
+                | None => Some None
+                | Some e1 =>
+                    if is_payable m then
+                      match elab_exp D C (k_unck k) G e1 with
+                      | Some (r1, _) =>
+                          match coerce r1 (TUint 256) with
+                          | Some e1' => Some (Some e1')
+                          | None => None
+                          end
+                      | None => None
+                      end
+                    else None
+                end) as [ev'|]; [eauto | discriminate]. }
+    destruct Hev as [ev' Hev]. rewrite Hev in H.
+    destruct (elab_seq (elab_stmt D C) k (tenv_opt G (map fst rets) rs) body) as [[body' G1]|] eqn:Eb;
+      [|discriminate].
+    destruct (elab_seq (elab_stmt D C) k G (sopt_body cerr)) as [[be Ge]|] eqn:Ee; [|discriminate].
+    destruct (elab_seq (elab_stmt D C) k (spbind G cpanic) (spbody cpanic)) as [[bp Gp]|] eqn:Ep;
+      [|discriminate].
+    destruct (elab_seq (elab_stmt D C) k G (sopt_body call)) as [[ba Ga]|] eqn:Eca;
+      [|discriminate].
+    injection H as <- <-.
+    assert (Hb : elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1)
+      by (eapply elab_seq_sound; eauto).
+    assert (Hbe : elab_ss D C k G (sopt_body cerr) be Ge).
+    { eapply elab_seq_sound; [|exact Ee]. destruct cerr as [b|]; simpl; [apply H0; reflexivity | constructor]. }
+    assert (Hbp : elab_ss D C k (spbind G cpanic) (spbody cpanic) bp Gp).
+    { eapply elab_seq_sound; [|exact Ep]. destruct cpanic as [[x b]|]; simpl;
+        [apply (H1 x b); reflexivity | constructor]. }
+    assert (Hba : elab_ss D C k G (sopt_body call) ba Ga).
+    { eapply elab_seq_sound; [|exact Eca]. destruct call as [b|]; simpl; [apply H2; reflexivity | constructor]. }
+    destruct ev as [e1|].
+    + destruct (is_payable m) eqn:Hm; [|discriminate]. destruct m; try discriminate.
+      destruct (elab_exp D C (k_unck k) G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+      destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec1; [|discriminate].
+      injection Hev as <-. apply elab_exp_sound in E1.
+      eapply ES_TryV; eauto.
+    + injection Hev as <-. eapply ES_Try; eauto.
 Qed.
 
 Theorem elab_stmt_complete : forall D C,
@@ -2069,6 +2364,7 @@ Theorem elab_stmt_complete : forall D C,
      elab_seq (elab_stmt D C) k G ss = Some (ss', G')).
 Proof.
   intros D C. apply elab_s_mutind; intros; simpl; try unfold elab_assign; try unfold elab_opassign;
+    repeat rewrite seq_opt; rewrite ?seq_popt;
     repeat match goal with
     | H : elab_to_rel _ _ _ _ _ _ _ |- _ => apply elab_to_correct in H; rewrite H; clear H
     | H : elab_store_rel _ _ _ _ _ _ _ |- _ => apply elab_store_correct in H; rewrite H; clear H
@@ -2077,6 +2373,7 @@ Proof.
     | H : _ = Some _ |- _ => rewrite H; clear H
     | H : k_rets _ = _ |- _ => rewrite H; clear H
     | H : ext_ok _ _ _ _ = true |- _ => rewrite H; clear H
+    | H : try_rets_ok _ _ _ = true |- _ => rewrite H; clear H
     end; try reflexivity.
 Qed.
 
@@ -2153,9 +2450,15 @@ Proof.
     [|split; [discriminate | intros [_ [H' [Hh _]]]; discriminate]].
   pose proof (map_opt_correct _ _ (elab_var_correct c H)) as Hv.
   pose proof (map_opt_correct _ _ (elab_fun_correct c H)) as Hf.
+  pose proof (opt_map_correct _ _ (elab_fun_correct c H)) as Ho.
   split.
   - destruct (map_opt (elab_var c H) (sc_vars c)) as [vs|] eqn:E1; [|discriminate].
     destruct (map_opt (elab_fun c H) (sc_funs c)) as [fs|] eqn:E2; [|discriminate].
+    destruct (opt_map (elab_fun c H) (sc_receive c)) as [rv|] eqn:E4;
+      [|destruct (sc_ctor c); [destruct (elab_ctor c H s)|]; discriminate].
+    destruct (opt_map (elab_fun c H) (sc_fallback c)) as [fb|] eqn:E5;
+      [|destruct (sc_ctor c); [destruct (elab_ctor c H s)|]; discriminate].
+    apply Ho in E4. apply Ho in E5.
     destruct (sc_ctor c) as [k|] eqn:Ek.
     + destruct (elab_ctor c H k) as [k'|] eqn:E3; [|discriminate].
       intro. some_inv. split; [reflexivity|]. exists H. simpl. repeat split; auto.
@@ -2164,10 +2467,10 @@ Proof.
       * now apply elab_ctor_correct.
     + intro. some_inv. split; [reflexivity|]. exists H. simpl.
       repeat split; auto; [now apply Hv | now apply Hf].
-  - destruct c' as [n vs fs k' evs ers]. simpl.
-    intros (_ & H0 & Eh0 & -> & H1 & H2 & -> & -> & H3).
+  - destruct c' as [n vs fs k' evs ers rv fb]. simpl.
+    intros (_ & H0 & Eh0 & -> & H1 & H2 & -> & -> & H3 & H4 & H5).
     injection Eh0 as <-.
-    apply Hv in H1. apply Hf in H2. rewrite H1, H2.
+    apply Hv in H1. apply Hf in H2. apply Ho in H4. apply Ho in H5. rewrite H1, H2, H4, H5.
     destruct (sc_ctor c) as [k|], k' as [k'|]; try contradiction; [|reflexivity].
     apply elab_ctor_correct in H3. now rewrite H3.
 Qed.
@@ -2594,8 +2897,9 @@ Definition xtable_of (P : sprogram) : xtable := map (fun c => (sc_name c, sigs_o
     memória e no máximo um retorno; nenhuma outra declaração (tipos, eventos
     e erros em interfaces ainda não estão no fragmento). *)
 Definition iface_ok (X : xtable) (c : scontract) : bool :=
-  match sc_structs c, sc_enums c, sc_vars c, sc_ctor c, sc_events c, sc_errors c, sc_mods c with
-  | [], [], [], None, [], [], [] =>
+  match sc_structs c, sc_enums c, sc_vars c, sc_ctor c, sc_events c, sc_errors c, sc_mods c,
+        sc_receive c, sc_fallback c with
+  | [], [], [], None, [], [], [], None, None =>
       nodupb (map sf_name (sc_funs c))
       && forallb (fun f => ext_only (sf_vis f)
                            && match sf_body f with [] => true | _ => false end
@@ -2605,7 +2909,7 @@ Definition iface_ok (X : xtable) (c : scontract) : bool :=
                                         && Nat.leb (List.length (fd_rets fd)) 1) (c_funs H)
          | None => false
          end
-  | _, _, _, _, _, _, _ => false
+  | _, _, _, _, _, _, _, _, _ => false
   end.
 
 Definition is_contract (c : scontract) : bool := negb (sc_iface c).

@@ -11,6 +11,7 @@ import {FeeVault} from "examples/FeeVault.sol";
 import {Timelock} from "examples/Timelock.sol";
 import {Crowdfund} from "examples/Crowdfund.sol";
 import {Vault, Saver, Attacker, IReceiver} from "examples/Vault.sol";
+import {VulnerableBank, IBank, Attacker as BankAttacker} from "examples/Bank.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do primeiro incremento da F3b
 /// (hs/solpbt-core/test/Main.hs, grupo "ValueTypes") esperam do interpretador extraído para
@@ -829,5 +830,28 @@ contract ExamplesF3bVaultTest is Base {
         require(r.balances(bob) == 1 && r.balances(address(a)) == 0, "balances");
         require(r.totalDeposits() == 0, "total decreased twice");
         require(address(r).balance == r.totalDeposits(), "ether matches total");
+    }
+}
+
+/// O contraexemplo do motor PBT para o banco vulnerável de examples/Bank.sol (ADR 0019): um
+/// depósito de 1 wei e attack{value: 1} deixam o banco com menos ether que a soma dos saldos.
+contract ExamplesF3bBankTest is Base {
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+
+    function test_bankReentrantCounterexample() public {
+        vm.deal(alice, 10);
+        vm.deal(bob, 10);
+        VulnerableBank b = new VulnerableBank();
+        BankAttacker k = new BankAttacker(IBank(address(b)));
+        vm.prank(bob);
+        b.deposit{value: 1}();
+        vm.prank(alice);
+        k.attack{value: 1}();
+        require(k.reentries() == 1, "reentered once");
+        require(address(k).balance == 2, "paid twice");
+        require(address(b).balance == 0, "bank emptied");
+        require(b.balances(bob) == 1 && b.balances(address(k)) == 0, "records");
+        require(address(b).balance < b.balances(bob), "invariant broken");
     }
 }

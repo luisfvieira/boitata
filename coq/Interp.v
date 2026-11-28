@@ -198,9 +198,9 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
     | EExt e0 f ps rs m ev args =>
         let! r := ext_c n F rho sg e0 f ps rs m ev args in
         match r with
-        | (XOk [v], sg1) => Ok (XOk v, sg1)
-        | (XRev err, sg1) => Ok (XRev err, sg1)
-        | (XOk _, _) => Stuck
+        | (COk [v], sg1) => Ok (XOk v, sg1)
+        | (CRev err, sg1) | (CFail err, sg1) => Ok (XRev err, sg1)
+        | (COk _, _) => Stuck
         end
     end
   end
@@ -457,8 +457,37 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
     | SExt e0 f ps rs m ev args =>
         let! r := ext_c n F rho sg e0 f ps rs m ev args in
         match r with
-        | (XOk _, sg1) => Ok (ONorm, rho, sg1)
+        | (COk _, sg1) => Ok (ONorm, rho, sg1)
+        | (CRev err, sg1) | (CFail err, sg1) => Ok (ORev err, rho, sg1)
+        end
+    | SLow k ea ev =>
+        let! r := eval_l n F rho sg [ea; ev] in
+        match r with
         | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk [VInt a; VInt v], sg1) =>
+            if fr_static F && negb (v =? 0) then Ok (ORev RNone, rho, sg1) else
+            let! r' := msg_c n (mkMsg (fr_this F) a v EmptyString [] [] (fr_static F)
+                                  (fr_block F) true) (ms_st sg1) (ms_log sg1) in
+            match r' with
+            | (XOk _, st', lg') => Ok (ONorm, low_bind rho k true, mkMS (ms_heap sg1) st' lg')
+            | (XRev _, st', lg') => Ok (ONorm, low_bind rho k false, mkMS (ms_heap sg1) st' lg')
+            end
+        | (XOk _, _) => Stuck
+        end
+    | STry e0 f ps rs m ev args rets body cerr cpanic call =>
+        let! r := ext_c n F rho sg e0 f ps rs m ev args in
+        match r with
+        | (CRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (COk us, sg1) =>
+            let! r' := exec_ss n F ys (bind_opt rho rets us) sg1 body in
+            match r' with (o, rho', sg') => Ok (o, SMap.restrict rho' rho, sg') end
+        | (CFail err, sg1) =>
+            match catch_sel cerr cpanic call rho err with
+            | None => Ok (ORev err, rho, sg1)
+            | Some (rho1, b) =>
+                let! r' := exec_ss n F ys rho1 sg1 b in
+                match r' with (o, rho', sg') => Ok (o, SMap.restrict rho' rho, sg') end
+            end
         end
     | SAssert e =>
         let! r := eval_e n F rho sg e in
@@ -555,30 +584,30 @@ with exec_ss (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : mst
     custa o tamanho deles em fuel ([dfits], [afford]). *)
 with ext_c (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e0 : expr) (f : ident)
     (ps rs : list ty) (m : mutability) (ev : option expr) (args : list expr)
-    {struct fuel} : result (xres (list value) * mstate) :=
+    {struct fuel} : result (cres * mstate) :=
   match fuel with
   | O => OutOfFuel
   | S n =>
     let! r := eval_l n F rho sg (e0 :: value_expr ev :: args) in
     match r with
-    | (XRev err, sg1) => Ok (XRev err, sg1)
+    | (XRev err, sg1) => Ok (CRev err, sg1)
     | (XOk (VInt a :: VInt v :: vs), sg1) =>
-        if fr_static F && negb (v =? 0) then Ok (XRev RNone, sg1)
-        else if negb (has_code (ms_st sg1) a) then Ok (XRev RNone, sg1)
+        if fr_static F && negb (v =? 0) then Ok (CRev RNone, sg1)
+        else if negb (has_code (ms_st sg1) a) then Ok (CRev RNone, sg1)
         else
           let ds := prof_args (ms_heap sg1) ps vs in
           if dfits ds (Z.of_nat n) then
             let! r' := msg_c n (mkMsg (fr_this F) a v f ps ds (fr_static F || is_static m)
-                                  (fr_block F)) (ms_st sg1) (ms_log sg1) in
+                                  (fr_block F) false) (ms_st sg1) (ms_log sg1) in
             match r' with
-            | (XRev err, st', lg') => Ok (XRev err, mkMS (ms_heap sg1) st' lg')
+            | (XRev err, st', lg') => Ok (CFail err, mkMS (ms_heap sg1) st' lg')
             | (XOk (ts, ds2), st', lg') =>
                 match trad_l rs ts ds2 with
-                | None => Ok (XRev RNone, mkMS (ms_heap sg1) st' lg')
+                | None => Ok (CRev RNone, mkMS (ms_heap sg1) st' lg')
                 | Some ds' =>
                     if afford n (dsizes ds') then
                       let '(us, h2) := alloc_rets rs ds' (ms_heap sg1) in
-                      Ok (XOk us, mkMS h2 st' lg')
+                      Ok (COk us, mkMS h2 st' lg')
                     else OutOfFuel
                 end
             end
@@ -600,8 +629,23 @@ with msg_c (fuel : nat) (m : msg) (st : state) (lg : list log_entry) {struct fue
       opt! acc := ZMap.get st (m_to m) in
       opt! cn := acc_code acc in
       opt! C := find_contract P cn in
-      match dispatch_sig C (m_fun m) (m_tys m) with
-      | None => Ok (XRev RNone, st, lg)
+      match entry_of C m with
+      | None =>
+          match alt_entry C (m_empty m) with
+          | None => Ok (XRev RNone, st, lg)
+          | Some fd =>
+              if negb (payable_ok (m_value m) (is_payable (fd_mut fd))) then Ok (XRev RNone, st, lg)
+              else
+                let! r := exec_s n (mkFrame (m_to m) C (m_from m) (m_value m) (m_static m) (m_block m))
+                            [] SMap.empty
+                            (mkMS empty_heap (transfer st (m_from m) (m_to m) (m_value m)) lg)
+                            (SBlock (fd_body fd)) in
+                match r with
+                | (ONorm, _, sg') | (ORet, _, sg') => Ok (XOk ([], []), ms_st sg', ms_log sg')
+                | (ORev err, _, _) => Ok (XRev err, st, lg)
+                | (OBrk, _, _) | (OCont, _, _) => Stuck
+                end
+          end
       | Some (EntFun fd) =>
           if negb (payable_ok (m_value m) (is_payable (fd_mut fd))) then Ok (XRev RNone, st, lg)
           else
@@ -692,7 +736,12 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
         opt! cn := acc_code acc in
         opt! C := find_contract P cn in
         match dispatch C f with
-        | None => Ok (TxReverted RNone, sg)
+        | None =>
+            let! r := msg_c P fuel (mkMsg from to v f [] args false b false) sg [] in
+            match r with
+            | (XOk (_, ds), st', lg') => Ok (TxSuccess ds lg', st')
+            | (XRev err, _, _) => Ok (TxReverted err, sg)
+            end
         | Some (EntFun fd) =>
             if negb (payable_ok v (is_payable (fd_mut fd))) then Ok (TxReverted RNone, sg) else
             if dvals_ok (fd_params fd) args then
@@ -715,6 +764,14 @@ Definition interp_tx (fuel : nat) (P : program) (sg : state) (t : tx)
             | XOk ds => if dfits ds (Z.of_nat fuel) then Ok (TxSuccess ds [], sg) else OutOfFuel
             | XRev err => Ok (TxReverted err, sg)
             end
+        end
+  | TxSend from to v b =>
+      if negb (call_valid sg from to v b) then Ok (TxInvalid, sg)
+      else
+        let! r := msg_c P fuel (mkMsg from to v EmptyString [] [] false b true) sg [] in
+        match r with
+        | (XOk (_, ds), st', lg') => Ok (TxSuccess ds lg', st')
+        | (XRev err, _, _) => Ok (TxReverted err, sg)
         end
   | TxDeploy from a c args v b =>
       if negb (deploy_valid sg from a v b) then Ok (TxInvalid, sg)

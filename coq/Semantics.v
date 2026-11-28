@@ -188,10 +188,11 @@ Inductive eval_expr
     eval_expr F rho sg (EBalance e) (XRev err) sg1
 (** E-Ext: a chamada externa com um retorno. *)
 | E_Ext : forall F rho sg e0 f ps rs m ev args v sg1,
-    ext_call F rho sg e0 f ps rs m ev args (XOk [v]) sg1 ->
+    ext_call F rho sg e0 f ps rs m ev args (COk [v]) sg1 ->
     eval_expr F rho sg (EExt e0 f ps rs m ev args) (XOk v) sg1
-| E_ExtRev : forall F rho sg e0 f ps rs m ev args err sg1,
-    ext_call F rho sg e0 f ps rs m ev args (XRev err) sg1 ->
+| E_ExtRev : forall F rho sg e0 f ps rs m ev args r err sg1,
+    ext_call F rho sg e0 f ps rs m ev args r sg1 ->
+    cres_err r = Some err ->
     eval_expr F rho sg (EExt e0 f ps rs m ev args) (XRev err) sg1
 
 with eval_place
@@ -552,11 +553,61 @@ with exec_stmt
     exec_stmt F ys rho sg (SPlace ss) (catch_ret o) (SMap.restrict rho' rho) sg'
 (** A chamada externa como comando: os retornos são descartados. *)
 | S_Ext : forall F ys rho sg e0 f ps rs m ev args us sg1,
-    ext_call F rho sg e0 f ps rs m ev args (XOk us) sg1 ->
+    ext_call F rho sg e0 f ps rs m ev args (COk us) sg1 ->
     exec_stmt F ys rho sg (SExt e0 f ps rs m ev args) ONorm rho sg1
-| S_ExtRev : forall F ys rho sg e0 f ps rs m ev args err sg1,
-    ext_call F rho sg e0 f ps rs m ev args (XRev err) sg1 ->
+| S_ExtRev : forall F ys rho sg e0 f ps rs m ev args r err sg1,
+    ext_call F rho sg e0 f ps rs m ev args r sg1 ->
+    cres_err r = Some err ->
     exec_stmt F ys rho sg (SExt e0 f ps rs m ev args) (ORev err) rho sg1
+(** S-Low: o destino e o valor; valor em modo estático reverte no quadro
+    corrente; a chamada de mensagem com dados vazios herda o modo estático e
+    nunca reverte o chamador: uma falha vira [false], com o estado restaurado,
+    e um destino sem código vira [true] [Calls: test_lowLevel]. *)
+| S_LowRev : forall F ys rho sg k ea ev err sg1,
+    eval_list F rho sg [ea; ev] (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SLow k ea ev) (ORev err) rho sg1
+| S_LowStatic : forall F ys rho sg k ea ev a v sg1,
+    eval_list F rho sg [ea; ev] (XOk [VInt a; VInt v]) sg1 ->
+    fr_static F && negb (v =? 0) = true ->
+    exec_stmt F ys rho sg (SLow k ea ev) (ORev RNone) rho sg1
+| S_LowOk : forall F ys rho sg k ea ev a v sg1 res st' lg',
+    eval_list F rho sg [ea; ev] (XOk [VInt a; VInt v]) sg1 ->
+    fr_static F && negb (v =? 0) = false ->
+    msg_call (mkMsg (fr_this F) a v EmptyString [] [] (fr_static F) (fr_block F) true)
+      (ms_st sg1) (ms_log sg1) (XOk res) st' lg' ->
+    exec_stmt F ys rho sg (SLow k ea ev) ONorm (low_bind rho k true) (mkMS (ms_heap sg1) st' lg')
+| S_LowFail : forall F ys rho sg k ea ev a v sg1 err st' lg',
+    eval_list F rho sg [ea; ev] (XOk [VInt a; VInt v]) sg1 ->
+    fr_static F && negb (v =? 0) = false ->
+    msg_call (mkMsg (fr_this F) a v EmptyString [] [] (fr_static F) (fr_block F) true)
+      (ms_st sg1) (ms_log sg1) (XRev err) st' lg' ->
+    exec_stmt F ys rho sg (SLow k ea ev) ONorm (low_bind rho k false) (mkMS (ms_heap sg1) st' lg')
+(** S-Try: um revert antes da chamada, de destino sem código, de valor em
+    modo estático ou de retorno incompatível não é capturado
+    [Calls: test_noCode, test_returnDecoding]; no sucesso, os retornos são
+    ligados e o bloco de sucesso executa (um revert nele não é capturado
+    [Calls: test_tryCatch]); numa falha do chamado, com o estado já
+    restaurado, executa a cláusula escolhida por [catch_sel], ou o [try]
+    relança os mesmos dados. *)
+| S_TryRev : forall F ys rho sg e0 f ps rs m ev args rets body cerr cpanic call err sg1,
+    ext_call F rho sg e0 f ps rs m ev args (CRev err) sg1 ->
+    exec_stmt F ys rho sg (STry e0 f ps rs m ev args rets body cerr cpanic call) (ORev err) rho sg1
+| S_TryOk : forall F ys rho sg e0 f ps rs m ev args rets body cerr cpanic call us sg1 o rho' sg',
+    ext_call F rho sg e0 f ps rs m ev args (COk us) sg1 ->
+    exec_stmts F ys (bind_opt rho rets us) sg1 body o rho' sg' ->
+    exec_stmt F ys rho sg (STry e0 f ps rs m ev args rets body cerr cpanic call) o
+      (SMap.restrict rho' rho) sg'
+| S_TryCatch : forall F ys rho sg e0 f ps rs m ev args rets body cerr cpanic call err sg1
+    rho1 b o rho' sg',
+    ext_call F rho sg e0 f ps rs m ev args (CFail err) sg1 ->
+    catch_sel cerr cpanic call rho err = Some (rho1, b) ->
+    exec_stmts F ys rho1 sg1 b o rho' sg' ->
+    exec_stmt F ys rho sg (STry e0 f ps rs m ev args rets body cerr cpanic call) o
+      (SMap.restrict rho' rho) sg'
+| S_TryRethrow : forall F ys rho sg e0 f ps rs m ev args rets body cerr cpanic call err sg1,
+    ext_call F rho sg e0 f ps rs m ev args (CFail err) sg1 ->
+    catch_sel cerr cpanic call rho err = None ->
+    exec_stmt F ys rho sg (STry e0 f ps rs m ev args rets body cerr cpanic call) (ORev err) rho sg1
 
 with exec_stmts
   : frame -> list ident -> locals -> mstate -> list stmt -> outcome -> locals -> mstate -> Prop :=
@@ -582,46 +633,46 @@ with exec_stmts
     dados [Calls: test_returnDecoding], e alocados no heap do chamador. *)
 with ext_call
   : frame -> locals -> mstate -> expr -> ident -> list ty -> list ty -> mutability
-    -> option expr -> list expr -> xres (list value) -> mstate -> Prop :=
+    -> option expr -> list expr -> cres -> mstate -> Prop :=
 | X_Rev : forall F rho sg e0 f ps rs m ev args err sg1,
     eval_list F rho sg (e0 :: value_expr ev :: args) (XRev err) sg1 ->
-    ext_call F rho sg e0 f ps rs m ev args (XRev err) sg1
+    ext_call F rho sg e0 f ps rs m ev args (CRev err) sg1
 | X_StaticValue : forall F rho sg e0 f ps rs m ev args a v vs sg1,
     eval_list F rho sg (e0 :: value_expr ev :: args) (XOk (VInt a :: VInt v :: vs)) sg1 ->
     fr_static F && negb (v =? 0) = true ->
-    ext_call F rho sg e0 f ps rs m ev args (XRev RNone) sg1
+    ext_call F rho sg e0 f ps rs m ev args (CRev RNone) sg1
 | X_NoCode : forall F rho sg e0 f ps rs m ev args a v vs sg1,
     eval_list F rho sg (e0 :: value_expr ev :: args) (XOk (VInt a :: VInt v :: vs)) sg1 ->
     fr_static F && negb (v =? 0) = false ->
     has_code (ms_st sg1) a = false ->
-    ext_call F rho sg e0 f ps rs m ev args (XRev RNone) sg1
+    ext_call F rho sg e0 f ps rs m ev args (CRev RNone) sg1
 | X_Fail : forall F rho sg e0 f ps rs m ev args a v vs sg1 err st' lg',
     eval_list F rho sg (e0 :: value_expr ev :: args) (XOk (VInt a :: VInt v :: vs)) sg1 ->
     fr_static F && negb (v =? 0) = false ->
     has_code (ms_st sg1) a = true ->
     msg_call (mkMsg (fr_this F) a v f ps (prof_args (ms_heap sg1) ps vs)
-                (fr_static F || is_static m) (fr_block F))
+                (fr_static F || is_static m) (fr_block F) false)
       (ms_st sg1) (ms_log sg1) (XRev err) st' lg' ->
-    ext_call F rho sg e0 f ps rs m ev args (XRev err) (mkMS (ms_heap sg1) st' lg')
+    ext_call F rho sg e0 f ps rs m ev args (CFail err) (mkMS (ms_heap sg1) st' lg')
 | X_BadReturn : forall F rho sg e0 f ps rs m ev args a v vs sg1 ts ds st' lg',
     eval_list F rho sg (e0 :: value_expr ev :: args) (XOk (VInt a :: VInt v :: vs)) sg1 ->
     fr_static F && negb (v =? 0) = false ->
     has_code (ms_st sg1) a = true ->
     msg_call (mkMsg (fr_this F) a v f ps (prof_args (ms_heap sg1) ps vs)
-                (fr_static F || is_static m) (fr_block F))
+                (fr_static F || is_static m) (fr_block F) false)
       (ms_st sg1) (ms_log sg1) (XOk (ts, ds)) st' lg' ->
     trad_l rs ts ds = None ->
-    ext_call F rho sg e0 f ps rs m ev args (XRev RNone) (mkMS (ms_heap sg1) st' lg')
+    ext_call F rho sg e0 f ps rs m ev args (CRev RNone) (mkMS (ms_heap sg1) st' lg')
 | X_Ok : forall F rho sg e0 f ps rs m ev args a v vs sg1 ts ds st' lg' ds' us h2,
     eval_list F rho sg (e0 :: value_expr ev :: args) (XOk (VInt a :: VInt v :: vs)) sg1 ->
     fr_static F && negb (v =? 0) = false ->
     has_code (ms_st sg1) a = true ->
     msg_call (mkMsg (fr_this F) a v f ps (prof_args (ms_heap sg1) ps vs)
-                (fr_static F || is_static m) (fr_block F))
+                (fr_static F || is_static m) (fr_block F) false)
       (ms_st sg1) (ms_log sg1) (XOk (ts, ds)) st' lg' ->
     trad_l rs ts ds = Some ds' ->
     alloc_rets rs ds' (ms_heap sg1) = (us, h2) ->
-    ext_call F rho sg e0 f ps rs m ev args (XOk us) (mkMS h2 st' lg')
+    ext_call F rho sg e0 f ps rs m ev args (COk us) (mkMS h2 st' lg')
 
 (** Chamada de mensagem (regras M1–M5 da seção "Chamada de mensagem"): o
     ponto de atomicidade. O chamado executa com um heap vazio; numa falha, o
@@ -646,7 +697,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntFun fd) ->
+    entry_of C m = Some (EntFun fd) ->
     payable_ok (m_value m) (is_payable (fd_mut fd)) = true ->
     trad_l (map snd (fd_params fd)) (m_tys m) (m_args m) = Some ds ->
     alloc_args (fd_params fd) ds empty_heap = (vs, h0) ->
@@ -660,7 +711,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntFun fd) ->
+    entry_of C m = Some (EntFun fd) ->
     payable_ok (m_value m) (is_payable (fd_mut fd)) = true ->
     trad_l (map snd (fd_params fd)) (m_tys m) (m_args m) = Some ds ->
     alloc_args (fd_params fd) ds empty_heap = (vs, h0) ->
@@ -674,7 +725,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntFun fd) ->
+    entry_of C m = Some (EntFun fd) ->
     payable_ok (m_value m) (is_payable (fd_mut fd)) = true ->
     trad_l (map snd (fd_params fd)) (m_tys m) (m_args m) = None ->
     msg_call m st lg (XRev RNone) st lg
@@ -684,7 +735,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntFun fd) ->
+    entry_of C m = Some (EntFun fd) ->
     payable_ok (m_value m) (is_payable (fd_mut fd)) = false ->
     msg_call m st lg (XRev RNone) st lg
 (** M4: getter. Getters não são [payable] [Calls: test_value]; um índice
@@ -694,7 +745,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntGetter vd) ->
+    entry_of C m = Some (EntGetter vd) ->
     (m_value m =? 0) = true ->
     trad_l (fst (getter_sig (vd_type vd))) (m_tys m) (m_args m) = Some ds ->
     read_storage st (m_to m) (vd_name vd) [] = Some sv ->
@@ -705,7 +756,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntGetter vd) ->
+    entry_of C m = Some (EntGetter vd) ->
     (m_value m =? 0) = true ->
     trad_l (fst (getter_sig (vd_type vd))) (m_tys m) (m_args m) = Some ds ->
     read_storage st (m_to m) (vd_name vd) [] = Some sv ->
@@ -716,7 +767,7 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntGetter vd) ->
+    entry_of C m = Some (EntGetter vd) ->
     (m_value m =? 0) = true ->
     trad_l (fst (getter_sig (vd_type vd))) (m_tys m) (m_args m) = None ->
     msg_call m st lg (XRev RNone) st lg
@@ -725,16 +776,54 @@ with msg_call
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = Some (EntGetter vd) ->
+    entry_of C m = Some (EntGetter vd) ->
     (m_value m =? 0) = false ->
     msg_call m st lg (XRev RNone) st lg
-(** M5 sem [fallback]: nenhuma entrada com a assinatura. *)
+(** M5 e M6 (ADR 0019): sem entrada, [fallback] (com dados) ou [receive] e
+    depois [fallback] (dados vazios); com valor, a entrada alternativa precisa
+    ser [payable]. O resultado não tem retornos [Calls: test_fallbackDispatch,
+    test_lowLevel]. Sem entrada alternativa, a chamada falha sem dados. *)
+| M_Alt : forall m st lg acc cn C fd o rho' sg',
+    value_ok st (m_from m) (m_to m) (m_value m) = true ->
+    ZMap.get st (m_to m) = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    entry_of C m = None ->
+    alt_entry C (m_empty m) = Some fd ->
+    payable_ok (m_value m) (is_payable (fd_mut fd)) = true ->
+    exec_stmt (mkFrame (m_to m) C (m_from m) (m_value m) (m_static m) (m_block m)) []
+      SMap.empty (mkMS empty_heap (transfer st (m_from m) (m_to m) (m_value m)) lg)
+      (SBlock (fd_body fd)) o rho' sg' ->
+    (o = ONorm \/ o = ORet) ->
+    msg_call m st lg (XOk ([], [])) (ms_st sg') (ms_log sg')
+| M_AltRev : forall m st lg acc cn C fd err rho' sg',
+    value_ok st (m_from m) (m_to m) (m_value m) = true ->
+    ZMap.get st (m_to m) = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    entry_of C m = None ->
+    alt_entry C (m_empty m) = Some fd ->
+    payable_ok (m_value m) (is_payable (fd_mut fd)) = true ->
+    exec_stmt (mkFrame (m_to m) C (m_from m) (m_value m) (m_static m) (m_block m)) []
+      SMap.empty (mkMS empty_heap (transfer st (m_from m) (m_to m) (m_value m)) lg)
+      (SBlock (fd_body fd)) (ORev err) rho' sg' ->
+    msg_call m st lg (XRev err) st lg
+| M_AltNotPayable : forall m st lg acc cn C fd,
+    value_ok st (m_from m) (m_to m) (m_value m) = true ->
+    ZMap.get st (m_to m) = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    entry_of C m = None ->
+    alt_entry C (m_empty m) = Some fd ->
+    payable_ok (m_value m) (is_payable (fd_mut fd)) = false ->
+    msg_call m st lg (XRev RNone) st lg
 | M_NoEntry : forall m st lg acc cn C,
     value_ok st (m_from m) (m_to m) (m_value m) = true ->
     ZMap.get st (m_to m) = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
-    dispatch_sig C (m_fun m) (m_tys m) = None ->
+    entry_of C m = None ->
+    alt_entry C (m_empty m) = None ->
     msg_call m st lg (XRev RNone) st lg.
 
 Scheme eval_expr_mut := Induction for eval_expr Sort Prop
@@ -880,14 +969,37 @@ Inductive exec_tx : state -> tx -> tx_result -> state -> Prop :=
     dispatch C f = Some (EntGetter vd) ->
     (v =? 0) = false ->
     exec_tx sg (TxCall from to f args v b) (TxReverted RNone) sg
-(** Sem entrada com esse nome (ainda não há [receive] nem [fallback]). *)
-| Tx_NoEntry : forall sg from to f args v b acc cn C,
+(** Sem entrada com esse nome: a chamada de mensagem, que executa o
+    [fallback] (ADR 0019). *)
+| Tx_Alt : forall sg from to f args v b acc cn C ts ds st' lg',
     call_valid sg from to v b = true ->
     ZMap.get sg to = Some acc ->
     acc_code acc = Some cn ->
     find_contract P cn = Some C ->
     dispatch C f = None ->
-    exec_tx sg (TxCall from to f args v b) (TxReverted RNone) sg
+    msg_call (mkMsg from to v f [] args false b false) sg [] (XOk (ts, ds)) st' lg' ->
+    exec_tx sg (TxCall from to f args v b) (TxSuccess ds lg') st'
+| Tx_AltRev : forall sg from to f args v b acc cn C err st' lg',
+    call_valid sg from to v b = true ->
+    ZMap.get sg to = Some acc ->
+    acc_code acc = Some cn ->
+    find_contract P cn = Some C ->
+    dispatch C f = None ->
+    msg_call (mkMsg from to v f [] args false b false) sg [] (XRev err) st' lg' ->
+    exec_tx sg (TxCall from to f args v b) (TxReverted err) sg
+(** Transação com dados vazios: [receive], [fallback], ou só a transferência
+    se o destino não tem código. *)
+| Tx_SendInvalid : forall sg from to v b,
+    call_valid sg from to v b = false ->
+    exec_tx sg (TxSend from to v b) TxInvalid sg
+| Tx_Send : forall sg from to v b ts ds st' lg',
+    call_valid sg from to v b = true ->
+    msg_call (mkMsg from to v EmptyString [] [] false b true) sg [] (XOk (ts, ds)) st' lg' ->
+    exec_tx sg (TxSend from to v b) (TxSuccess ds lg') st'
+| Tx_SendRev : forall sg from to v b err st' lg',
+    call_valid sg from to v b = true ->
+    msg_call (mkMsg from to v EmptyString [] [] false b true) sg [] (XRev err) st' lg' ->
+    exec_tx sg (TxSend from to v b) (TxReverted err) sg
 (** Implantação. *)
 | Tx_DeployInvalid : forall sg from a c args v b,
     deploy_valid sg from a v b = false ->

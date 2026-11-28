@@ -29,12 +29,19 @@ de execução.
   ADR 0009; elaboração da forma concreta em `coq/Elab.v`: ADR 0010; arrays, structs e enums em
   storage: ADR 0011; memória: ADR 0012; valores profundos na fronteira da ABI: ADR 0013;
   eventos e erros customizados: ADR 0014; constantes e imutáveis: ADR 0015; modificadores:
-  ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018).
+  ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018;
+  `receive`, `fallback`, chamada de baixo nível e `try`: ADR 0019).
   O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
-- Programas Haskell são escritos na forma concreta (`SolPbt.Core.Build`) e elaborados pelo
-  código extraído; a forma anotada à mão (`SolPbt.Core.Build.Annotated`) só nos testes.
+- Programas Haskell novos são escritos na EDSL tipada (`SolPbt.EDSL`, ADR 0020), que gera a
+  forma concreta elaborada pelo código extraído; um programa da EDSL que compila passa no type
+  checker. `SolPbt.Core.Build` (forma concreta sem verificação) fica para os testes do núcleo, e
+  a forma anotada à mão (`SolPbt.Core.Build.Annotated`) só nos testes.
+- Na EDSL, só a API de `SolPbt.EDSL`: não exporte construtores nem crie handles por fora dos
+  combinadores. Toda restrição nova da elaboração ou do type checker vira uma restrição de tipo
+  na EDSL (ou um erro residual da montagem, documentado no ADR 0020), com um caso em
+  `hs/solpbt-edsl/ill-typed/`.
 - Teoremas obrigatórios (seção 3 do plano) não podem ter `Admitted` na branch principal. Em
   branches de trabalho é permitido. Teste conjecturas com QuickChick antes de prová-las.
 - Inteiros Solidity são de 256 bits: nunca use `Int` do Haskell para valores Solidity.
@@ -44,7 +51,8 @@ de execução.
   em `tests/semantica/test/ExamplesM1.t.sol` e `ExamplesF3b.t.sol`.
 - Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI).
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
-  `cabal test all` (Haskell, na raiz), golden tests em `hs/solpbt-syntax/test/golden`,
+  `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
+  da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden`,
   teste diferencial em `hs/solpbt-difftest` (solc + forge).
 - Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
   (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.

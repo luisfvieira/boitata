@@ -435,6 +435,46 @@ Fixpoint tenv_of (G : tenv) (ps : list (ident * ty)) : tenv :=
   | (x, t) :: ps' => tenv_of (SMap.set G x t) ps'
   end.
 
+(** ** Chamada de baixo nível e [try] (ADR 0019) *)
+
+(** O destino do resultado de uma chamada de baixo nível: uma local [bool]
+    nova e fresca, ou uma local [bool] existente. *)
+Definition lt_ok (P : program) (C : contract) (G : tenv) (k : ltarget) (G' : tenv) : Prop :=
+  match k with
+  | LtNone => G' = G
+  | LtDecl x => fresh P C G x /\ G' = SMap.set G x TBool
+  | LtSet x => SMap.get G x = Some TBool /\ G' = G
+  end.
+
+Fixpoint somes (xs : list (option ident)) : list ident :=
+  match xs with
+  | Some x :: xs' => x :: somes xs'
+  | None :: xs' => somes xs'
+  | [] => []
+  end.
+
+(** O ambiente do bloco de sucesso de um [try]: os nomes de [returns] com os
+    tipos dos retornos. *)
+Fixpoint tenv_opt (G : tenv) (xs : list (option ident)) (ts : list ty) : tenv :=
+  match xs, ts with
+  | Some x :: xs', t :: ts' => tenv_opt (SMap.set G x t) xs' ts'
+  | None :: xs', _ :: ts' => tenv_opt G xs' ts'
+  | _, _ => G
+  end.
+
+Definition opt_body (o : option (list stmt)) : list stmt :=
+  match o with Some b => b | None => [] end.
+
+Definition pbody (o : option (option ident * list stmt)) : list stmt :=
+  match o with Some (_, b) => b | None => [] end.
+
+Definition pbind (G : tenv) (o : option (option ident * list stmt)) : tenv :=
+  match o with Some (Some x, _) => SMap.set G x (TUint 256) | _ => G end.
+
+Definition pfresh (P : program) (C : contract) (G : tenv) (o : option (option ident * list stmt))
+    : Prop :=
+  match o with Some (Some x, _) => fresh P C G x | _ => True end.
+
 (** ** Comandos: [wt_stmt P C κ Γ s Γ' μ] *)
 
 Inductive wt_stmt (P : program) (C : contract)
@@ -582,6 +622,36 @@ Inductive wt_stmt (P : program) (C : contract)
     List.length rs <= 1 ->
     effects_ok C (EExt e0 f ps rs m ev args) = true ->
     wt_stmt P C k G (SExt e0 f ps rs m ev args) G (mut_join mu (mut_of m))
+(** S-Low: o destino é um [address] (um [address payable] converte); a
+    chamada pode alterar o estado ([mut]); o resultado vai para [k]. *)
+| W_Low : forall k G kt ea ev mu G',
+    args_typed C (k_unck k) G [ea; ev] [TAddress; TUint 256] mu ->
+    group_ok C [ea; ev] = true ->
+    forallb (effects_ok C) [ea; ev] = true ->
+    lt_ok P C G kt G' ->
+    wt_stmt P C k G (SLow kt ea ev) G' (mut_join mu MMut)
+(** S-Try: a chamada como em T-Ext; os nomes de [returns] (todos ou nenhum)
+    são frescos e distintos, com os tipos dos retornos; cada cláusula é
+    tipada no ambiente do [try], a de [Panic] com o seu nome ligado a
+    [uint256]; há ao menos uma cláusula. *)
+| W_Try : forall k G e0 d f ps rs m ev args rets body cerr cpanic call mu0 G1 mu1 Ge mue Gp mup
+    Ga mua,
+    args_typed C (k_unck k) G (e0 :: value_expr ev :: args) (TContract d :: TUint 256 :: ps) mu0 ->
+    forallb decl0_ok ps = true ->
+    forallb decl0_ok rs = true ->
+    (ev = None \/ m = Payable) ->
+    effects_ok C (EExt e0 f ps rs m ev args) = true ->
+    (rets = [] \/ List.length rets = List.length rs) ->
+    NoDup (somes rets) ->
+    Forall (fresh P C G) (somes rets) ->
+    wt_stmts P C k (tenv_opt G rets rs) body G1 mu1 ->
+    wt_stmts P C k G (opt_body cerr) Ge mue ->
+    pfresh P C G cpanic ->
+    wt_stmts P C k (pbind G cpanic) (pbody cpanic) Gp mup ->
+    wt_stmts P C k G (opt_body call) Ga mua ->
+    (cerr <> None \/ cpanic <> None \/ call <> None) ->
+    wt_stmt P C k G (STry e0 f ps rs m ev args rets body cerr cpanic call) G
+      (mut_join (mut_join mu0 (mut_of m)) (mut_join mu1 (mut_join mue (mut_join mup mua))))
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -652,6 +722,13 @@ Fixpoint s_uses_value (s : stmt) : bool :=
   | SMod _ args body => existsb e_uses_value args || existsb s_uses_value body
   | SExt e0 _ _ _ _ ev args =>
       e_uses_value e0 || o_uses_value ev || existsb e_uses_value args
+  | SLow _ ea ev => e_uses_value ea || e_uses_value ev
+  | STry e0 _ _ _ _ ev args _ body cerr cpanic call =>
+      e_uses_value e0 || o_uses_value ev || existsb e_uses_value args
+      || existsb s_uses_value body
+      || match cerr with Some b => existsb s_uses_value b | None => false end
+      || match cpanic with Some (_, b) => existsb s_uses_value b | None => false end
+      || match call with Some b => existsb s_uses_value b | None => false end
   end.
 
 (** F-Fun, item 6, e as funções [payable]: só funções [public] e
@@ -725,6 +802,17 @@ Definition wt_event (ed : event_decl) : Prop :=
 Definition wt_error (ed : error_decl) : Prop :=
   Forall (fun t => decl0_ok t = true) (er_params ed).
 
+(** F-Recv e F-Fb: [receive] e [fallback] são funções [external] sem
+    parâmetros nem retornos; [receive] é [payable], e [fallback] pode ser
+    ([type/receive-nonpayable], R-FALLBACK-ARGS). *)
+Definition alt_ok (P : program) (C : contract) (o : option fun_decl) (recv : bool) : Prop :=
+  match o with
+  | None => True
+  | Some fd =>
+      wt_fun P C fd /\ fd_params fd = [] /\ fd_rets fd = [] /\ fd_vis fd = External /\
+      (if recv then fd_mut fd = Payable else fd_mut fd = Payable \/ fd_mut fd = Nonpayable)
+  end.
+
 (** F-Contrato: membros (inclusive eventos e erros) com nomes distintos entre
     si (sem sobrecarga, R-OVERLOAD) e distintos dos nomes de contratos. *)
 Definition wt_contract (P : program) (C : contract) : Prop :=
@@ -737,7 +825,9 @@ Definition wt_contract (P : program) (C : contract) : Prop :=
   match c_ctor C with
   | None => True
   | Some cd => wt_ctor P C cd
-  end.
+  end /\
+  alt_ok P C (c_receive C) true /\
+  alt_ok P C (c_fallback C) false.
 
 Definition wt_program (P : program) : Prop :=
   NoDup (map c_name P) /\ Forall (wt_contract P) P.

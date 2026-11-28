@@ -38,7 +38,11 @@
     Incremento 8a da F3b (ADR 0018): tipos de contrato ([TContract D]) e
     chamadas externas de alto nível ([EExt], [SExt]). A chamada anotada traz a
     assinatura da função segundo o tipo estático do alvo: os tipos dos
-    parâmetros e dos retornos e a mutabilidade. *)
+    parâmetros e dos retornos e a mutabilidade.
+
+    Incremento 8b da F3b (ADR 0019): [receive] e [fallback] ([c_receive],
+    [c_fallback]), a chamada de baixo nível ([SLow]) e [try]/[catch]
+    ([STry]). *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -193,6 +197,14 @@ Inductive rmsg : Type :=
 | MNone
 | MStr (s : string).
 
+(** O destino do resultado de uma chamada de baixo nível: descartado, uma
+    local [bool] nova ([(bool ok, ) = ...]) ou uma local existente
+    ([(ok, ) = ...]). *)
+Inductive ltarget : Type :=
+| LtNone
+| LtDecl (x : ident)
+| LtSet (x : ident).
+
 Inductive stmt : Type :=
 | SDecl (t : ty) (x : ident) (init : option expr)
 | SAssign (lv e : expr)
@@ -221,8 +233,18 @@ Inductive stmt : Type :=
     (** o [_] de um modificador: executa o restante da cadeia ([ss]); um
         [return] em [ss] volta para depois do [_] *)
 | SExt (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
-    (args : list expr).
+    (args : list expr)
     (** chamada externa como comando; os retornos são descartados *)
+| SLow (k : ltarget) (ea ev : expr)
+    (** [ea.call{value: ev}("")]: o resultado [bool] vai para [k] *)
+| STry (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
+    (args : list expr) (rets : list (option ident)) (body : list stmt)
+    (cerr : option (list stmt)) (cpanic : option (option ident * list stmt))
+    (call : option (list stmt)).
+    (** [try e0.f{value: ev}(args) returns (rets) { body } catch Error(string
+        memory) { cerr } catch Panic(uint256 x) { cpanic } catch { call }];
+        os nomes de [rets] ligam os retornos (com os tipos [rs]), e a cláusula
+        [Panic] pode ligar o código *)
 
 (** ** Declarações *)
 
@@ -268,13 +290,17 @@ Record error_decl : Type := mkError {
   er_params : list ty
 }.
 
+(** [receive] e [fallback] são declarações de função sem parâmetros nem
+    retornos (ADR 0019); o nome não importa. *)
 Record contract : Type := mkContract {
   c_name : ident;
   c_vars : list var_decl;
   c_funs : list fun_decl;
   c_ctor : option ctor_decl;
   c_events : list event_decl;
-  c_errors : list error_decl
+  c_errors : list error_decl;
+  c_receive : option fun_decl;
+  c_fallback : option fun_decl
 }.
 
 Definition program : Type := list contract.
@@ -414,6 +440,13 @@ Section StmtInd.
   Hypothesis HMod : forall ps args body, Forall P body -> P (SMod ps args body).
   Hypothesis HPlace : forall ss, Forall P ss -> P (SPlace ss).
   Hypothesis HExt : forall e0 f ps rs m ev args, P (SExt e0 f ps rs m ev args).
+  Hypothesis HLow : forall kt ea ev, P (SLow kt ea ev).
+  Hypothesis HTry : forall e0 f ps rs m ev args rets body cerr cpanic call,
+    Forall P body ->
+    (forall b, cerr = Some b -> Forall P b) ->
+    (forall x b, cpanic = Some (x, b) -> Forall P b) ->
+    (forall b, call = Some b -> Forall P b) ->
+    P (STry e0 f ps rs m ev args rets body cerr cpanic call).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -444,5 +477,24 @@ Section StmtInd.
     | SMod ps args body => HMod ps args body (go body)
     | SPlace ss => HPlace ss (go ss)
     | SExt e0 f ps rs m ev args => HExt e0 f ps rs m ev args
+    | SLow kt ea ev => HLow kt ea ev
+    | STry e0 f ps rs m ev args rets body cerr cpanic call =>
+        HTry e0 f ps rs m ev args rets body cerr cpanic call (go body)
+          (match cerr as o return (forall b, o = Some b -> Forall P b) with
+           | Some b0 => fun b H => match H in _ = o return match o with Some b' => Forall P b' | None => True end with
+                                   | eq_refl => go b0 end
+           | None => fun b H => match H with end
+           end)
+          (match cpanic as o return (forall x b, o = Some (x, b) -> Forall P b) with
+           | Some (x0, b0) => fun x b H =>
+               match H in _ = o return match o with Some (_, b') => Forall P b' | None => True end with
+               | eq_refl => go b0 end
+           | None => fun x b H => match H with end
+           end)
+          (match call as o return (forall b, o = Some b -> Forall P b) with
+           | Some b0 => fun b H => match H in _ = o return match o with Some b' => Forall P b' | None => True end with
+                                   | eq_refl => go b0 end
+           | None => fun b H => match H with end
+           end)
     end.
 End StmtInd.

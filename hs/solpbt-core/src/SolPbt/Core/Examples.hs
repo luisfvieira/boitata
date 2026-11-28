@@ -43,6 +43,8 @@ module SolPbt.Core.Examples
     -- ** Chamadas externas (incremento 8a da F3b): um programa com vários contratos
   , vaultSource
   , vaultWithdraw
+    -- ** receive, fallback, chamada de baixo nível e try (incremento 8b da F3b)
+  , bankSource
   ) where
 
 import SolPbt.Core.Build
@@ -674,3 +676,44 @@ vaultWithdraw rest = fun "withdraw" [("amount", uint256)] [] External Nonpayable
     , ifThen (lt (var "b") (var "amount")) [revertE "Insufficient" [var "b", var "amount"]] ]
     <> rest
     <> [emit "Withdrawn" [sender, var "amount"]] )
+
+-- | @examples/Bank.sol@ (ADR 0019): a interface @IBank@, o banco correto, o
+-- banco vulnerável (zera o saldo depois da chamada de baixo nível) e o
+-- atacante, que reentra a partir de @receive@.
+bankSource :: Sprogram
+bankSource =
+  [ interface "IBank" [extFun "deposit" [] [] Payable, extFun "withdraw" [] [] Nonpayable]
+  , bank "Bank" True
+  , bank "VulnerableBank" False
+  , withReceive
+      [ ifThen (andE (ge (balanceE (conv addressT (st "bank"))) msgValue)
+                     (lt (st "reentries") (var "MAX_REENTRIES")))
+          [ st "reentries" +=: lit 1
+          , extS (st "bank") "withdraw" [] ] ]
+    $ contract "Attacker"
+      [ immutable Public (named "IBank") "bank" Nothing
+      , stateVar Public uint256 "reentries" Nothing
+      , constant Public uint256 "MAX_REENTRIES" (lit 10) ]
+      [ fun "attack" [] [] Public Payable
+          [ extSV (st "bank") "deposit" msgValue []
+          , extS (st "bank") "withdraw" [] ] ]
+      (Just (ctor [("target", named "IBank")] [st "bank" =: var "target"]))
+  ]
+  where
+    bank n safe = withEvents
+      [ event "Deposit" [(addressT, True), (uint256, False)]
+      , event "Withdrawal" [(addressT, True), (uint256, False)] ]
+      [customError "NothingToWithdraw" [], customError "TransferFailed" []]
+      $ contract n [stateVar Public (mapping addressT uint256) "balances" Nothing]
+        [ fun "deposit" [] [] Public Payable
+            [ st "balances" ! sender +=: msgValue
+            , emit "Deposit" [sender, msgValue] ]
+        , fun "withdraw" [] [] Public Nonpayable
+            ( [ decl uint256 "amount" (st "balances" ! sender)
+              , ifThen (eq (var "amount") (lit 0)) [revertE "NothingToWithdraw" []] ]
+              <> [st "balances" ! sender =: lit 0 | safe]
+              <> [ lowCall (LtDecl "ok") sender (Just (var "amount"))
+                 , ifThen (notE (var "ok")) [revertE "TransferFailed" []] ]
+              <> [st "balances" ! sender =: lit 0 | not safe]
+              <> [emit "Withdrawal" [sender, var "amount"]] ) ]
+        Nothing

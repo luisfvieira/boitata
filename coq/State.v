@@ -1099,7 +1099,8 @@ Fixpoint getter_read (t : ty) (sv : sval) (ds : list dval) : option (xres (list 
 (** Cada transação leva um valor [v] em wei (ADR 0017). *)
 Inductive tx : Type :=
 | TxCall (from to : Z) (f : ident) (args : list dval) (v : Z) (b : block)
-| TxDeploy (from addr : Z) (c : ident) (args : list dval) (v : Z) (b : block).
+| TxDeploy (from addr : Z) (c : ident) (args : list dval) (v : Z) (b : block)
+| TxSend (from to : Z) (v : Z) (b : block).   (** dados vazios (ADR 0019) *)
 
 Inductive tx_result : Type :=
 | TxSuccess (rets : list dval) (log : list log_entry)
@@ -1327,12 +1328,66 @@ Record msg : Type := mkMsg {
   m_tys : list ty;
   m_args : list dval;
   m_static : bool;
-  m_block : block
+  m_block : block;
+  m_empty : bool      (** dados vazios (chamada de baixo nível): [receive] ou [fallback] *)
 }.
+
+(** A entrada da chamada: a função ou o getter com a assinatura dada; com
+    dados vazios, nenhuma. *)
+Definition entry_of (C : contract) (m : msg) : option entry :=
+  if m_empty m then None else dispatch_sig C (m_fun m) (m_tys m).
+
+(** M5 e M6 (ADR 0019): sem entrada, os dados vazios executam [receive], se
+    houver, senão [fallback]; os demais, [fallback]. *)
+Definition alt_entry (C : contract) (empty : bool) : option fun_decl :=
+  if empty then match c_receive C with Some fd => Some fd | None => c_fallback C end
+  else c_fallback C.
+
+(** O resultado de uma chamada externa vista do chamador: os retornos, um
+    revert do próprio chamador (na avaliação, destino sem código, valor em
+    modo estático, retorno incompatível) ou a falha do chamado, a única que
+    [try] captura. *)
+Inductive cres : Type :=
+| COk (us : list value)
+| CRev (e : revdata)
+| CFail (e : revdata).
+
+Definition cres_err (r : cres) : option revdata :=
+  match r with COk _ => None | CRev e | CFail e => Some e end.
+
+(** Liga os nomes de [returns] de um [try] aos retornos; sem nome, o valor é
+    descartado. *)
+Fixpoint bind_opt (rho : locals) (xs : list (option ident)) (vs : list value) : locals :=
+  match xs, vs with
+  | Some x :: xs', v :: vs' => bind_opt (SMap.set rho x v) xs' vs'
+  | None :: xs', _ :: vs' => bind_opt rho xs' vs'
+  | _, _ => rho
+  end.
+
+(** A cláusula de [catch] para os dados [e] (seção "[try]/[catch]"):
+    [Error] para [Error(string)], [Panic] para [Panic(n)] (com o código ligado),
+    senão a cláusula geral; sem cláusula, o [try] relança os dados. Os códigos
+    de [Panic] são constantes menores que 256: tomar o resto por [2^256] não
+    os altera e mantém o valor ligado em [uint256]. *)
+Definition catch_sel (cerr : option (list stmt)) (cpanic : option (option ident * list stmt))
+    (call : option (list stmt)) (rho : locals) (e : revdata) : option (locals * list stmt) :=
+  match e, cerr, cpanic with
+  | RError _, Some b, _ => Some (rho, b)
+  | RPanic n, _, Some (x, b) =>
+      Some (match x with Some y => SMap.set rho y (VInt (n mod 2 ^ 256)) | None => rho end, b)
+  | _, _, _ => match call with Some b => Some (rho, b) | None => None end
+  end.
 
 (** Retornos de uma chamada externa, alocados no heap do chamador. *)
 Definition alloc_rets (rs : list ty) (ds : list dval) (h : heap) : list value * heap :=
   alloc_args (map (fun t => (EmptyString, t)) rs) ds h.
+
+(** O resultado de uma chamada de baixo nível no destino [k]. *)
+Definition low_bind (rho : locals) (k : ltarget) (b : bool) : locals :=
+  match k with
+  | LtNone => rho
+  | LtDecl x | LtSet x => SMap.set rho x (VBool b)
+  end.
 
 (** A expressão do valor de uma chamada externa: sem a opção, [0]. *)
 Definition value_expr (ev : option expr) : expr :=

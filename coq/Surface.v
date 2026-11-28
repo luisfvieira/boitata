@@ -40,8 +40,12 @@
       [SxConv (SyNamed D) a]; a chamada externa é [SxExt] (expressão) ou
       [SsExt] (comando).
 
+    - [receive] e [fallback] são declarações de função ([sc_receive],
+      [sc_fallback]); a chamada de baixo nível é [SsLow] e [try] é [SsTry]
+      (ADR 0019).
+
     O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5,
-    6, 7 e 8a da F3b).
+    6, 7, 8a e 8b da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]), e strings literais fora das mensagens de [require] e
     [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
@@ -126,8 +130,15 @@ Inductive sstmt : Type :=
     (** instância de modificador com o [_] já substituído; só a elaboração
         produz este construtor e o seguinte (ADR 0016) *)
 | SsPlace (ss : list sstmt)                (** o [_] substituído pelo restante da cadeia *)
-| SsExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr).
+| SsExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr)
     (** chamada externa como comando *)
+| SsLow (k : ltarget) (ea : sexpr) (ev : option sexpr)
+    (** [ea.call{value: ev}("")], com o resultado descartado, numa local nova
+        ou numa local existente (ADR 0019) *)
+| SsTry (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr)
+    (rets : list (option ident * sty)) (body : list sstmt) (cerr : option (list sstmt))
+    (cpanic : option (option ident * list sstmt)) (call : option (list sstmt)).
+    (** [try] com [returns], cláusulas [Error], [Panic] e geral *)
 
 (** ** Declarações *)
 
@@ -200,7 +211,9 @@ Record scontract : Type := mkSContract {
   sc_events : list sevent_decl;
   sc_errors : list serror_decl;
   sc_mods : list smod_decl;
-  sc_iface : bool                      (** [interface]: só assinaturas [external] (ADR 0018) *)
+  sc_iface : bool;                     (** [interface]: só assinaturas [external] (ADR 0018) *)
+  sc_receive : option sfun_decl;       (** [receive], [fallback] (ADR 0019) *)
+  sc_fallback : option sfun_decl
 }.
 
 Definition sprogram : Type := list scontract.
@@ -307,6 +320,13 @@ Section SstmtInd.
   Hypothesis HMod : forall ps args body, Forall P body -> P (SsMod ps args body).
   Hypothesis HPlace : forall ss, Forall P ss -> P (SsPlace ss).
   Hypothesis HExt : forall e0 f ev args, P (SsExt e0 f ev args).
+  Hypothesis HLow : forall kt ea ev, P (SsLow kt ea ev).
+  Hypothesis HTry : forall e0 f ev args rets body cerr cpanic call,
+    Forall P body ->
+    (forall b, cerr = Some b -> Forall P b) ->
+    (forall x b, cpanic = Some (x, b) -> Forall P b) ->
+    (forall b, call = Some b -> Forall P b) ->
+    P (SsTry e0 f ev args rets body cerr cpanic call).
 
   Fixpoint sstmt_ind' (s : sstmt) : P s :=
     let fix go (l : list sstmt) : Forall P l :=
@@ -339,5 +359,24 @@ Section SstmtInd.
     | SsMod ps args body => HMod ps args body (go body)
     | SsPlace ss => HPlace ss (go ss)
     | SsExt e0 f ev args => HExt e0 f ev args
+    | SsLow kt ea ev => HLow kt ea ev
+    | SsTry e0 f ev args rets body cerr cpanic call =>
+        HTry e0 f ev args rets body cerr cpanic call (go body)
+          (match cerr as o return (forall b, o = Some b -> Forall P b) with
+           | Some b0 => fun b H => match H in _ = o return match o with Some b' => Forall P b' | None => True end with
+                                   | eq_refl => go b0 end
+           | None => fun b H => match H with end
+           end)
+          (match cpanic as o return (forall x b, o = Some (x, b) -> Forall P b) with
+           | Some (x0, b0) => fun x b H =>
+               match H in _ = o return match o with Some (_, b') => Forall P b' | None => True end with
+               | eq_refl => go b0 end
+           | None => fun x b H => match H with end
+           end)
+          (match call as o return (forall b, o = Some b -> Forall P b) with
+           | Some b0 => fun b H => match H in _ = o return match o with Some b' => Forall P b' | None => True end with
+                                   | eq_refl => go b0 end
+           | None => fun b H => match H with end
+           end)
     end.
 End SstmtInd.

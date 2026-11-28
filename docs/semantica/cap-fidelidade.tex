@@ -98,13 +98,13 @@ transações com valor, \texttt{msg.value}, \texttt{address(this)}, $e.\sx{balan
 \texttt{address payable} e funções e construtor \kw{payable} (ADR~0017); e o incremento
 8a, as chamadas externas de alto nível: tipos de contrato, interfaces com assinaturas de
 funções, \texttt{this}, a chamada de mensagem com \textsf{trad} e despacho por assinatura,
-o modo estático e a reentrância (ADR~0018). A
+o modo estático e a reentrância (ADR~0018); e o incremento 8b, \texttt{receive},
+\texttt{fallback}, a chamada de baixo nível e \kw{try}/\kw{catch} (ADR~0019). A
 sintaxe Rocq é a forma anotada da seção~\ref{sec:elaboracao}, e as regras com $\convi$ ou
 $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícitas. A elaboração da
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
-nomeado carrega a sua definição. O restante do MiniSol entra nos próximos incrementos da F3b,
-a começar pelo 8b: \texttt{receive}, \texttt{fallback}, \kw{try} e a chamada de baixo
-nível.
+nomeado carrega a sua definição. Com o 8b, a F3b cobre o MiniSol da Parte~II, com as exceções da
+seção~\ref{sec:cobertura}.
 
 \begin{center}
 \small
@@ -122,8 +122,8 @@ valores profundos, $\mathsf{trad}$, \textsf{aloca} e \textsf{prof} na fronteira,
   \texttt{State.v}: \texttt{dval}, \texttt{dval\_ok}, \texttt{alloc\_d}, \texttt{alloc\_args}, \texttt{prof}, \texttt{prof\_rets}, \texttt{sv\_prof}, \texttt{dfits} \\
 $\mathsf{enc}$, $\mathsf{dec}$, $\mathsf{trad}$ entre tipos, $\mathsf{can}$, $\mathsf{sig}$ &
   \texttt{State.v}: \texttt{enc}, \texttt{dec}, \texttt{trad}, \texttt{trad\_l}, \texttt{can}, \texttt{dispatch\_sig} \\
-$\vdash_{\mathsf{msg}}$ (M1--M4), E-Ext, modo estático &
-  \texttt{Semantics.v}: \texttt{msg\_call}, \texttt{ext\_call}, \texttt{static\_block}; \texttt{Interp.v}: \texttt{msg\_c}, \texttt{ext\_c} \\
+$\vdash_{\mathsf{msg}}$ (M1--M6), E-Ext, S-Low, S-Try, modo estático &
+  \texttt{Semantics.v}: \texttt{msg\_call}, \texttt{ext\_call}, \texttt{static\_block}; \texttt{State.v}: \texttt{entry\_of}, \texttt{alt\_entry}, \texttt{catch\_sel}, \texttt{low\_bind}; \texttt{Interp.v}: \texttt{msg\_c}, \texttt{ext\_c} \\
 $\mathsf{op}_{\mathsf{m}}$, $\mathsf{un}_{\mathsf{m}}$, $\mathsf{conv}$, $\mathsf{bin}$, $\mathsf{un}$, $\conve$ &
   \texttt{Values.v}: \texttt{eval\_binop}, \texttt{eval\_unop}, \texttt{eval\_conv}, \texttt{binop\_ty}, \texttt{unop\_ty}, \texttt{conv\_ok}; fidelidade: \texttt{pow\_int\_spec}, \texttt{shl\_spec}, \texttt{shr\_spec} \\
 $\Downarrow$, $\Downarrow_{\mathsf{L}}$, E-Call/F-Corpo, comandos (com S-Mod e S-Placeholder), transações &
@@ -217,6 +217,16 @@ localidade (lema de T3) & \texttt{Locality.v}: \texttt{locality} \\
         código. T3 usa isso para o quadro do chamador: o storage de um contrato em construção
         (sem código) não muda durante uma chamada feita pelo construtor. O lema
         \texttt{locality} prova esse fato sobre o interpretador, sem tipagem;
+  \item \texttt{receive} e \texttt{fallback} são declarações de função sem parâmetros nem
+        retornos (\texttt{c\_receive}, \texttt{c\_fallback}); a chamada de mensagem sabe se os
+        dados são vazios (\texttt{m\_empty}). Uma transação com um nome sem entrada passa pela
+        chamada de mensagem, que executa o \texttt{fallback}, e uma transação com dados vazios
+        é \texttt{TxSend};
+  \item o resultado de E-Ext distingue o revert do chamador (avaliação, destino sem código,
+        valor em modo estático, retorno incompatível) da falha do chamado, a única que
+        \kw{try} captura. O código ligado por \texttt{catch Panic} é tomado módulo $2^{256}$:
+        os códigos são constantes menores que 256, e T3 dispensa um invariante sobre os dados
+        de revert;
   \item a elaboração consulta a interface externa de cada contrato e interface do programa
         (\texttt{xtable\_of}); tipos nomeados de outro contrato numa assinatura (que exigiriam
         nomes qualificados) ainda não são aceitos.
