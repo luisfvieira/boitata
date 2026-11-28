@@ -93,7 +93,8 @@ não confere nada: um erro só aparecia na elaboração.
   interface externa que a versão de `SolPbt.Core.Examples` e o mesmo comportamento em 150
   sequências aleatórias de transações, inclusive getters (resultados, dados de revert e
   eventos); os resultados daquelas versões são confirmados no EVM. Os dois bancos de `Bank` vêm
-  da mesma função Haskell.
+  da mesma função Haskell. (Desde a F8, esse teste fica em `hs/solpbt-pbt/test/EdslExamples.hs`,
+  porque usa o gerador de chamadas do motor; ver ADR 0023.)
 - A propriedade da F5 é testada com um gerador de contratos que usa só a API pública: tipos
   valor, structs, arrays e mapeamentos em storage, memória, constantes, eventos, erros,
   modificadores, chamadas internas e externas (por `this`), chamada de baixo nível, `try`,

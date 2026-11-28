@@ -5,13 +5,14 @@ formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
 **Status:** marco M1 concluído, inclusive o checkpoint de desempenho, que manteve a arquitetura A.
-Estão feitas as Fases 1 a 7 e a versão mínima da Fase 8
+Estão feitas as Fases 1 a 8
 ([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md),
 [ADR 0007](docs/decisoes/0007-api-execucao.md),
 [ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md),
 [ADR 0020](docs/decisoes/0020-f5-edsl-tipada.md),
 [ADR 0021](docs/decisoes/0021-f6-pretty-printer.md),
-[ADR 0022](docs/decisoes/0022-f7-parser.md)).
+[ADR 0022](docs/decisoes/0022-f7-parser.md),
+[ADR 0023](docs/decisoes/0023-f8-motor-pbt.md)).
 - A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
@@ -54,11 +55,16 @@ Estão feitas as Fases 1 a 7 e a versão mínima da Fase 8
   (`cabal run parse-check -- arquivo.sol`), com erros que citam a restrição ou o recurso fora do
   escopo. Ler um programa impresso devolve o mesmo programa, e o corpus `tests/minisol/` é a
   suíte de aceitação dele.
-- O motor PBT mínimo ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações, confere
-  invariantes e `assert` e reduz a falha a um contraexemplo mínimo. Ele encontra os bugs
+- O motor PBT ([`hs/solpbt-pbt`](hs/solpbt-pbt/)) gera sequências de transações com vários
+  atores, envios de ether e mudanças do bloco (`warp`, `roll`, `prevrandao`). Ele confere
+  invariantes Haskell, `assert` e as funções `invariant_*`/`property_*` dos contratos, e reduz a
+  falha a um contraexemplo mínimo. Um atacante gerado da interface dos alvos procura
+  reentrâncias. O contraexemplo vira um teste Foundry autocontido. O motor encontra os bugs
   plantados em [`MyTokenM1SelfTransfer`](examples/MyTokenM1SelfTransfer.sol) e
-  [`MyTokenM1Unchecked`](examples/MyTokenM1Unchecked.sol), e a reentrância numa variante do
-  [`Vault`](examples/Vault.sol) e no banco vulnerável de [`Bank`](examples/Bank.sol).
+  [`MyTokenM1Unchecked`](examples/MyTokenM1Unchecked.sol) e a reentrância no banco vulnerável
+  de [`tests/pbt/BankSolvency.sol`](tests/pbt/BankSolvency.sol), só com o atacante gerado.
+  Os contraexemplos exportados ([`tests/pbt/export`](tests/pbt/export/)) são executados no EVM
+  no CI.
 - O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
   abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).

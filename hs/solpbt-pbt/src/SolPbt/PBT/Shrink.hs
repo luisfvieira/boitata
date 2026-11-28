@@ -1,13 +1,15 @@
--- | Shrinking de sequências de chamadas.
+-- | Shrinking de sequências de passos.
 --
 -- Os candidatos vêm em ordem do mais agressivo para o mais fino: remover
--- blocos de chamadas (do maior para o menor), depois trocar o remetente por
--- um ator anterior e reduzir argumentos. Cada candidato é estritamente menor
--- numa ordem bem fundada (tamanho da sequência; posição do ator; valor dos
--- inteiros), então 'minimize' sempre termina.
+-- blocos de passos (do maior para o menor), depois trocar o remetente por um
+-- ator anterior e reduzir argumentos, valores e avanços do bloco. Cada
+-- candidato é estritamente menor numa ordem bem fundada (tamanho da
+-- sequência; posição do ator; valor dos inteiros), então 'minimize' sempre
+-- termina.
 module SolPbt.PBT.Shrink
   ( minimize
   , shrinkSequence
+  , shrinkStep
   , shrinkCall
   , shrinkValue
   , sequenceCost
@@ -22,7 +24,7 @@ import Test.QuickCheck (shrinkIntegral)
 -- gulosa: aceita o primeiro candidato que falha e recomeça dele, até nenhum
 -- falhar ou acabar o orçamento de execuções. Devolve a sequência final e o
 -- número de reduções aceitas.
-minimize :: [Address] -> Int -> ([Call] -> Maybe [Call]) -> [Call] -> ([Call], Int)
+minimize :: [Address] -> Int -> ([Step] -> Maybe [Step]) -> [Step] -> ([Step], Int)
 minimize actors budget test = go budget 0
   where
     go b n xs = case firstFailing b (shrinkSequence actors xs) of
@@ -34,14 +36,22 @@ minimize actors budget test = go budget 0
       Just c' -> (Just c', b - 1)
       Nothing -> firstFailing (b - 1) cs
 
-shrinkSequence :: [Address] -> [Call] -> [[Call]]
-shrinkSequence actors xs = removals <> pointwise
+shrinkSequence :: [Address] -> [Step] -> [[Step]]
+shrinkSequence actors xs = removals <> perStep
   where
     len = length xs
     sizes = takeWhile (>= 1) (iterate (`div` 2) len)
     removals = [take i xs <> drop (i + k) xs | k <- sizes, i <- [0, k .. len - k]]
-    pointwise =
-      [take i xs <> [c'] <> drop (i + 1) xs | (i, c) <- zip [0 ..] xs, c' <- shrinkCall actors c]
+    perStep =
+      [take i xs <> [c'] <> drop (i + 1) xs | (i, c) <- zip [0 ..] xs, c' <- shrinkStep actors c]
+
+shrinkStep :: [Address] -> Step -> [Step]
+shrinkStep actors (StepCall c) = map StepCall (shrinkCall actors c)
+shrinkStep actors (StepSend from t v) =
+  [StepSend a t v | a <- earlierActors actors from] <> [StepSend from t v' | v' <- shrinkIntegral v]
+shrinkStep _ (StepWarp d) = [StepWarp d' | d' <- shrinkIntegral d, d' >= 1]
+shrinkStep _ (StepRoll d) = [StepRoll d' | d' <- shrinkIntegral d, d' >= 1]
+shrinkStep _ (StepRandao r) = map StepRandao (shrinkIntegral r)
 
 -- | Remetente trocado por um ator anterior; depois cada argumento reduzido.
 shrinkCall :: [Address] -> Call -> [Call]
@@ -80,14 +90,18 @@ pointwise actors ts ds =
   [take i ds <> [d'] <> drop (i + 1) ds | (i, (t, d)) <- zip [0 ..] (zip ts ds), d' <- shrinkValue actors t d]
 
 -- | Ordem usada para escolher entre contraexemplos já reduzidos: primeiro o
--- número de chamadas, depois o tamanho dos remetentes e argumentos (posição do
--- ator; valor dos inteiros).
-sequenceCost :: [Address] -> [Call] -> (Int, Integer)
-sequenceCost actors xs = (length xs, sum (map callCost xs))
+-- número de passos, depois o tamanho dos remetentes, argumentos, valores e
+-- avanços do bloco (posição do ator; valor dos inteiros).
+sequenceCost :: [Address] -> [Step] -> (Int, Integer)
+sequenceCost actors xs = (length xs, sum (map stepCost xs))
   where
     rank a = toInteger (length (earlierActors actors a))
-    callCost (Call from e args v) =
+    stepCost (StepCall (Call from e args v)) =
       rank from + v + sum (zipWith argCost (entryParams (entrySig e)) args)
+    stepCost (StepSend from _ v) = rank from + v
+    stepCost (StepWarp d) = d
+    stepCost (StepRoll d) = d
+    stepCost (StepRandao r) = r
     argCost (TMem t) d = argCost t d
     argCost TAddress (DVal (VInt a)) = rank a
     argCost TAddrPay (DVal (VInt a)) = rank a

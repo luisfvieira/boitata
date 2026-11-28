@@ -1,6 +1,8 @@
 module Main (main) where
 
 import Data.List (isInfixOf)
+import EdslExamples (exampleTests)
+import F8 (f8Tests)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
 import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram)
@@ -14,7 +16,7 @@ import Test.QuickCheck.Random (mkQCGen)
 import Test.Tasty.HUnit hiding (assert)
 
 main :: IO ()
-main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
+main = defaultMain $ testGroup "solpbt-pbt (F8: motor PBT)"
   [ testGroup "MyTokenM1" tokenTests
   , testGroup "assert" assertTests
   , testGroup "motor" engineTests
@@ -25,6 +27,8 @@ main = defaultMain $ testGroup "solpbt-pbt (F8 mínima: motor PBT)"
   , testGroup "ether e payable (ADR 0017)" etherTests
   , testGroup "chamadas externas (ADR 0018)" extCallTests
   , testGroup "receive e chamada de baixo nível (ADR 0019)" bankTests
+  , exampleTests
+  , f8Tests
   ]
 
 -- * Atores e campanhas
@@ -61,8 +65,13 @@ supplyInvariant tok = invariant "soma de balanceOf = totalSupply" $ \w ->
     (Just s, Just (DVal (VInt t))) -> s == t
     _ -> False
 
+-- | As chamadas do contraexemplo; falha se ele tem outros passos (envios ou
+-- mudanças do bloco), que nestes testes o shrinking sempre remove.
 steps :: Report -> [(Call, Outcome)]
-steps (Failed _ cx _) = cxSteps cx
+steps (Failed _ cx _) = map asCall (cxSteps cx)
+  where
+    asCall (StepCall c, o) = (c, o)
+    asCall (s, _) = error ("passo inesperado no contraexemplo: " <> show s)
 steps _ = []
 
 failure :: Report -> Maybe Failure
@@ -262,7 +271,7 @@ deepTests :: [TestTree]
 deepTests =
   [ testCase "valores gerados passam pela validação da ABI (nunca revertem sem dados)" $ do
       let (a, w) = deployAlone payroll "Payroll" [structV [address alice, uint 5]]
-          env = GenEnv actors [a] []
+          env = GenEnv actors [a] [] [] False 0
           gen t = unGen (genValue env t)
           payments = TMem (TDArray (TStruct "Payment" [TAddress, TUint 64]))
           picks = (TMem (TDArray (TUint 64)), TMem (TArray (TUint 8) 2))
@@ -481,7 +490,7 @@ vaultCampaign :: Sprogram -> Campaign
 vaultCampaign src =
   let w0 = either (error . renderTypeError) id (newWorldFromSource src)
       funded = foldr (\x -> deal x 1000000) w0 actors
-      dep n args w = case deploy alice n args w of
+      dep n args wd = case deploy alice n args wd of
         (Success [], a', w') -> (a', w')
         (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
       (v, w1) = dep "Vault" [] funded

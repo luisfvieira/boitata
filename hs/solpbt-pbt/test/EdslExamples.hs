@@ -1,8 +1,11 @@
--- | Os exemplos na EDSL: todos se elaboram, têm a mesma interface externa
--- que as versões escritas com "SolPbt.Core.Build" (cujos resultados são
--- confirmados no EVM) e o mesmo comportamento em sequências aleatórias de
--- transações, inclusive getters.
-module Examples (exampleTests, examplePrograms) where
+-- | Os exemplos na EDSL (F5, ADR 0020): todos se elaboram, têm a mesma
+-- interface externa que as versões escritas com "SolPbt.Core.Build" (cujos
+-- resultados são confirmados no EVM) e o mesmo comportamento em sequências
+-- aleatórias de transações do gerador do motor, inclusive getters. (Fica nos
+-- testes do motor porque usa o gerador de chamadas: os testes da EDSL não
+-- dependem de solpbt-pbt, que depende de solpbt-syntax, cujos testes usam a
+-- EDSL.)
+module EdslExamples (exampleTests) where
 
 import Data.List (sortOn)
 import qualified SolPbt.Core.Examples as B
@@ -21,7 +24,7 @@ import SolPbt.EDSL.Examples.Registry (registry)
 import SolPbt.EDSL.Examples.Timelock (timelock)
 import SolPbt.EDSL.Examples.ValueTypes (valueTypes)
 import qualified SolPbt.EDSL.Examples.Vault as Vault
-import SolPbt.PBT.Call (Call (..), Entry (..), callTx, renderCall)
+import SolPbt.PBT.Call (Call (..), Entry (..), Step (..), callTx, renderCall)
 import SolPbt.PBT.Gen (GenEnv (..), genCall, remember)
 import Test.QuickCheck hiding (Success)
 import Test.Tasty
@@ -44,9 +47,6 @@ data Example = Example
   , exEdsl :: [AnyContract]
   , exSetup :: World -> Either String ([Address], World)
   }
-
-examplePrograms :: [(String, [AnyContract])]
-examplePrograms = [(exName e, exEdsl e) | e <- examples]
 
 dep :: Address -> String -> [Dval] -> World -> Either String (Address, World)
 dep from n args w = case deploy from n args w of
@@ -129,14 +129,14 @@ genCalls :: GenEnv -> [Entry] -> Int -> Gen [Call]
 genCalls _ _ 0 = pure []
 genCalls env es n = do
   c <- genCall env es
-  (c :) <$> genCalls (remember c env) es (n - 1)
+  (c :) <$> genCalls (remember (StepCall c) env) es (n - 1)
 
 sameBehavior :: Example -> Property
 sameBehavior ex = case worlds ex of
   Left err -> counterexample err False
   Right ((ts, wb), (_, we)) ->
     let es = entriesOf wb ts
-        env = GenEnv actors ts [0, 1, 5, 10, 100]
+        env = GenEnv actors ts [0, 1, 5, 10, 100] [] False 0
     in forAllShrinkShow (choose (1, 25) >>= genCalls env es) shrinkList' (unlines . map (renderCall [])) $
          \calls -> go calls wb we
   where

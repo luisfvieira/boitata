@@ -46,6 +46,7 @@ module SolPbt.Core.World
   , warp
   , roll
   , setPrevrandao
+  , blockInfo
     -- * Transações
   , Outcome (..)
   , Revert (..)
@@ -81,6 +82,11 @@ module SolPbt.Core.World
   , EntrySig (..)
   , externalInterface
   , findContract
+  , contractName
+  , constructorParams
+  , constructorPayable
+  , receiveEntry
+  , fallbackEntry
     -- * Erros internos
   , InterpreterStuck (..)
   ) where
@@ -289,6 +295,10 @@ roll n w = let MkBlock t _ r = worldBlock w in w {worldBlock = MkBlock t n r}
 
 setPrevrandao :: Integer -> World -> World
 setPrevrandao r w = let MkBlock t n _ = worldBlock w in w {worldBlock = MkBlock t n r}
+
+-- | O bloco corrente: @(block.timestamp, block.number, block.prevrandao)@.
+blockInfo :: World -> (Integer, Integer, Integer)
+blockInfo w = let MkBlock t n r = worldBlock w in (t, n, r)
 
 -- * Transações
 
@@ -549,3 +559,21 @@ externalInterface c@(MkContract _ vs fs _ _ _ _ _) =
 
 findContract :: String -> World -> Maybe Contract
 findContract n w = find ((== n) . cName) (worldProgram w)
+
+contractName :: Contract -> String
+contractName = cName
+
+-- | Tipos dos parâmetros do construtor (vazio se não há construtor).
+constructorParams :: Contract -> [Ty]
+constructorParams (MkContract _ _ _ k _ _ _ _) = maybe [] (\(MkCtor ps _ _) -> map snd ps) k
+
+constructorPayable :: Contract -> Bool
+constructorPayable (MkContract _ _ _ k _ _ _ _) = maybe False (\(MkCtor _ _ p) -> p) k
+
+-- | Se o contrato tem @receive@ (ADR 0019); ele é sempre @payable@.
+receiveEntry :: Contract -> Bool
+receiveEntry (MkContract _ _ _ _ _ _ rv _) = maybe False (const True) rv
+
+-- | A mutabilidade do @fallback@, se o contrato tem um.
+fallbackEntry :: Contract -> Maybe Mutability
+fallbackEntry (MkContract _ _ _ _ _ _ _ fb) = (\(MkFun _ _ _ _ m _) -> m) <$> fb

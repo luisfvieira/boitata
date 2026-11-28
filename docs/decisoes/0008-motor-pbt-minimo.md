@@ -2,6 +2,7 @@
 
 - **Status:** aceita (F8 mínima, 2026-11-22)
 - **Refina:** fase F8 e marco M1 do PLANO; ADR 0007 (API de execução)
+- **Completada por:** ADR 0023 (F8 completa)
 
 ## Contexto
 
