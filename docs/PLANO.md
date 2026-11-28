@@ -234,7 +234,19 @@ exemplos da EDSL e um programa com o restante da sintaxe têm golden tests; no C
 contratos aleatórios da EDSL impressos compilam com o `solc` (legado e via-IR), e os testes dos
 exemplos no EVM passam contra os exemplos impressos. Compilar os contratos impressos mostrou
 duas divergências da elaboração (literais de endereço e literal à esquerda de `bytesM`),
-corrigidas no Rocq. A próxima fase é a F7.
+corrigidas no Rocq.
+
+**Parser (F7)** ([ADR 0022](decisoes/0022-f7-parser.md)): `hs/solpbt-syntax` lê arquivos
+MiniSol (megaparsec) como a forma concreta, que a elaboração e o type checker extraídos levam à
+forma anotada (`loadProgram`). Recursos fora do MiniSol e restrições sintáticas são rejeitados
+com o identificador `OUT-*`/`R-*`; `for` e `do`-`while` viram `while` com a mesma execução
+(confirmada no EVM); `e.length`, `e.balance`, `e.push(...)` e `e.pop()` são resolvidos pelo tipo
+de `e` na elaboração (regras novas em `coq/Elab.v`, com as provas). O que é MiniSol mas ainda não
+tem forma em `Surface.v` (tuplas, valores `string`, declarações de nível de arquivo, nomes
+qualificados, tamanho de array dado por constante) é rejeitado como não suportado ainda. A
+propriedade `parse ∘ pretty = id` (módulo uma forma canônica) vale em contratos aleatórios da
+EDSL e num gerador da sintaxe toda, e o corpus `tests/minisol` é a suíte de aceitação do
+parser. A próxima fase é a F8.
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
@@ -288,7 +300,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F4 Core Haskell | Wrappers sobre o extraído, estado global, API de execução ([ADR 0007](decisoes/0007-api-execucao.md)) | Testes unitários Adoption/MyToken passam (versões M1) |
 | F5 EDSL tipada | GADTs + DataKinds, combinadores, geração da forma concreta (elaborada pelo código extraído, [ADR 0010](decisoes/0010-elaboracao-rocq.md); [ADR 0020](decisoes/0020-f5-edsl-tipada.md)) | Programas mal tipados não compilam; propriedade: todo programa da EDSL passa no type checker extraído |
 | F6 Pretty-printer | Forma concreta → Solidity 0.8.x ([ADR 0021](decisoes/0021-f6-pretty-printer.md)) | Golden tests; todo código gerado compila com `solc` no CI |
-| F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo | Propriedade: parse ∘ pretty = id |
+| F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo ([ADR 0022](decisoes/0022-f7-parser.md)) | Propriedade: parse ∘ pretty = id |
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |
