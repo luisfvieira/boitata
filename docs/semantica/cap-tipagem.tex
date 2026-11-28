@@ -391,8 +391,20 @@ rejeitado se o divisor é zero (\texttt{type/constant-division-by-zero},
 não truncam como em tempo de execução: \texttt{B << 1} com \texttt{B : uint8 = 128} e
 \tm{\textasciitilde}$z$ de um tipo sem sinal são erros (\texttt{type/constant-shift-error},
 \texttt{type/constant-bitnot-error}). Uma divisão com um operando que não é constante, como
-\texttt{x / Z}, não é avaliada, e uma divisão por zero nela reverte em tempo de execução. O
-MiniSol avalia um pouco mais (\rref{R-CONST-EVAL}).
+\texttt{x / Z}, não é avaliada, e uma divisão por zero nela reverte em tempo de execução.
+
+O \texttt{solc} também avalia \emph{partes} de uma divisão. Quando o divisor é constante
+(literais, constantes, operadores, conversões, \texttt{?:}, $\sx{min}$/$\sx{max}$ e valores de
+enum, sem variáveis, leituras do ambiente nem chamadas), toda subexpressão maximal do dividendo
+formada só por literais, constantes e operadores é avaliada, em qualquer lugar do dividendo: sob
+conversões, \texttt{?:}, índices e argumentos de chamadas e ao lado de variáveis. Assim
+\texttt{(x + 126 * CI) / 2}, com \texttt{CI : int8 = -7}, é rejeitado
+(\texttt{type/constant-arith-error-dividend}). Se o dividendo inteiro tem um valor, as
+subexpressões do divisor também são avaliadas (\texttt{type/constant-arith-error-divisor}).
+Nessa avaliação, uma conversão explícita não tem valor, nem uma constante cujo inicializador
+não é avaliável: \texttt{int8(1) / (126 * CI)}, \texttt{(x + int8(CI) * 126) / 2} e
+\texttt{x / (126 * CI)} compilam (\texttt{accept/38-constant-eval-scope}). O MiniSol avalia um
+pouco mais (\rref{R-CONST-EVAL}).
 
 \paragraph{F-Contrato.} Um contrato é bem tipado quando cada membro é bem tipado e todos os
 nomes declarados nele (variáveis, funções, modificadores, structs, enums, eventos e erros)

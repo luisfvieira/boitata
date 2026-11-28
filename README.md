@@ -5,14 +5,15 @@ formal em Rocq e interpretador extraído para Haskell. O plano completo está em
 [`docs/PLANO.md`](docs/PLANO.md).
 
 **Status:** marco M1 concluído, inclusive o checkpoint de desempenho, que manteve a arquitetura A.
-Estão feitas as Fases 1 a 8
+Estão feitas as Fases 1 a 9
 ([ADR 0006](docs/decisoes/0006-formalizacao-coq-m1.md),
 [ADR 0007](docs/decisoes/0007-api-execucao.md),
 [ADR 0008](docs/decisoes/0008-motor-pbt-minimo.md),
 [ADR 0020](docs/decisoes/0020-f5-edsl-tipada.md),
 [ADR 0021](docs/decisoes/0021-f6-pretty-printer.md),
 [ADR 0022](docs/decisoes/0022-f7-parser.md),
-[ADR 0023](docs/decisoes/0023-f8-motor-pbt.md)).
+[ADR 0023](docs/decisoes/0023-f8-motor-pbt.md),
+[ADR 0024](docs/decisoes/0024-f9-teste-diferencial.md)).
 - A especificação do MiniSol (gramática, tipos, regras de tipagem e semântica operacional) está
   em [`docs/semantica/minisol.tex`](docs/semantica/minisol.tex).
 - Em [`coq/`](coq/) estão a sintaxe, a tipagem, o type checker, a semântica relacional, o
@@ -65,6 +66,11 @@ Estão feitas as Fases 1 a 8
   de [`tests/pbt/BankSolvency.sol`](tests/pbt/BankSolvency.sol), só com o atacante gerado.
   Os contraexemplos exportados ([`tests/pbt/export`](tests/pbt/export/)) são executados no EVM
   no CI.
+- O teste diferencial ([`hs/solpbt-difftest`](hs/solpbt-difftest/)) confere o interpretador contra
+  o solc e o EVM. Contratos aleatórios da EDSL e os exemplos, com sequências aleatórias de passos
+  executadas no interpretador, viram testes Foundry que comparam no EVM cada resultado, os logs, os
+  saldos e os getters, nos dois geradores. A cada execução, o CI testa casos novos. O teste
+  encontrou uma divergência na avaliação de constantes na compilação, corrigida no Rocq.
 - O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
   abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).
@@ -95,6 +101,8 @@ cabal bench              # benchmark do checkpoint do M1 (ADR 0003)
 (cd ci/smoke && forge test)
 scripts/check-corpus.py   # corpus do MiniSol e exemplos contra o solc 0.8.39
 tests/semantica/run-both.sh  # fatos de execução da semântica (legado e via-IR)
+scripts/check-pbt-export.py  # contraexemplos exportados do motor PBT no EVM
+scripts/check-difftest.py    # teste diferencial: interpretador × solc + EVM
 make -C docs/semantica    # especificação em PDF
 ```
 
@@ -107,7 +115,8 @@ O código extraído é gerado, não versionado e nunca editado à mão
 |-----------|----------|
 | `coq/` | Fonte da verdade: sintaxe, tipagem, semântica, interpretador, teoremas (tabela na seção 3 do PLANO), extração (`Extract.v`, `ExtrSolPbt.v`), QuickChick (`qc/`) |
 | `hs/solpbt-core/` | Código extraído + API de execução (`SolPbt.Core.World`) + benchmark |
-| `hs/solpbt-pbt/` | Motor PBT: geradores, execução de sequências, shrinking, relatórios |
+| `hs/solpbt-pbt/` | Motor PBT: geradores, execução de sequências, shrinking, relatórios, exportação para o Foundry |
+| `hs/solpbt-difftest/` | Teste diferencial (só CI): casos aleatórios exportados como testes Foundry |
 | `hs/solpbt-cli/` | Executável `solpbt` |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
 | `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |

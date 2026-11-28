@@ -603,9 +603,12 @@ other s = pure (Ex s KOther)
 -- | A tradução. Literais saem com o tipo explícito, exceto onde a elaboração
 -- dá a eles exatamente o tipo da EDSL (o operando ao lado de um não literal,
 -- mas nunca à esquerda de um @bytesM@, e as posições de 'eraseP'): assim um literal nunca é dobrado com outro nem
--- recebe o tipo móvel. Uma divisão cujos dois operandos seriam avaliados na
--- compilação ([div_ok]) recebe o divisor convertido para o próprio tipo, e é
--- feita na execução, como as demais.
+-- recebe o tipo móvel. Um operador nunca fica entre dois operandos avaliáveis
+-- na compilação ([evaluable]: literais sem tipo explícito e constantes): a
+-- constante sai com uma conversão para o próprio tipo (@126 * int8(CI)@), que
+-- o solc não avalia. Assim nenhuma subexpressão é avaliada na compilação
+-- ([div_ok], R-CONST-EVAL, ADR 0024), e a conta é feita na execução, como as
+-- demais.
 eraseX :: forall ctr e l t. Exp ctr e l t -> Er Ex
 eraseX = \case
   ELit v -> do
@@ -622,7 +625,10 @@ eraseX = \case
   EThis -> other SxThis
   EUn op a -> do
     Ex s k <- eraseX a
-    pure (Ex (SxUn (unop op) s) (if isEval k then KEval else KOther))
+    st <- erTy (Proxy @t)
+    pure (if isEval k P.&& P.not (isLitS s)
+            then Ex (SxUn (unop op) (SxConv st s)) KOther
+            else Ex (SxUn (unop op) s) (if isEval k then KEval else KOther))
   EBin op (a :: Exp ctr e1 l1 a) b -> do
     l0 <- eraseX a
     r0 <- eraseX b
@@ -664,7 +670,7 @@ eraseX = \case
     other (SxExt st (fnName f) Nothing as)
 
 eraseBin :: Binop -> Bool -> Bool -> Sty -> Ex -> Ex -> Ex
-eraseBin op based isDiv ty (Ex ls lk) (Ex rs rk) =
+eraseBin op based _isDiv ty (Ex ls lk) (Ex rs rk) =
   let plainR = case rk of KTyped p -> Just p; _ -> Nothing
       plainL = case lk of KTyped p -> Just p; _ -> Nothing
       (l1, r1)
@@ -675,10 +681,22 @@ eraseBin op based isDiv ty (Ex ls lk) (Ex rs rk) =
         | otherwise = (Ex ls lk, Ex rs rk)
       Ex ls1 lk1 = l1
       Ex rs1 rk1 = r1
-      (rs2, rk2)
-        | isDiv P.&& isEval lk1 P.&& isEval rk1 = (SxConv ty rs1, KOther)
-        | otherwise = (rs1, rk1)
-  in Ex (SxBin op ls1 rs2) (if isEval lk1 P.&& isEval rk2 then KEval else KOther)
+      -- entre dois avaliáveis, a constante (o que não é literal) ganha a
+      -- conversão; nos operadores com base, o da esquerda, que nunca é um
+      -- literal sem tipo
+      (ls2, rs2)
+        | isEval lk1 P.&& isEval rk1 =
+            if isLitS ls1 P.&& P.not based then (ls1, SxConv ty rs1) else (SxConv ty ls1, rs1)
+        | otherwise = (ls1, rs1)
+  in Ex (SxBin op ls2 rs2) KOther
+
+-- | Um literal sem tipo explícito (inclusive negativo).
+isLitS :: Sexpr -> Bool
+isLitS = \case
+  SxNum _ -> True
+  SxHex _ _ -> True
+  SxUn UNeg e -> isLitS e
+  _ -> False
 
 isBytes :: Sty -> Bool
 isBytes = \case SyBytes _ -> True; _ -> False

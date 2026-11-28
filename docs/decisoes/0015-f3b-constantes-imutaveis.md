@@ -2,6 +2,7 @@
 
 - **Status:** aceita (F3b, incremento 5, 2026-11-26)
 - **Refina:** ADR 0006 (ordem dos incrementos), ADR 0010 (elaboração em Rocq)
+- **Completada por:** ADR 0024 (avaliação das partes de uma divisão, R-CONST-EVAL)
 
 ## Contexto
 

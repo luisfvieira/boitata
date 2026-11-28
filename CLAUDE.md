@@ -32,7 +32,8 @@ de execução.
   ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018;
   `receive`, `fallback`, chamada de baixo nível e `try`: ADR 0019; literais de endereço e
   literal à esquerda de `bytesM`: ADR 0021; `e.length`, `e.balance`, `e.push`, `e.pop`
-  resolvidos pelo tipo: ADR 0022).
+  resolvidos pelo tipo: ADR 0022; avaliação na compilação das partes de uma divisão,
+  R-CONST-EVAL: ADR 0024).
   O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
@@ -75,12 +76,18 @@ de execução.
   solpbt-pbt` os reescreve) e `scripts/check-pbt-export.py` confere no EVM, nos dois geradores,
   que cada um falha na conferência final com cada passo igual ao interpretador. Uma mudança nos
   geradores, no shrinking ou na exportação exige regenerar os golden e rodar o script.
+- O teste diferencial (`hs/solpbt-difftest`, ADR 0024) exporta sequências aleatórias sobre
+  contratos gerados pela EDSL e sobre os exemplos (`exportReplay`) e `scripts/check-difftest.py`
+  as roda no EVM, nos dois geradores. Uma divergência é um bug na semântica, na extração, no
+  pretty-printer ou na exportação: investigue e corrija na fonte (no Rocq, se for a semântica),
+  ou, se for uma diferença deliberada, registre-a na especificação ("O que o modelo não cobre")
+  e no ADR. Rode o script depois de mudar a semântica, o gerador da EDSL ou a exportação.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
   da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e
   `scripts/check-pretty.py` (Solidity impresso no solc e no EVM),
   `scripts/check-pbt-export.py` (contraexemplos exportados no EVM),
-  teste diferencial em `hs/solpbt-difftest` (solc + forge).
+  `scripts/check-difftest.py` (teste diferencial: interpretador × solc + EVM).
 - Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
   (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.
 - Semântica: `tests/semantica/run-both.sh` confirma no EVM (legado e via-IR) cada fato de execução

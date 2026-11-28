@@ -134,7 +134,7 @@ log, S-Emit, $\sx{Custom}$, $\mathsf{sig}$ &
 regras T-*, L-*, S-*, F-*, R-EFFECTS, R-INDEXED-REF, R-SHADOW, R-IMMUT-PURE & \texttt{Typing.v} \\
 type checker & \texttt{Typecheck.v}: \texttt{typecheck} \\
 sintaxe concreta, elaboração, $\mob$, $\convi$, $\ct$, literais & \texttt{Surface.v}; \texttt{Elab.v}: \texttt{elab\_e}, \texttt{elab\_s}, \texttt{elaborate};
-  constantes: \texttt{prep}, \texttt{const\_ok}; modificadores: \texttt{expand}, \texttt{mod\_check}; divisões avaliadas, R-CONST-EVAL: \texttt{div\_ok}, \texttt{ceval}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
+  constantes: \texttt{prep}, \texttt{const\_ok}; modificadores: \texttt{expand}, \texttt{mod\_check}; divisões avaliadas, R-CONST-EVAL: \texttt{div\_ok}, \texttt{ceval}, \texttt{seval}, \texttt{sub\_eval}, \texttt{spure}; teoremas \texttt{elab\_sound}, \texttt{elab\_complete}, \texttt{elab\_exp\_typed}; fidelidade: \texttt{lit\_fold\_spec} \\
 T1 & \texttt{Soundness.v}: \texttt{interp\_tx\_sound} \\
 T2 e completude & \texttt{Completeness.v}: \texttt{exec\_tx\_det}, \texttt{interp\_tx\_complete} \\
 T3 & \texttt{TypeSafety.v}: \texttt{interp\_tx\_safe} \\

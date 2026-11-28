@@ -368,10 +368,10 @@ hasConst = \case
   WI8 -> True
   _ -> False
 
-envOf :: TyW t -> Maybe (Exp G ViewE 'R t)
+envOf :: TyW t -> Maybe (Gen (Exp G ViewE 'R t))
 envOf = \case
-  WAddr -> Just sender
-  WU256 -> Just timestamp
+  WAddr -> Just (elements [sender, self])
+  WU256 -> Just (elements [timestamp, blockNumber, prevrandao])
   _ -> Nothing
 
 -- | Uma expressão do tipo @t@ cujo efeito cabe em @p@.
@@ -387,7 +387,7 @@ genExpV p fns senv w d = frequency (concat
       | any (\(SomeTy w') -> sameTy w' w) senv ]
     , [(2, pure (\(st, _) -> AE EVW (stVars st w))) | viewOk p]
     , [(1, pure (\(st, _) -> maybe (error "constante") (AE ECW) (constOf st w))) | hasConst w]
-    , [(1, pure (\_ -> maybe (error "ambiente") (AE EVW) (envOf w))) | viewOk p, isJust (envOf w)]
+    , [(1, maybe (error "ambiente") (fmap (\x _ -> AE EVW x)) (envOf w)) | viewOk p, isJust (envOf w)]
     , [(1, minMaxG) | isJust (minMaxD w)]
     , [(d, compound) | d P.> 0]
     ])
@@ -797,6 +797,9 @@ localOf _ = local0
 data FunPlan where
   FunPlan :: String -> TyW p -> RetW rs -> MutW m -> Bool -> Bool
           -> (R -> Code (Sx (PermOf m) rs 'False 'False) ()) -> FunPlan
+  -- | @fallback() external@ (não @payable@), executado por chamadas de baixo
+  -- nível com dados vazios e por envios sem valor.
+  FallbackPlan :: (R -> Code (Sx 'PMut '[] 'False 'False) ()) -> FunPlan
 
 permOf :: MutW m -> PermW (PermOf m)
 permOf m = case mutD m of MutD _ pw -> pw
@@ -807,7 +810,12 @@ genPlans = do
   go 0 [] n
   where
     go :: Int -> [FnSig] -> Int -> Gen [FunPlan]
-    go _ _ 0 = pure []
+    go _ fns 0 = do
+      withFallback <- bool
+      size <- choose (1 :: Int, 6)
+      if withFallback
+        then (\b -> [FallbackPlan b]) <$> genStmts PMutW NoRet FalseW FalseW fns [] size
+        else pure []
     go i fns k = do
       SomeTy pw <- elements allTys
       someM <- elements [SomeMut MWPure, SomeMut MWView, SomeMut MWNon]
@@ -849,6 +857,7 @@ viewMut = \case
   MWPure -> Nothing
 
 defineFn :: St -> FunPlan -> ContractM G (Maybe SomeFn)
+defineFn st (FallbackPlan body) = fallback nonpayable (body (st, [])) >> pure Nothing
 defineFn st (FunPlan name pw rw m useNz useNs body) = case (mutD m, vd pw) of
   (MutD ms _, VD) -> case rw of
     NoRet -> do

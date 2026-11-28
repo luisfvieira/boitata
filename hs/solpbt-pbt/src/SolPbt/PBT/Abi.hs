@@ -11,6 +11,9 @@ module SolPbt.PBT.Abi
   , ExpectedData (..)
   , revertData
   , parseSignature
+  , canonicalType
+  , Topic (..)
+  , eventEncoding
   ) where
 
 import Data.Bits (shiftL, shiftR, (.&.))
@@ -167,3 +170,67 @@ parseSignature sig = case break (== '(') sig of
       (ds, ']' : more) | all isDigit ds -> arrays (TArray t (read ds)) more
       _ -> Nothing
     arrays _ _ = Nothing
+
+-- | O tipo como aparece numa assinatura canônica: contratos viram
+-- @address@, enums @uint8@ e structs tuplas.
+canonicalType :: Ty -> Maybe String
+canonicalType t = case t of
+  TMem t' -> canonicalType t'
+  TBool -> Just "bool"
+  TUint n -> Just ("uint" <> show n)
+  TInt n -> Just ("int" <> show n)
+  TBytes m -> Just ("bytes" <> show m)
+  TAddress -> Just "address"
+  TAddrPay -> Just "address"
+  TContract _ -> Just "address"
+  TEnum _ _ -> Just "uint8"
+  TStruct _ fs -> (\xs -> "(" <> commaList xs <> ")") <$> traverse canonicalType fs
+  TArray et n -> (<> ("[" <> show n <> "]")) <$> canonicalType et
+  TDArray et -> (<> "[]") <$> canonicalType et
+  TMapping _ _ -> Nothing
+  where
+    commaList [] = ""
+    commaList [x] = x
+    commaList (x : xs) = x <> "," <> commaList xs
+
+-- | Um tópico de um log: uma palavra pronta, ou o keccak256 de bytes (um
+-- argumento @indexed@ de tipo referência), calculado pelo próprio Solidity.
+data Topic
+  = TopicWord [Word8]
+  | TopicHash [Word8]
+  deriving (Eq, Show)
+
+-- | O log de um evento com os parâmetros dados: a assinatura canônica (o
+-- primeiro tópico é o keccak256 dela), os demais tópicos (os argumentos
+-- @indexed@) e os dados (os outros argumentos, codificados juntos).
+-- Um argumento @indexed@ de tipo referência vira o keccak256 da codificação
+-- \"in place\" da especificação da ABI: os elementos e campos em sequência,
+-- cada um em 32 bytes, sem comprimentos.
+eventEncoding :: String -> [(Ty, Bool)] -> [Dval] -> Maybe (String, [Topic], [Word8])
+eventEncoding name ps ds
+  | length ps /= length ds = Nothing
+  | otherwise = do
+      tys <- traverse (canonicalType . fst) ps
+      let sig = name <> "(" <> sepBy tys <> ")"
+      topics <- sequence [topic t d | ((t, True), d) <- zip ps ds]
+      dat <- abiEncode [t | (t, False) <- ps] [d | ((_, False), d) <- zip ps ds]
+      pure (sig, topics, dat)
+  where
+    sepBy [] = ""
+    sepBy [x] = x
+    sepBy (x : xs) = x <> "," <> sepBy xs
+    topic t d
+      | reference t = TopicHash <$> inPlace t d
+      | otherwise = TopicWord <$> encode t d
+    reference t = case t of
+      TMem t' -> reference t'
+      TArray _ _ -> True
+      TDArray _ -> True
+      TStruct _ _ -> True
+      _ -> False
+    inPlace t d = case (t, d) of
+      (TMem t', _) -> inPlace t' d
+      (TArray et _, DArr xs) -> concat <$> traverse (inPlace et) xs
+      (TDArray et, DArr xs) -> concat <$> traverse (inPlace et) xs
+      (TStruct _ fs, DTup xs) | length fs == length xs -> concat <$> sequence (zipWith inPlace fs xs)
+      _ -> encode t d
