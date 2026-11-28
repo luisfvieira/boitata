@@ -1,0 +1,59 @@
+cabal-version:      3.0
+name:               solpbt-syntax
+version:            0.1.0.0
+synopsis:           Pretty-printer (F6, ADR 0021) e parser (F7) da forma concreta do MiniSol
+license:            NONE
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+  default-extensions: LambdaCase
+
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    SolPbt.Syntax.Pretty
+  build-depends:
+    , base           >=4.18 && <5
+    , containers     >=0.6
+    , prettyprinter  >=1.7
+    , solpbt-core
+    , text           >=2.0
+
+-- Contratos aleatórios da EDSL impressos para o solc (scripts/check-pretty.py).
+executable pretty-gen
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          PrettyGen.hs
+  build-depends:
+    , base
+    , directory      >=1.3
+    , filepath       >=1.4
+    , QuickCheck     >=2.14
+    , solpbt-core
+    , solpbt-edsl:gen
+    , solpbt-syntax
+    , text
+
+-- Golden tests: os exemplos da EDSL impressos (test/golden). Com
+-- SOLPBT_ACCEPT=1, os arquivos golden são reescritos.
+test-suite solpbt-syntax-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  other-modules:
+    Showcase
+    Unit
+  build-depends:
+    , base
+    , directory      >=1.3
+    , filepath       >=1.4
+    , solpbt-core
+    , solpbt-edsl
+    , solpbt-syntax
+    , tasty          >=1.4
+    , tasty-hunit    >=0.10
+    , text

@@ -138,7 +138,10 @@ MiniSol e não podem aparecer dentro de expressões (\rref{R-ASSIGN-STMT}, \rref
 
 A precedência e a associatividade seguem a tabela oficial do Solidity. Em particular, o menos
 unário liga mais forte que a exponenciação (\texttt{-x ** 2} é \texttt{(-x) ** 2}), e
-\tm{**} associa à direita (\texttt{a ** b ** c} é \texttt{a ** (b ** c)}).
+\tm{**} associa à direita (\texttt{a ** b ** c} é \texttt{a ** (b ** c)}). Diferente do C, \tm{\&}
+liga mais que \tm{==} (\texttt{a \& b == c} é \texttt{(a \& b) == c}). Os casos de que o
+pretty-printer depende estão confirmados no EVM (\texttt{test\_precedenceBitwiseShift},
+\texttt{test\_precedenceAssociativity}, \texttt{test\_precedenceCondUnaryNew}).
 
 \begin{gramatica}
 \nt{expr} & \produz & \nt{ou} \gl\tm{?} \nt{expr} \tm{:} \nt{expr}\gr\gopt \\

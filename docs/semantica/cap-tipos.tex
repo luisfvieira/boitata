@@ -224,6 +224,12 @@ operador & condição & resultado \\
 \end{tabular}
 \end{center}
 
+\noindent Nos casos com o tipo comum, um literal à esquerda de um $\tbytes{M}$ é um erro
+($\mathsf{bin}(\oplus, \theta_1, \theta_2)$ indefinido se $\theta_1$ é literal e
+$\tau \in \mathcal{B}$): o \texttt{solc} tipa a operação pelo operando da esquerda, e um
+literal não tem operadores com \texttt{bytesM}. Assim \texttt{b | 0x01} é aceito, mas
+\texttt{0x01 | b} e \texttt{0 == b} não são (caso \texttt{type/literal-left-bytes}).
+
 \noindent onde $\mathsf{base}(\tlit{z}) = \tuint{256}$ se $z \geq 0$ e $\tint{256}$ se
 $z < 0$ (a regra do Solidity 0.8 para literais elevados ou deslocados por não literais:
 \texttt{1 <{}< n} tem tipo \texttt{uint256}), e $\mathsf{base}(\tau) = \tau$. Na

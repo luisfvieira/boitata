@@ -79,6 +79,14 @@ jobs:
       # Programas mal tipados da EDSL não compilam (F5, ADR 0020).
       - run: python3 scripts/check-edsl-ill-typed.py
       - run: cabal run solpbt
+      # Contratos aleatórios da EDSL impressos pelo pretty-printer (F6, ADR 0021),
+      # compilados com o solc no job "pretty".
+      - run: cabal run -v0 pretty-gen -- generated-sol 300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-sol
+          path: generated-sol/
+          if-no-files-found: error
       # Checkpoint de desempenho do M1 (ADR 0003). Os números do CI são só
       # indicativos; a medição oficial é na máquina de desenvolvimento. O
       # benchmark falha abaixo do piso de 5 000 tx/s (vigia regressões).
@@ -102,6 +110,26 @@ jobs:
         run: python3 scripts/check-corpus.py
       - name: Fatos de execução da semântica (legado e via-IR)
         run: tests/semantica/run-both.sh -vv
+
+  pretty:
+    name: Pretty-printer (solc e exemplos impressos no EVM)
+    needs: haskell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: generated-sol
+          path: generated-sol
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      # baixa o solc 0.8.39 (svm)
+      - working-directory: ci/smoke
+        run: forge build
+      # Todo Solidity impresso compila (legado e via-IR); os testes dos exemplos no EVM
+      # passam contra os exemplos impressos.
+      - run: python3 scripts/check-pretty.py --generated generated-sol
 
   docs:
     name: Especificação (LaTeX)

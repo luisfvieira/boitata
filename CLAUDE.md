@@ -30,7 +30,8 @@ de execução.
   storage: ADR 0011; memória: ADR 0012; valores profundos na fronteira da ABI: ADR 0013;
   eventos e erros customizados: ADR 0014; constantes e imutáveis: ADR 0015; modificadores:
   ADR 0016; ether e `payable`: ADR 0017; chamadas externas de alto nível: ADR 0018;
-  `receive`, `fallback`, chamada de baixo nível e `try`: ADR 0019).
+  `receive`, `fallback`, chamada de baixo nível e `try`: ADR 0019; literais de endereço e
+  literal à esquerda de `bytesM`: ADR 0021).
   O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
@@ -49,10 +50,16 @@ de execução.
   garante as hipóteses dos teoremas: programa aceito pelo type checker e estado alterado só
   por transações. Resultados esperados nos testes Haskell dos exemplos são confirmados no EVM
   em `tests/semantica/test/ExamplesM1.t.sol` e `ExamplesF3b.t.sol`.
-- Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI).
+- Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI). O
+  pretty-printer (`SolPbt.Syntax.Pretty`, ADR 0021) imprime a forma concreta; os golden tests
+  ficam em `hs/solpbt-syntax/test/golden` (`SOLPBT_ACCEPT=1 cabal test solpbt-syntax` os
+  reescreve), e `scripts/check-pretty.py` compila os golden e contratos aleatórios da EDSL
+  impressos (`cabal run pretty-gen`) e roda os testes dos exemplos no EVM contra os exemplos
+  impressos.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
-  da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden`,
+  da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e
+  `scripts/check-pretty.py` (Solidity impresso no solc e no EVM),
   teste diferencial em `hs/solpbt-difftest` (solc + forge).
 - Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
   (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.

@@ -34,7 +34,7 @@ comandos, $\jcmd{\Gamma}{\mathit{st}}{\Gamma'}{\mu}$.
 \and
 \inferrule*[right=T-Dec]{ }{\jexp{\Gamma}{z^{\mathsf{dec}}}{\tlit{z}}{\mpure}}
 \and
-\inferrule*[right=T-Hex]{ }{\jexp{\Gamma}{z^{\mathsf{hex}(d)}}{\thex{z}{d}}{\mpure}}
+\inferrule*[right=T-Hex]{d \notin \{39, 40, 41\}}{\jexp{\Gamma}{z^{\mathsf{hex}(d)}}{\thex{z}{d}}{\mpure}}
 \and
 \inferrule*[right=T-Str]{ }{\jexp{\Gamma}{s}{\tslit{s}}{\mpure}}
 \\
