@@ -4,12 +4,15 @@ pragma solidity ^0.8.27;
 import "../BankSolvency.sol";
 
 interface SolpbtVm {
+    struct Log { bytes32[] topics; bytes data; address emitter; }
     function prank(address) external;
     function deal(address, uint256) external;
     function etch(address, bytes calldata) external;
     function warp(uint256) external;
     function roll(uint256) external;
     function prevrandao(bytes32) external;
+    function recordLogs() external;
+    function getRecordedLogs() external returns (Log[] memory);
 }
 
 contract SolpbtAttacker {
@@ -73,6 +76,9 @@ contract BankReentrancyCounterexample {
     address private constant ator3 = address(uint160(0x30000));
 
     error SolpbtStepDiffers(uint256 step, bool ok, bytes ret);
+    error SolpbtLogCountDiffers(uint256 step, uint256 count);
+    error SolpbtLogDiffers(uint256 step, uint256 index);
+    error SolpbtBalanceDiffers(address account, uint256 balance);
 
     function setUp() public {
         vm.warp(1);
@@ -92,22 +98,35 @@ contract BankReentrancyCounterexample {
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
+        SolpbtVm.Log[] memory logs;
         // 1. ator1 → VulnerableBank(bank).deposit{value: 1}()  ⇒ ok
+        vm.recordLogs();
         vm.prank(ator1);
         (ok, ret) = bank.call{value: 1}(abi.encodeCall(VulnerableBank.deposit, ()));
         _check(1, ok, ret, true, "");
+        logs = vm.getRecordedLogs();
+        _logCount(1, logs, 0);
         // 2. ator1 → SolpbtAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
+        vm.recordLogs();
         vm.prank(ator1);
         (ok, ret) = attacker.call{value: 1}(abi.encodeCall(SolpbtAttacker.call_deposit, ()));
         _check(2, ok, ret, true, "");
+        logs = vm.getRecordedLogs();
+        _logCount(2, logs, 0);
         // 3. ator1 → SolpbtAttacker(attacker).arm_withdraw()  ⇒ ok
+        vm.recordLogs();
         vm.prank(ator1);
         (ok, ret) = attacker.call(abi.encodeCall(SolpbtAttacker.arm_withdraw, ()));
         _check(3, ok, ret, true, "");
+        logs = vm.getRecordedLogs();
+        _logCount(3, logs, 0);
         // 4. ator1 → SolpbtAttacker(attacker).call_withdraw()  ⇒ ok
+        vm.recordLogs();
         vm.prank(ator1);
         (ok, ret) = attacker.call(abi.encodeCall(SolpbtAttacker.call_withdraw, ()));
         _check(4, ok, ret, true, "");
+        logs = vm.getRecordedLogs();
+        _logCount(4, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.solpbtCheck, ()));
         require(ok && abi.decode(ret, (bool)), "solpbt: invariante quebrado: BankSolvencyTest.invariant_solvent()");
     }
@@ -128,5 +147,44 @@ contract BankReentrancyCounterexample {
 
     function _check(uint256 step, bool ok, bytes memory ret, bool wantOk, bytes memory want) private pure {
         if (ok != wantOk || keccak256(ret) != keccak256(want)) revert SolpbtStepDiffers(step, ok, ret);
+    }
+
+    function _logCount(uint256 step, SolpbtVm.Log[] memory logs, uint256 n) private pure {
+        if (logs.length != n) revert SolpbtLogCountDiffers(step, logs.length);
+    }
+
+    function _log(uint256 step, uint256 k, SolpbtVm.Log memory l, address emitter, bytes32[] memory topics, bytes memory data) private pure {
+        if (l.emitter != emitter || keccak256(abi.encode(l.topics)) != keccak256(abi.encode(topics))
+            || keccak256(l.data) != keccak256(data)) revert SolpbtLogDiffers(step, k);
+    }
+
+    function _balance(address account, uint256 want) private view {
+        if (account.balance != want) revert SolpbtBalanceDiffers(account, account.balance);
+    }
+
+    function _topics(bytes32 t0) private pure returns (bytes32[] memory ts) {
+        ts = new bytes32[](1);
+        ts[0] = t0;
+    }
+
+    function _topics(bytes32 t0, bytes32 t1) private pure returns (bytes32[] memory ts) {
+        ts = new bytes32[](2);
+        ts[0] = t0;
+        ts[1] = t1;
+    }
+
+    function _topics(bytes32 t0, bytes32 t1, bytes32 t2) private pure returns (bytes32[] memory ts) {
+        ts = new bytes32[](3);
+        ts[0] = t0;
+        ts[1] = t1;
+        ts[2] = t2;
+    }
+
+    function _topics(bytes32 t0, bytes32 t1, bytes32 t2, bytes32 t3) private pure returns (bytes32[] memory ts) {
+        ts = new bytes32[](4);
+        ts[0] = t0;
+        ts[1] = t1;
+        ts[2] = t2;
+        ts[3] = t3;
     }
 }

@@ -65,11 +65,14 @@ não confere nada: um erro só aparecia na elaboração.
    elaboração dá a ele exatamente o tipo da EDSL (inicializadores, argumentos, `return`,
    atribuições, índices, o operando ao lado de um não literal, o expoente e o deslocamento).
    Assim um literal nunca é dobrado com outro nem recebe o tipo móvel; literais negativos são o
-   menos unário, e `bytesN` tem todos os dígitos. Uma divisão cujos dois operandos a elaboração
-   avaliaria na compilação (`div_ok`) recebe o divisor convertido para o próprio tipo e é feita
-   na execução, como as demais: a EDSL nunca produz um erro de avaliação de constantes. Os
-   fatos estão no corpus (`accept/37-edsl-literals.sol`) e no EVM
-   (`test_typedLiteralsNotFolded`, `test_typedDivisorAtRuntime`,
+   menos unário, e `bytesN` tem todos os dígitos. Um operador nunca fica entre dois operandos
+   avaliáveis na compilação (um literal sem tipo explícito e uma constante, ou duas constantes):
+   a constante sai convertida para o próprio tipo (`126 * int8(CI)`, `uint16(B) / 20`), e a
+   conta é feita na execução, como as demais. Assim a EDSL nunca produz um erro de avaliação de
+   constantes. Até a F9, só o divisor de uma divisão entre avaliáveis era convertido; o teste
+   diferencial mostrou que o solc ainda avalia as partes do dividendo (ADR 0024). Os fatos estão
+   no corpus (`accept/37-edsl-literals.sol`) e no EVM (`test_typedLiteralsNotFolded`,
+   `test_typedDivisorAtRuntime`, `test_convertedConstantAtRuntime`,
    `test_negativeAndBytesLiterals`, em `tests/semantica/test/Edsl.t.sol`). Pelo ADR 0021, um
    literal `bytes20` é `bytes20(uint160(z))` (40 dígitos seriam um literal de endereço), e
    um literal à esquerda de um `bytesM` sempre tem o tipo explícito.

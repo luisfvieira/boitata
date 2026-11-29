@@ -12,6 +12,8 @@ contract EdslLiterals {
     uint8 constant O = uint8(200) + 100;
     uint64 constant P = uint64(2) ** 40;
     uint16 constant Q = 6 / uint16(B);
+    int8 constant CI = -7;
+    uint16 constant Y = uint16(B) / 0;
 
     function folded(uint8 x) external pure returns (uint8) {
         return uint8(200) + 100 + x * 0;
@@ -36,6 +38,14 @@ contract EdslLiterals {
     function overflowAtUse() external pure returns (uint8) {
         return O;
     }
+
+    function convertedDividend() external pure returns (uint16) {
+        return Y;
+    }
+
+    function convertedOperand(int8 x) external pure returns (int8) {
+        return (x + int8(CI) * 126) / 2;
+    }
 }
 
 contract EdslTest is Base {
@@ -58,6 +68,14 @@ contract EdslTest is Base {
         expectPanic(address(c), abi.encodeCall(EdslLiterals.divisionAtUse, ()), 0x12);
         expectReturn(address(c), abi.encodeCall(EdslLiterals.constants, ()),
             abi.encode(uint64(500 + 0 + 2 ** 40)));
+    }
+
+    /// Uma constante convertida para o próprio tipo não tem valor na avaliação da compilação
+    /// (ADR 0024): com ela no dividendo ou ao lado de um literal, nada é avaliado, e a divisão
+    /// por zero (Panic(0x12)) e o estouro (Panic(0x11)) acontecem na execução.
+    function test_convertedConstantAtRuntime() public {
+        expectPanic(address(c), abi.encodeCall(EdslLiterals.convertedDividend, ()), 0x12);
+        expectPanic(address(c), abi.encodeCall(EdslLiterals.convertedOperand, (0)), 0x11);
     }
 
     /// Literais negativos e bytesN com todos os dígitos.

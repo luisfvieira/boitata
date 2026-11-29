@@ -87,6 +87,16 @@ jobs:
           name: generated-sol
           path: generated-sol/
           if-no-files-found: error
+      # Casos do teste diferencial (F9, ADR 0024): 300 programas aleatórios e 10 sequências
+      # de cada exemplo, executados no interpretador e exportados como testes Foundry, que o
+      # job "difftest" roda no EVM. A semente muda a cada execução do CI (teste contínuo);
+      # `difftest-gen DIR 300 SEMENTE --examples examples 10` reproduz os casos.
+      - run: cabal run -v0 difftest-gen -- difftest-cases 300 ${{ github.run_number }} --examples examples 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: difftest-cases
+          path: difftest-cases/
+          if-no-files-found: error
       # Checkpoint de desempenho do M1 (ADR 0003). Os números do CI são só
       # indicativos; a medição oficial é na máquina de desenvolvimento. O
       # benchmark falha abaixo do piso de 5 000 tx/s (vigia regressões).
@@ -134,6 +144,26 @@ jobs:
       # Todo Solidity impresso compila (legado e via-IR); os testes dos exemplos no EVM
       # passam contra os exemplos impressos.
       - run: python3 scripts/check-pretty.py --generated generated-sol
+
+  difftest:
+    name: Teste diferencial (interpretador × solc + EVM)
+    needs: haskell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: difftest-cases
+          path: difftest-cases
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      # baixa o solc 0.8.39 (svm)
+      - working-directory: ci/smoke
+        run: forge build
+      # Cada caso refaz no EVM (legado e via-IR) uma sequência executada no interpretador e
+      # compara cada passo, os logs, os saldos e os getters.
+      - run: python3 scripts/check-difftest.py --cases difftest-cases
 
   docs:
     name: Especificação (LaTeX)

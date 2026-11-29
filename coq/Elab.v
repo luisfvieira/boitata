@@ -510,15 +510,111 @@ Fixpoint ceval (e : expr) : option Z :=
   | _ => None
   end.
 
+(** R-CONST-EVAL, segunda parte (ADR 0024). Com um divisor constante
+    ([spure]: literais, constantes, operadores, conversões, [?:],
+    [type(T).min/max] e valores de enum, sem variáveis nem chamadas), o solc
+    avalia toda subexpressão maximal do dividendo formada só por literais,
+    constantes e operadores ([evaluable]), em qualquer lugar dele: sob
+    conversões, [?:], índices e argumentos de chamadas e ao lado de variáveis
+    ([(x + 126 * CI) / 2] com [CI : int8 = -7] é rejeitado). Se o dividendo
+    inteiro tem um valor, avalia também as do divisor ([2 / int8(126 * CI)]).
+    Uma conversão explícita não tem valor nessa avaliação ([int8(1) / (126 *
+    CI)] é aceito), nem uma constante cujo inicializador não é avaliável. O
+    programa é rejeitado se algum resultado não cabe no seu tipo
+    ([type/constant-arith-error-dividend], [type/constant-arith-error-divisor],
+    [accept/38-constant-eval-scope]). *)
+Inductive cval : Type :=
+| CErr                          (** erro aritmético: o solc rejeita o programa *)
+| CUnk                          (** sem valor nessa avaliação *)
+| CVal (z : Z) (t : option ty). (** o valor e o tipo; [None] num literal *)
+
+Definition sty_int (t : sty) : option ty :=
+  match t with SyUint n => Some (TUint n) | SyInt n => Some (TInt n) | _ => None end.
+
+Definition cty_of_val (z : Z) (t : option ty) : cty :=
+  match t with Some t' => CT t' | None => CL z None end.
+
+Definition typed_fit (t : ty) (z : Z) : cval :=
+  if is_int t && fits t z then CVal z (Some t) else CErr.
+
+Fixpoint seval (e : sexpr) : cval :=
+  match e with
+  | SxNum z => CVal z None
+  | SxHex z _ => CVal z None
+  | SxConst _ t e1 =>
+      match seval e1, sty_int t with
+      | CErr, _ => CErr
+      | CVal z _, Some t' => typed_fit t' z
+      | _, _ => CUnk
+      end
+  | SxUn op e1 =>
+      match seval e1, op with
+      | CErr, _ => CErr
+      | CVal z None, UNeg => CVal (- z) None
+      | CVal z None, UBitNot => CVal (- z - 1) None
+      | CVal z (Some t), UNeg => typed_fit t (- z)
+      | CVal z (Some t), UBitNot => typed_fit t (- z - 1)
+      | _, _ => CUnk
+      end
+  | SxBin op e1 e2 =>
+      match seval e1, seval e2 with
+      | CErr, _ | _, CErr => CErr
+      | CVal z1 t1, CVal z2 t2 =>
+          if is_cmp op then CUnk else
+          match t1, t2 with
+          | None, None => match lit_fold op z1 z2 with Some z => CVal z None | None => CErr end
+          | _, _ =>
+              let t := if is_base_op op then Some (base (cty_of_val z1 t1))
+                       else ct (cty_of_val z1 t1) (cty_of_val z2 t2) in
+              match t with
+              | Some t' => match cbin op z1 z2 with Some z => typed_fit t' z | None => CErr end
+              | None => CUnk
+              end
+          end
+      | _, _ => CUnk
+      end
+  | _ => CUnk
+  end.
+
+(** Nenhuma subexpressão maximal avaliável de [e] dá erro. *)
+Fixpoint sub_eval (e : sexpr) : bool :=
+  if evaluable e then match seval e with CErr => false | _ => true end
+  else
+    let fix all (l : list sexpr) : bool :=
+      match l with [] => true | a :: l' => sub_eval a && all l' end in
+    match e with
+    | SxBool _ | SxNum _ | SxHex _ _ | SxName _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _
+    | SxThis | SxConst _ _ _ => true
+    | SxUn _ e1 | SxConv _ e1 | SxField e1 _ | SxLength e1 | SxNew _ e1 | SxPayable e1
+    | SxBalance e1 => sub_eval e1
+    | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 => sub_eval e1 && sub_eval e2
+    | SxCond e0 e1 e2 => sub_eval e0 && sub_eval e1 && sub_eval e2
+    | SxCall _ args => all args
+    | SxExt e0 _ ev args =>
+        sub_eval e0 && match ev with Some v => sub_eval v | None => true end && all args
+    end.
+
+Fixpoint spure (e : sexpr) : bool :=
+  match e with
+  | SxBool _ | SxNum _ | SxHex _ _ | SxConst _ _ _ | SxMin _ | SxMax _ | SxEnumVal _ _ => true
+  | SxUn _ e1 | SxConv _ e1 => spure e1
+  | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 => spure e1 && spure e2
+  | SxCond e0 e1 e2 => spure e0 && spure e1 && spure e2
+  | _ => false
+  end.
+
 Definition div_ok (op : binop) (e1 e2 : sexpr) (r : eres) : bool :=
   match op with
   | BDiv | BMod =>
-      if evaluable e1 && evaluable e2 then
-        match r with
-        | RLit _ _ => true
-        | RExp _ e => match ceval e with Some _ => true | None => false end
-        end
-      else true
+      (if evaluable e1 && evaluable e2 then
+         match r with
+         | RLit _ _ => true
+         | RExp _ e => match ceval e with Some _ => true | None => false end
+         end
+       else true)
+      && (if spure e2
+          then sub_eval e1 && match seval e1 with CVal _ _ => sub_eval e2 | _ => true end
+          else true)
   | _ => true
   end.
 

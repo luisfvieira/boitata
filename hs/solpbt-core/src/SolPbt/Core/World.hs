@@ -87,6 +87,7 @@ module SolPbt.Core.World
   , constructorPayable
   , receiveEntry
   , fallbackEntry
+  , contractEvents
     -- * Erros internos
   , InterpreterStuck (..)
   ) where
@@ -573,6 +574,11 @@ constructorPayable (MkContract _ _ _ k _ _ _ _) = maybe False (\(MkCtor _ _ p) -
 -- | Se o contrato tem @receive@ (ADR 0019); ele é sempre @payable@.
 receiveEntry :: Contract -> Bool
 receiveEntry (MkContract _ _ _ _ _ _ rv _) = maybe False (const True) rv
+
+-- | Os eventos declarados no contrato: o nome e os parâmetros, com o tipo e
+-- se são @indexed@ (ADR 0014).
+contractEvents :: Contract -> [(String, [(Ty, Bool)])]
+contractEvents (MkContract _ _ _ _ evs _ _ _) = [(n, ps) | MkEvent n ps <- evs]
 
 -- | A mutabilidade do @fallback@, se o contrato tem um.
 fallbackEntry :: Contract -> Maybe Mutability

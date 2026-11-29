@@ -37,6 +37,7 @@ module SolPbt.PBT
     -- * Execução
   , check
   , checkWithSeed
+  , randomSequence
     -- * Resultados
   , Failure (..)
   , Counterexample (..)
@@ -118,10 +119,15 @@ sumOfMapping addr s w = do
     asInt (DVal (VInt z)) = Just z
     asInt _ = Nothing
 
--- | Um endereço como expressão Solidity: @address(uint160(0xa11ce))@.
+-- | Um endereço como expressão Solidity: @address(uint160(0xa11ce))@. Um
+-- literal hexadecimal de 40 dígitos seria lido como literal de endereço (com
+-- checksum, e com 39 dígitos é rejeitado), então os endereços a partir de
+-- 2^152 vão em decimal.
 solAddress :: Address -> String
 solAddress 0 = "address(0)"
-solAddress a = "address(uint160(" <> renderAddress a <> "))"
+solAddress a
+  | a >= 2 ^ (152 :: Int) = "address(uint160(" <> show a <> "))"
+  | otherwise = "address(uint160(" <> renderAddress a <> "))"
 
 -- * Configuração
 
@@ -264,10 +270,7 @@ campaignLoop
   :: Config -> Campaign -> Prepared -> Gen (Either (Int, Failure, [[Step]]) (Int, Int))
 campaignLoop cfg c p = go 1 0 0
   where
-    env0 = GenEnv (campaignActors c) (campaignTargets c)
-      (nub (cfgDictionary cfg <> storageInts (campaignWorld c) (campaignTargets c)))
-      (pSends p) (cfgBlockSteps cfg)
-      (maximum (0 : [etherBalance a (campaignWorld c) | a <- campaignActors c]))
+    env0 = genEnv cfg c p
     ramp = max 1 (cfgRuns cfg `div` 2)
     maxLen run = max 1 (min (cfgMaxLength cfg) ((cfgMaxLength cfg * run) `div` ramp))
     genSequence run = do
@@ -301,6 +304,30 @@ campaignLoop cfg c p = go 1 0 0
       case judge c p (cfgFailOnPanic cfg) step o w' of
         Just f -> pure (reverse acc', Just f)
         Nothing -> sequenceRun (n - 1) (remember step env) w' acc'
+
+genEnv :: Config -> Campaign -> Prepared -> GenEnv
+genEnv cfg c p = GenEnv (campaignActors c) (campaignTargets c)
+  (nub (cfgDictionary cfg <> storageInts (campaignWorld c) (campaignTargets c)))
+  (pSends p) (cfgBlockSteps cfg)
+  (maximum (0 : [etherBalance a (campaignWorld c) | a <- campaignActors c]))
+
+-- | Uma sequência aleatória de @n@ passos a partir do mundo inicial da
+-- campanha, com os mesmos geradores das campanhas, mas sem conferir
+-- propriedades nem parar em falhas (teste diferencial, ADR 0024). Passos que
+-- esgotam o fuel são descartados (não mudam o mundo), então a sequência pode
+-- ter menos de @n@ passos.
+randomSequence :: Config -> Campaign -> Int -> Gen (Either String [(Step, Outcome)])
+randomSequence cfg c n = case prepare c of
+  Left err -> pure (Left err)
+  Right p -> Right <$> go n (genEnv cfg c p) (campaignWorld c) []
+    where
+      go 0 _ _ acc = pure (reverse acc)
+      go k env w acc = do
+        step <- genStep env (pEntries p)
+        let (o, w') = runStep step w
+        case o of
+          OutOfFuel -> go (k - 1) env w acc
+          _ -> go (k - 1) (remember step env) w' ((step, o) : acc)
 
 -- | Reexecuta uma sequência a partir do mundo inicial da campanha, parando na
 -- primeira falha.

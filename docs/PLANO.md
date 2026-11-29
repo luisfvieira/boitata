@@ -72,14 +72,16 @@ solpbt/
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
                    (versão mínima do M1: ADR 0008)
     solpbt-cli/    executável `solpbt`
-    solpbt-difftest/ teste diferencial (só CI)
+    solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
+                   (ADR 0024)
   examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
   tests/pbt/       contratos com propriedades em Solidity e contraexemplos exportados (F8)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
-  scripts/         setup-toolchain.sh · check-corpus.py
+  scripts/         setup-toolchain.sh · check-corpus.py · check-pretty.py · check-pbt-export.py
+                   check-difftest.py
 ```
 
 ## 3. Formalização em Coq
@@ -259,7 +261,20 @@ O contraexemplo é exportado como teste Foundry autocontido, que implanta os con
 endereços do interpretador e falha enquanto o bug existir. O motor encontra, com contraexemplo
 mínimo, os bugs plantados no MyToken e a reentrância no banco vulnerável, esta só com o
 atacante gerado. No CI, os contraexemplos exportados (`tests/pbt/export`) são executados no EVM
-com os dois geradores, cada passo comparado com o interpretador. A próxima fase é a F9.
+com os dois geradores, cada passo comparado com o interpretador.
+
+**Teste diferencial (F9)** ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)): o pacote
+`hs/solpbt-difftest` escreve casos com contratos aleatórios da EDSL (implantados duas vezes) e com
+os exemplos (argumentos aleatórios do construtor e o atacante gerado), cada um com uma sequência
+aleatória de passos executada no interpretador. A exportação estrita da F8 vira um teste Foundry
+que passa se o EVM concorda com o interpretador em cada resultado, nos logs (com os tópicos
+calculados pela ABI), nos saldos e nos getters. No CI, 300 programas e 10 sequências de cada
+exemplo, com semente nova a cada execução, rodam nos dois geradores. O teste mostrou uma
+divergência: o solc avalia na compilação partes de uma divisão (subexpressões constantes do
+dividendo, com um divisor constante) que a elaboração não avaliava. A regra foi corrigida em
+`coq/Elab.v` (R-CONST-EVAL), e a EDSL deixou de produzir essas formas. Depois disso, rodadas locais
+de milhares de casos não mostraram divergências. Os casos que dependem de pré-compilados ou do
+gás, que a especificação deixa fora do modelo, são listados à parte. A próxima fase é a F10.
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
@@ -315,7 +330,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F6 Pretty-printer | Forma concreta → Solidity 0.8.x ([ADR 0021](decisoes/0021-f6-pretty-printer.md)) | Golden tests; todo código gerado compila com `solc` no CI |
 | F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo ([ADR 0022](decisoes/0022-f7-parser.md)) | Propriedade: parse ∘ pretty = id |
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
-| F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` | N mil programas sem divergência (ou divergências documentadas) |
+| F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |

@@ -5,8 +5,9 @@ Os testes de tests/pbt/export são escritos pelos testes de hs/solpbt-pbt (golde
 SOLPBT_ACCEPT=1, `cabal test solpbt-pbt` os reescreve) e reproduzem bugs plantados: cada um
 precisa FALHAR, com os geradores legado e via-IR, e falhar na conferência final, com a mensagem
 "solpbt: ..." da propriedade violada. Os testes exportados no modo estrito também comparam cada
-passo com o resultado do interpretador (SolpbtStepDiffers numa diferença), e o preparo precisa
-dar certo; essas falhas não contam como reprodução.
+passo e os seus logs com o resultado do interpretador (SolpbtStepDiffers, SolpbtLogCountDiffers
+ou SolpbtLogDiffers numa diferença), e o preparo precisa dar certo; essas falhas não contam como
+reprodução.
 
 Uso: scripts/check-pbt-export.py [-v]
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PBT = ROOT / "tests/pbt"
-BAD = ("SolpbtStepDiffers", "falha na implanta", "chamada do preparo", "envio do preparo",
+BAD = ("SolpbtStepDiffers", "SolpbtLog", "falha na implanta", "chamada do preparo", "envio do preparo",
        "setUp() failed")
 
 

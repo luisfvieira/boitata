@@ -1,0 +1,55 @@
+cabal-version:      3.0
+name:               solpbt-difftest
+version:            0.1.0.0
+synopsis:           Teste diferencial do solpbt contra o solc e o EVM (F9, só CI)
+license:            NONE
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+
+-- Casos do teste diferencial (ADR 0024): programas aleatórios da EDSL e os
+-- exemplos, cada um com uma sequência aleatória de passos executada no
+-- interpretador e exportada como teste Foundry estrito (SolPbt.PBT.Foundry).
+-- scripts/check-difftest.py roda os testes com o forge nos dois geradores.
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:  SolPbt.DiffTest
+  build-depends:
+    , base           >=4.18 && <5
+    , QuickCheck     >=2.14
+    , solpbt-core
+    , solpbt-edsl:gen
+    , solpbt-pbt
+    , solpbt-syntax
+    , text
+
+-- difftest-gen DIR N [SEMENTE] [--examples DIR]
+executable difftest-gen
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , directory
+    , filepath
+    , QuickCheck
+    , solpbt-difftest
+    , solpbt-syntax
+    , text
+
+test-suite solpbt-difftest-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , directory
+    , filepath
+    , QuickCheck
+    , solpbt-difftest
+    , tasty             >=1.4
+    , tasty-hunit       >=0.10
