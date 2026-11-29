@@ -101,6 +101,19 @@ solidityTests =
       cx <- cxOf (checkWithSeed 1 defaultConfig (fromSetup s [a] defaultActors []))
       cxFailure cx @?= SolidityInvariantBroken a "Rev" "invariant_small"
       map (fmap (\(_, f, _, _) -> f) . callShape . fst) (cxSteps cx) @?= [Just "bump", Just "bump"]
+  , testCase "invariant_* sem retorno (como no Foundry) só quebra revertendo (ADR 0025)" $ do
+      let src = contract "Void" [stateVar Public uint256 "n" Nothing]
+            [ fun "bump" [] [] Public Nonpayable [st "n" +=: lit 1]
+            , fun "invariant_small" [] [] Public View [require (lt (st "n") (lit 3))] ]
+            Nothing
+      (a, s) <- either fail pure $ runSetup [src] (deployContract a1 "Void" [])
+      let c = fromSetup s [a] defaultActors []
+      cx <- cxOf (checkWithSeed 1 defaultConfig c)
+      cxFailure cx @?= SolidityInvariantBroken a "Void" "invariant_small"
+      length (cxSteps cx) @?= 3
+      -- o teste Foundry exportado chama a função e devolve true se ela não reverte
+      out <- either assertFailure pure (exportFoundry defaultExport c (checkWithSeed 1 defaultConfig c))
+      assertBool out (")).invariant_small();" `isInfixOf` out && "return true;" `isInfixOf` out)
   ]
 
 -- * Atacante gerado

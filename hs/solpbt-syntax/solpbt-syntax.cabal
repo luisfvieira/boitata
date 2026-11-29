@@ -17,6 +17,7 @@ library
     SolPbt.Syntax
     SolPbt.Syntax.Cst
     SolPbt.Syntax.Lower
+    SolPbt.Syntax.NatSpec
     SolPbt.Syntax.Parser
     SolPbt.Syntax.Pretty
   build-depends:

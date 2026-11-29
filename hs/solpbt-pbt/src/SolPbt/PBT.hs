@@ -11,7 +11,8 @@
 -- * que a chamada não terminou com um @Panic@ proibido (por padrão, só
 --   @0x01@, de @assert@);
 -- * os invariantes da campanha, escritos em Haskell sobre o 'World';
--- * as funções @invariant_*()@ dos alvos, que precisam devolver @true@;
+-- * as funções @invariant_*()@ dos alvos, que precisam devolver @true@ (ou,
+--   sem retorno, como no Foundry, não reverter);
 --
 -- e as funções @property_*(...)@ dos alvos são chamadas como passos, com
 -- argumentos gerados, e precisam devolver @true@ (um revert é uma
@@ -210,9 +211,10 @@ prepare c = do
       label e = entryContract e <> "." <> entryName (entrySig e)
       readOnly e = entryMutability (entrySig e) `elem` [View, Pure]
       boolRet e = entryReturns (entrySig e) == [TBool]
-  case [e | e <- invs, not (readOnly e && boolRet e && null (entryParams (entrySig e)))] of
+      boolOrNothing e = boolRet e || null (entryReturns (entrySig e))
+  case [e | e <- invs, not (readOnly e && boolOrNothing e && null (entryParams (entrySig e)))] of
     e : _ -> Left (label e <> ": uma função invariant_* precisa ser view ou pure, sem parâmetros, "
-                   <> "e devolver bool")
+                   <> "e devolver bool ou nada")
     [] -> pure ()
   case [e | e <- props, not (readOnly e && boolRet e)] of
     e : _ -> Left (label e <> ": uma função property_* precisa ser view ou pure e devolver bool")
@@ -374,7 +376,10 @@ judgeWorld c p w =
     observer = case campaignActors c of
       a : _ -> a
       [] -> 0
-    broken e = query observer (entryAddress e) (entryName (entrySig e)) [] w /= Success [DVal (VBool True)]
+    -- uma invariant_* sem retorno (como no Foundry) só falha revertendo
+    broken e = case query observer (entryAddress e) (entryName (entrySig e)) [] w of
+      Success [] -> not (null (entryReturns (entrySig e)))
+      o -> o /= Success [DVal (VBool True)]
 
 -- | Inteiros do estado inicial dos alvos (variáveis escalares e valores e
 -- chaves de mapeamentos de um nível), para o dicionário dos geradores.

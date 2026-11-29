@@ -42,3 +42,10 @@ tests/pbt/out/
 tests/pbt/out-via-ir/
 tests/pbt/cache/
 tests/pbt/cache-via-ir/
+
+# Contraexemplos exportados pela CLI no CI (F10, ADR 0025)
+tests/cli/export/
+tests/cli/out/
+tests/cli/out-via-ir/
+tests/cli/cache/
+tests/cli/cache-via-ir/

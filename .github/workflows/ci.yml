@@ -78,7 +78,16 @@ jobs:
       - run: cabal test all --test-show-details=direct
       # Programas mal tipados da EDSL não compilam (F5, ADR 0020).
       - run: python3 scripts/check-edsl-ill-typed.py
-      - run: cabal run solpbt
+      # O executável da CLI (F10, ADR 0025), que o job "cli" usa com a GitHub Action local.
+      - run: |
+          mkdir -p solpbt-bin
+          cp "$(cabal list-bin exe:solpbt)" solpbt-bin/solpbt
+          solpbt-bin/solpbt --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solpbt-bin
+          path: solpbt-bin/
+          if-no-files-found: error
       # Contratos aleatórios da EDSL impressos pelo pretty-printer (F6, ADR 0021),
       # compilados com o solc no job "pretty".
       - run: cabal run -v0 pretty-gen -- generated-sol 300
@@ -164,6 +173,52 @@ jobs:
       # Cada caso refaz no EVM (legado e via-IR) uma sequência executada no interpretador e
       # compara cada passo, os logs, os saldos e os getters.
       - run: python3 scripts/check-difftest.py --cases difftest-cases
+
+  cli:
+    name: CLI e GitHub Action (exemplos e contraexemplos no EVM)
+    needs: haskell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: solpbt-bin
+          path: solpbt-bin
+      # Os exemplos rodam sem configuração (o critério da F10). MyToken.sol fica de fora:
+      # ele usa string, que o núcleo ainda não tem (a CLI o rejeita com o erro do parser).
+      - id: list
+        run: echo "examples=$(ls examples/*.sol | grep -v 'examples/MyToken.sol' | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+      - id: examples
+        uses: ./
+        with:
+          binary: solpbt-bin/solpbt
+          paths: ${{ steps.list.outputs.examples }}
+          args: --seed ${{ github.run_number }}
+          export-dir: ""
+      # Os casos de tests/pbt: cada bug plantado é encontrado e exportado como teste Foundry.
+      # Semente fixa: com outras, o leilão às vezes passa nas 500 sequências (o motor é
+      # aleatório; 99 de 100 sementes acham os quatro bugs).
+      - id: pbt
+        uses: ./
+        with:
+          binary: solpbt-bin/solpbt
+          paths: tests/pbt
+          args: --seed 1
+          export-dir: tests/cli/export
+          fail-on-counterexample: "false"
+      - name: Conferir as falhas esperadas
+        env:
+          CODE: ${{ steps.pbt.outputs.exit-code }}
+        run: |
+          test "$CODE" = "1"
+          ls tests/cli/export
+          test "$(ls tests/cli/export/*.t.sol | wc -l)" = "4"
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      # Cada contraexemplo exportado pela CLI falha no EVM (legado e via-IR) na conferência
+      # final, depois de refazer os passos.
+      - run: python3 scripts/check-pbt-export.py --root tests/cli
 
   docs:
     name: Especificação (LaTeX)

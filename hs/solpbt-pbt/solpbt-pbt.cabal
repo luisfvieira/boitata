@@ -21,13 +21,16 @@ library
     SolPbt.PBT.Abi
     SolPbt.PBT.Attacker
     SolPbt.PBT.Call
+    SolPbt.PBT.Deploy
     SolPbt.PBT.Foundry
     SolPbt.PBT.Gen
+    SolPbt.PBT.Literal
     SolPbt.PBT.Setup
     SolPbt.PBT.Shrink
   build-depends:
     , base          >=4.18 && <5
     , containers    >=0.6
+    , megaparsec    >=9.6 && <10
     , QuickCheck    >=2.14
     , solpbt-core
     , solpbt-syntax

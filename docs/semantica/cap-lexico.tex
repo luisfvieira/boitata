@@ -5,6 +5,15 @@ O texto-fonte é UTF-8. Espaços em branco e comentários separam tokens e são 
 comentários de linha (\tm{//}\,\dots) e de bloco (\tm{/*}\,\dots\,\tm{*/}), incluindo os de
 NatSpec (\tm{///}, \tm{/**}). A linha \texttt{SPDX-License-Identifier} é um comentário comum.
 
+O \texttt{solc} confere as tags NatSpec: uma tag que não vale para a declaração (como
+\texttt{@solpbt-args} num construtor), um \texttt{@param} sem o parâmetro e uma tag
+\texttt{@custom:} com algo além de letras minúsculas e \texttt{-} são erros de compilação. O
+MiniSol descarta os comentários sem repetir essa conferência, então aceita programas com tags
+inválidas que o \texttt{solc} rejeita; é uma exceção ao princípio P1, restrita aos comentários.
+As tags \texttt{@custom:solpbt-*} que a CLI lê (ADR~0025) são aceitas pelo \texttt{solc} no
+contrato, no construtor e nas funções (caso \texttt{accept/39-natspec-custom.sol} do corpus), e a
+CLI avisa das tags \texttt{solpbt} escritas sem \texttt{custom:}.
+
 \subsection{Identificadores e palavras reservadas}
 
 Um identificador casa com \texttt{[A-Za-z\$\_][A-Za-z0-9\$\_]*}, exceto o token \tm{\_}

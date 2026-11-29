@@ -10,6 +10,7 @@ contract MyTokenM1SelfTransfer {
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
 
+    /// @custom:solpbt-args 100
     constructor(uint256 initialSupply) {
         minter = msg.sender;
         _mint(msg.sender, initialSupply);
