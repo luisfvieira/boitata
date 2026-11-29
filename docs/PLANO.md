@@ -71,7 +71,7 @@ solpbt/
     solpbt-syntax/ AST não tipada, parser (megaparsec), pretty-printer (prettyprinter)
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
                    (versão mínima do M1: ADR 0008)
-    solpbt-cli/    executável `solpbt`
+    solpbt-cli/    executável `solpbt`: linha de comando, solpbt.toml e NatSpec (ADR 0025)
     solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
                    (ADR 0024)
   examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
@@ -79,6 +79,8 @@ solpbt/
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
   tests/pbt/       contratos com propriedades em Solidity e contraexemplos exportados (F8)
+  tests/cli/       golden da CLI e projeto Foundry dos contraexemplos que ela exporta (F10)
+  action.yml       GitHub Action (binário da release; .github/workflows/release.yml)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
   scripts/         setup-toolchain.sh · check-corpus.py · check-pretty.py · check-pbt-export.py
                    check-difftest.py
@@ -274,7 +276,18 @@ divergência: o solc avalia na compilação partes de uma divisão (subexpressõ
 dividendo, com um divisor constante) que a elaboração não avaliava. A regra foi corrigida em
 `coq/Elab.v` (R-CONST-EVAL), e a EDSL deixou de produzir essas formas. Depois disso, rodadas locais
 de milhares de casos não mostraram divergências. Os casos que dependem de pré-compilados ou do
-gás, que a especificação deixa fora do modelo, são listados à parte. A próxima fase é a F10.
+gás, que a especificação deixa fora do modelo, são listados à parte.
+
+**CLI (F10)** ([ADR 0025](decisoes/0025-f10-cli.md)): `solpbt test arquivo.sol` monta as campanhas
+sem roteiro. Cada contrato de teste (com `invariant_*`/`property_*`) é uma raiz, e os contratos
+que ele observa chegam pelo construtor: um parâmetro de tipo contrato é uma instância dele, e um de
+tipo interface, cada contrato do arquivo que a implementa (uma campanha por escolha). Os demais
+argumentos vêm de tags NatSpec `@custom:solpbt-*`, do `solpbt.toml` ou são gerados a partir da
+semente. Invariantes sem retorno, como as do Foundry, também valem. Os contraexemplos são
+exportados como testes Foundry, que importam o arquivo testado quando ele está no mesmo projeto. A
+GitHub Action (`action.yml`) baixa o binário de uma release (`release.yml`) e escreve o resumo do
+job. Os exemplos rodam sem configuração, e a CLI acha os bugs de `tests/pbt` (no CI, com a Action,
+e os contraexemplos exportados são conferidos no EVM). A próxima fase é a F11.
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
@@ -331,7 +344,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo ([ADR 0022](decisoes/0022-f7-parser.md)) | Propriedade: parse ∘ pretty = id |
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
-| F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action | Roda os exemplos sem configuração manual |
+| F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |
 

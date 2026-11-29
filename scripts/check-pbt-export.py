@@ -9,7 +9,10 @@ passo e os seus logs com o resultado do interpretador (SolpbtStepDiffers, Solpbt
 ou SolpbtLogDiffers numa diferença), e o preparo precisa dar certo; essas falhas não contam como
 reprodução.
 
-Uso: scripts/check-pbt-export.py [-v]
+Com --root DIR, confere os testes de DIR/export, num projeto Foundry em DIR (o job "cli" do CI
+usa --root tests/cli para os contraexemplos exportados pela CLI, F10, ADR 0025).
+
+Uso: scripts/check-pbt-export.py [-v] [--root DIR]
 """
 
 import json
@@ -23,11 +26,11 @@ BAD = ("SolpbtStepDiffers", "SolpbtLog", "falha na implanta", "chamada do prepar
        "setUp() failed")
 
 
-def run(profile):
+def run(profile, root):
     env = dict(**__import__("os").environ)
     if profile != "default":
         env["FOUNDRY_PROFILE"] = profile
-    r = subprocess.run(["forge", "test", "--json"], cwd=PBT, env=env, capture_output=True, text=True)
+    r = subprocess.run(["forge", "test", "--json"], cwd=root, env=env, capture_output=True, text=True)
     out = r.stdout.strip()
     start = out.find("{")
     if start < 0:
@@ -37,12 +40,18 @@ def run(profile):
 
 def main():
     verbose = "-v" in sys.argv
-    files = sorted(p.name for p in (PBT / "export").glob("*.t.sol"))
+    root = PBT
+    if "--root" in sys.argv:
+        i = sys.argv.index("--root")
+        if i + 1 >= len(sys.argv):
+            sys.exit("erro: --root precisa de um diretório")
+        root = Path(sys.argv[i + 1]).resolve()
+    files = sorted(p.name for p in (root / "export").glob("*.t.sol"))
     if not files:
-        sys.exit("erro: tests/pbt/export está vazio")
+        sys.exit(f"erro: {root / 'export'} está vazio")
     failures = []
     for profile in ("default", "via-ir"):
-        results = run(profile)
+        results = run(profile, root)
         seen = set()
         for suite, data in results.items():
             path = suite.split(":")[0]

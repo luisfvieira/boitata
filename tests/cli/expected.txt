@@ -1,0 +1,89 @@
+solpbt 0.1.0.0 · semente 1 · 500 sequências de até 30 passos por campanha
+
+examples/Adoption.sol
+  OK      Adoption  (500 sequências, 5823 passos, 34% sem sucesso)
+
+examples/AdoptionM1.sol
+  OK      AdoptionM1  (500 sequências, 5823 passos, 43% sem sucesso)
+
+examples/Bank.sol
+  OK      Attacker[IBank=Bank]  (500 sequências, 5823 passos, 22% sem sucesso)
+  OK      Attacker[IBank=VulnerableBank]  (500 sequências, 5823 passos, 18% sem sucesso)
+
+examples/Catalog.sol
+  OK      Catalog  (500 sequências, 5823 passos, 41% sem sucesso)
+
+examples/Crowdfund.sol
+  OK      Crowdfund  (500 sequências, 5823 passos, 13% sem sucesso)
+
+examples/FeeVault.sol
+  OK      FeeVault  (500 sequências, 5823 passos, 36% sem sucesso)
+
+examples/Ledger.sol
+  OK      Ledger  (500 sequências, 5823 passos, 12% sem sucesso)
+
+examples/MyToken.sol
+  ERRO    examples/MyToken.sol:7:5: not yet supported: values of type `string` are part of MiniSol but not yet supported by the formal core (ADR 0022)
+
+examples/MyTokenM1.sol
+  OK      MyTokenM1  (500 sequências, 5823 passos, 38% sem sucesso)
+
+examples/MyTokenM1SelfTransfer.sol
+  OK      MyTokenM1SelfTransfer  (500 sequências, 5823 passos, 38% sem sucesso)
+
+examples/MyTokenM1Unchecked.sol
+  OK      MyTokenM1Unchecked  (500 sequências, 5823 passos, 27% sem sucesso)
+
+examples/Payroll.sol
+  OK      Payroll  (500 sequências, 5823 passos, 26% sem sucesso)
+
+examples/Registry.sol
+  OK      Registry  (500 sequências, 5823 passos, 45% sem sucesso)
+
+examples/Timelock.sol
+  OK      Timelock  (500 sequências, 5823 passos, 29% sem sucesso)
+
+examples/ValueTypes.sol
+  OK      ValueTypes  (500 sequências, 5823 passos, 6% sem sucesso)
+
+examples/Vault.sol
+  OK      Saver  (500 sequências, 5823 passos, 18% sem sucesso)
+  OK      Attacker  (500 sequências, 5823 passos, 32% sem sucesso)
+
+tests/pbt/Auction.sol
+  FALHOU  Auction
+          implantado: auction = Auction(duration = 1000)
+          chamada terminou em revert Panic(0x1): assert falhou
+          contraexemplo com 3 passos (semente 1, sequência 139, reduzida de 5 passos):
+            1. warp +1000 s  ⇒ ok
+            2. ator1 → Auction(auction).settle()  ⇒ ok
+            3. ator1 → SolpbtAttacker(solpbtAttacker).call_bid(0)  ⇒ revert Panic(0x1): assert falhou
+
+tests/pbt/Average.sol
+  FALHOU  Average
+          implantado: average = Average()
+          propriedade falsa: Average.property_averageBetween
+          contraexemplo com 1 passo (semente 1, sequência 68, reduzida de 3 passos):
+            1. ator1 → Average(average).property_averageBetween(1, 1)  ⇒ ok (false)
+
+tests/pbt/BankSolvency.sol
+  OK      BankSolvencyTest[IBank=Bank]  (500 sequências, 5823 passos, 23% sem sucesso)
+  FALHOU  BankSolvencyTest[IBank=VulnerableBank]
+          implantado: vulnerableBank = VulnerableBank()
+          implantado: bankSolvencyTest = BankSolvencyTest(b = vulnerableBank)
+          invariante quebrado: BankSolvencyTest.invariant_solvent()
+          contraexemplo com 4 passos (semente 1, sequência 102, reduzida de 12 passos):
+            1. ator1 → VulnerableBank(vulnerableBank).deposit{value: 1}()  ⇒ ok
+            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
+            4. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw()  ⇒ ok
+
+tests/pbt/TokenSupply.sol
+  FALHOU  TokenSupplyTest
+          implantado: myTokenM1SelfTransfer = MyTokenM1SelfTransfer(initialSupply = 100)
+          implantado: tokenSupplyTest = TokenSupplyTest(t = myTokenM1SelfTransfer)
+          invariante quebrado: TokenSupplyTest.invariant_actorsWithinSupply()
+          contraexemplo com 1 passo (semente 1, sequência 134, reduzida de 8 passos):
+            1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
+
+resumo: 18 passaram, 4 falharam, 1 com erro (20 arquivos)

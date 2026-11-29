@@ -507,9 +507,12 @@ finalCheck ctx invs wFinal observer n f = case f of
            , ind "// (invariantSolidity), então o teste só reproduz a sequência" ]
          , Nothing )
   SolidityInvariantBroken a cn fn ->
-    viaCheck (cn <> "." <> fn <> "()")
-      [ ind ("vm.prank(" <> addrExpr ctx observer <> ");")
-      , ind ("return " <> instanceExpr ctx cn a <> "." <> fn <> "();") ]
+    viaCheck (cn <> "." <> fn <> "()") $
+      ind ("vm.prank(" <> addrExpr ctx observer <> ");")
+      : if returnsNothing cn fn
+          -- sem retorno (como no Foundry): o invariante só falha revertendo
+          then [ind (instanceExpr ctx cn a <> "." <> fn <> "();"), ind "return true;"]
+          else [ind ("return " <> instanceExpr ctx cn a <> "." <> fn <> "();")]
   PropertyFalsified cn fn ->
     ( [ ind ("require(!ok || abi.decode(ret, (bool)), " <> strLit ("solpbt: propriedade falsa: " <> cn <> "." <> fn) <> ");") ]
     , Nothing )
@@ -518,6 +521,9 @@ finalCheck ctx invs wFinal observer n f = case f of
              <> show code <> "))), " <> strLit ("solpbt: Panic(0x" <> showHex code "" <> ") no passo " <> show n) <> ");") ]
     , Nothing )
   where
+    returnsNothing cn fn = case findContract cn (ctxWorld ctx) of
+      Just ct -> any (\sg -> entryName sg == fn && null (entryReturns sg)) (externalInterface ct)
+      Nothing -> False
     viaCheck name body =
       ( [ ind "(ok, ret) = address(this).call(abi.encodeCall(this.solpbtCheck, ()));"
         , ind ("require(ok && abi.decode(ret, (bool)), " <> strLit ("solpbt: invariante quebrado: " <> name) <> ");") ]

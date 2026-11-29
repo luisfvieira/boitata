@@ -1,16 +1,65 @@
 cabal-version:      3.0
 name:               solpbt-cli
 version:            0.1.0.0
-synopsis:           Executável solpbt
+synopsis:           Executável solpbt (F10, ADR 0025)
 license:            NONE
 build-type:         Simple
 
-executable solpbt
+common shared
   default-language: GHC2021
   ghc-options:      -Wall
-  hs-source-dirs:   app
-  main-is:          Main.hs
+  default-extensions: LambdaCase
+
+-- A CLI: opções, solpbt.toml, tags NatSpec, execução das campanhas montadas
+-- pela convenção de implantação (SolPbt.PBT.Deploy), relatório e exportação.
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    SolPbt.CLI
+    SolPbt.CLI.Config
+  other-modules:
+    Paths_solpbt_cli
+  autogen-modules:
+    Paths_solpbt_cli
   build-depends:
-    , base         >=4.18 && <5
+    , base                  >=4.18 && <5
+    , containers            >=0.6
+    , directory             >=1.3
+    , filepath              >=1.4
+    , optparse-applicative  >=0.18 && <0.20
+    , QuickCheck            >=2.14
     , solpbt-core
     , solpbt-pbt
+    , solpbt-syntax
+    , text                  >=2.0
+    , toml-parser           >=2.0.1 && <2.1
+
+executable solpbt
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  ghc-options:      -rtsopts
+  build-depends:
+    , base
+    , solpbt-cli
+
+-- A CLI nos exemplos e nos casos de tests/pbt sem configuração (golden em
+-- tests/cli/expected.txt; SOLPBT_ACCEPT=1 o reescreve), a sintaxe dos valores,
+-- as tags NatSpec, o solpbt.toml e a convenção de implantação.
+test-suite solpbt-cli-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , directory
+    , filepath
+    , solpbt-cli
+    , solpbt-core
+    , solpbt-pbt
+    , solpbt-syntax
+    , tasty             >=1.4
+    , tasty-hunit       >=0.10
+    , text
