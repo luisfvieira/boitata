@@ -117,8 +117,10 @@ runs:
         read -r -a extra <<< "$INPUT_ARGS"
         read -r -a paths <<< "$INPUT_PATHS"
         args+=("${extra[@]}" "${paths[@]}")
-        "$SOLPBT" "${args[@]}"
-        code=$?
+        # O GitHub roda `bash -eo pipefail`: sem o `||`, a saída 1 do solpbt encerraria o passo
+        # aqui, sem as saídas, sem o artefato e sem o passo Resultado (fail-on-counterexample).
+        code=0
+        "$SOLPBT" "${args[@]}" || code=$?
         [ -f "$summary" ] && cat "$summary" >> "$GITHUB_STEP_SUMMARY"
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         echo "summary=$summary" >> "$GITHUB_OUTPUT"
