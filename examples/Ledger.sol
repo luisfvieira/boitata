@@ -93,3 +93,25 @@ contract Ledger {
         return entries.length;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Ledger.sol` confere o invariante depois de
+/// cada passo.
+contract LedgerTest {
+    Ledger public immutable ledger;
+
+    constructor(Ledger l) {
+        ledger = l;
+    }
+
+    /// total, que copia as entradas para a memória, soma o mesmo que as leituras uma a uma.
+    function invariant_totalMatches() public view returns (bool) {
+        uint256 n = ledger.count();
+        uint256 sum = 0;
+        uint256 i = 0;
+        while (i < n) {
+            sum += ledger.amountOf(i);
+            i += 1;
+        }
+        return ledger.total() == sum;
+    }
+}

@@ -92,6 +92,14 @@ de execução.
   convenção exige revisar o golden. A GitHub Action (`action.yml`) baixa o binário da release
   (`release.yml`, numa tag `v*`); o job `cli` do CI a usa com o binário do job `haskell` e confere
   os contraexemplos exportados com `scripts/check-pbt-export.py --root tests/cli`.
+- Os estudos de caso (`case-studies/`, ADR 0028) são arquivos `.sol` que a CLI roda no
+  diretório, com o orçamento de `case-studies/solpbt.toml`: em cada arquivo, uma interface, a
+  versão correta, variantes com um defeito cada (marcado `// BUG:`) e um contrato de teste. A
+  saída com `--seed 10` é golden (`case-studies/expected.txt`; `SOLPBT_ACCEPT=1 cabal test
+  solpbt-cli` o reescreve): as versões corretas passam e cada variante falha. O job `cli` do CI
+  exporta os contraexemplos e os confere com `scripts/check-pbt-export.py --root case-studies`.
+  Os exemplos têm contratos de teste com invariantes que valem para qualquer semente (o CI os
+  roda com a semente da execução); os exemplos com bugs plantados ficam sem.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
   da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e

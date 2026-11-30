@@ -93,3 +93,33 @@ contract Attacker {
         }
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Vault.sol` implanta o cofre, o Saver e o
+/// Attacker e confere os invariantes depois de cada passo.
+contract VaultTest {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    Vault public immutable vault;
+    Saver public immutable saver;
+    Attacker public immutable attacker;
+
+    constructor(Vault v, Saver s, Attacker a) {
+        vault = v;
+        saver = s;
+        attacker = a;
+    }
+
+    /// O cofre guarda pelo menos o total depositado.
+    function invariant_solvent() public view returns (bool) {
+        return vault.held() >= vault.totalDeposits();
+    }
+
+    /// Os saldos conhecidos cabem no total depositado.
+    function invariant_balancesWithinDeposits() public view returns (bool) {
+        uint256 sum = vault.balances(A1) + vault.balances(A2) + vault.balances(A3);
+        sum += vault.balances(address(saver)) + vault.balances(address(attacker));
+        return sum <= vault.totalDeposits();
+    }
+}

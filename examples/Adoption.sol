@@ -16,3 +16,26 @@ contract Adoption {
         return adopters;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Adoption.sol` confere o invariante depois de
+/// cada passo.
+contract AdoptionTest {
+    Adoption public immutable adoption;
+
+    constructor(Adoption a) {
+        adoption = a;
+    }
+
+    /// getAdopters devolve o mesmo que o getter de cada posição.
+    function invariant_gettersAgree() public view returns (bool) {
+        address[16] memory all = adoption.getAdopters();
+        uint256 i = 0;
+        while (i < 16) {
+            if (all[i] != adoption.adopters(i)) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+}

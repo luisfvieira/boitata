@@ -78,3 +78,18 @@ contract Registry {
         slots[i] = v;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Registry.sol` confere o invariante depois de
+/// cada passo.
+contract RegistryTest {
+    Registry public immutable registry;
+
+    constructor(Registry r) {
+        registry = r;
+    }
+
+    /// Só add cria tarefas, e cada uma ganha um identificador novo.
+    function invariant_countWithinIds() public view returns (bool) {
+        return registry.count() <= registry.nextId();
+    }
+}

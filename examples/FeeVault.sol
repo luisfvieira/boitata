@@ -61,3 +61,28 @@ contract FeeVault {
         }
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/FeeVault.sol` confere os invariantes depois
+/// de cada passo.
+contract FeeVaultTest {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    FeeVault public immutable vault;
+
+    constructor(FeeVault v) {
+        vault = v;
+    }
+
+    /// Os saldos dos atores e as taxas não passam do total depositado.
+    function invariant_accounted() public view returns (bool) {
+        uint256 sum = uint256(vault.balances(A1)) + vault.balances(A2) + vault.balances(A3);
+        return sum + vault.collected() <= vault.total();
+    }
+
+    /// O total depositado respeita o teto.
+    function invariant_withinCap() public view returns (bool) {
+        return vault.total() <= vault.cap();
+    }
+}

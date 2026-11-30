@@ -110,3 +110,22 @@ contract Timelock {
         delay = d;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Timelock.sol` confere o invariante depois de
+/// cada passo.
+contract TimelockTest {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    Timelock public immutable timelock;
+
+    constructor(Timelock t) {
+        timelock = t;
+    }
+
+    /// Os saldos dos atores cabem no total guardado.
+    function invariant_balancesWithinTotal() public view returns (bool) {
+        return timelock.balances(A1) + timelock.balances(A2) + timelock.balances(A3) <= timelock.total();
+    }
+}

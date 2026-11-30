@@ -66,3 +66,30 @@ contract Payroll {
         out[1] = xs[idx[1]];
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Payroll.sol` confere o invariante depois de
+/// cada passo.
+contract PayrollTest {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    Payroll public immutable payroll;
+
+    constructor(Payroll p) {
+        payroll = p;
+    }
+
+    /// Os saldos dos atores cabem na soma do histórico de pagamentos.
+    function invariant_paidWithinHistory() public view returns (bool) {
+        uint64[] memory h = payroll.history();
+        uint256 paid = 0;
+        uint256 i = 0;
+        while (i < h.length) {
+            paid += h[i];
+            i += 1;
+        }
+        uint256 sum = uint256(payroll.balanceOf(A1)) + payroll.balanceOf(A2) + payroll.balanceOf(A3);
+        return sum <= paid;
+    }
+}

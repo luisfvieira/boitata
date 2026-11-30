@@ -57,3 +57,20 @@ contract Catalog {
         emit Batch(ids, total);
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Catalog.sol` move o catálogo pelo contrato
+/// de teste e confere os identificadores com asserts.
+contract CatalogTest {
+    Catalog public immutable catalog;
+
+    constructor(Catalog c) {
+        catalog = c;
+    }
+
+    /// register devolve identificadores sequenciais, e count acompanha.
+    function registerOne(uint64 value) public {
+        uint32 before = catalog.count();
+        uint32 id = catalog.register(value);
+        assert(id == before + 1 && catalog.count() == id);
+    }
+}

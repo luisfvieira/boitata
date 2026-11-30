@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Confere o corpus do MiniSol (tests/minisol) e os exemplos (examples) contra o solc.
+r"""Confere o corpus do MiniSol (tests/minisol), os exemplos e os estudos de caso contra o solc.
 
 Cada caso do corpus começa com um cabeçalho:
 
@@ -19,7 +19,7 @@ O script verifica:
   * que o solc 0.8.39 aceita ou rejeita cada caso como declarado (o trecho da mensagem deve
     aparecer na saída). Casos aceitos são compilados com os dois geradores (legado e
     --via-ir);
-  * que todo arquivo em examples/ compila com os dois geradores;
+  * que todo arquivo em examples/ e em case-studies/ compila com os dois geradores;
   * que todo teste de execução citado na especificação (\texttt{test\_...}) existe em
     tests/semantica/test/.
 
@@ -38,6 +38,7 @@ SOLC_VERSION = "0.8.39"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "minisol"
 EXAMPLES = ROOT / "examples"
+CASE_STUDIES = ROOT / "case-studies"
 SPEC = ROOT / "docs" / "semantica"
 SEMANTICS_TESTS = ROOT / "tests" / "semantica" / "test"
 TEST_REF = re.compile(r"\\texttt\{(test\\_[A-Za-z0-9\\_]+)\}")
@@ -129,6 +130,7 @@ def main():
 
     cases = sorted(CORPUS.rglob("*.sol"))
     examples = sorted(EXAMPLES.glob("*.sol")) if EXAMPLES.is_dir() else []
+    examples += sorted(CASE_STUDIES.glob("*.sol")) if CASE_STUDIES.is_dir() else []
     with concurrent.futures.ThreadPoolExecutor() as pool:
         results = list(pool.map(lambda p: check_case(solc, p, tags), cases))
         results += list(pool.map(lambda p: check_example(solc, p), examples))
@@ -153,7 +155,7 @@ def main():
 
     for e in errors:
         print(f"FALHA {e}")
-    print(f"{len(cases)} casos, {len(examples)} exemplos, {len(errors)} falhas "
+    print(f"{len(cases)} casos, {len(examples)} exemplos e estudos de caso, {len(errors)} falhas "
           f"(solc {SOLC_VERSION}: {solc})")
     if untested:
         print("identificadores sem caso no corpus: " + ", ".join(untested))

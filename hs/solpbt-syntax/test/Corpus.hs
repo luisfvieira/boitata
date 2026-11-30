@@ -1,7 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | O corpus do MiniSol como suíte de aceitação do parser (F7, ADR 0022):
--- cada arquivo de @tests/minisol@ e de @examples@ é lido com 'loadProgram'
+-- cada arquivo de @tests/minisol@, de @examples@ e de @case-studies@ é lido com 'loadProgram'
 -- e conferido com o cabeçalho (@// minisol: ok | reject type | reject R-...
 -- | reject OUT-...@).
 --
@@ -70,10 +70,12 @@ corpusTests = do
   groups <- forM ["accept", "type", "restrict", "out"] $ \d -> do
     fs <- sort . filter (".sol" `isSuffixOf`) <$> listDirectory (root </> "tests/minisol" </> d)
     pure $ testGroup d [testCase f (check (d </> f) (root </> "tests/minisol" </> d </> f) Nothing) | f <- fs]
-  exs <- sort . filter (".sol" `isSuffixOf`) <$> listDirectory (root </> "examples")
-  let exGroup = testGroup "examples"
-        [testCase f (check ("examples" </> f) (root </> "examples" </> f) (Just EOk)) | f <- exs]
-  pure (testGroup "corpus: tests/minisol e examples" (groups <> [exGroup]))
+  let dirGroup d = do
+        fs <- sort . filter (".sol" `isSuffixOf`) <$> listDirectory (root </> d)
+        pure $ testGroup d [testCase f (check (d </> f) (root </> d </> f) (Just EOk)) | f <- fs]
+  exGroup <- dirGroup "examples"
+  csGroup <- dirGroup "case-studies"
+  pure (testGroup "corpus: tests/minisol, examples e case-studies" (groups <> [exGroup, csGroup]))
 
 header :: T.Text -> Maybe Expect
 header src = case [T.strip r | l <- T.lines src, Just r <- [T.stripPrefix "// minisol:" l]] of

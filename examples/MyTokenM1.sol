@@ -54,3 +54,22 @@ contract MyTokenM1 {
         balanceOf[to] += value;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/MyTokenM1.sol` confere o invariante depois de
+/// cada passo.
+contract MyTokenM1Test {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    MyTokenM1 public immutable token;
+
+    constructor(MyTokenM1 t) {
+        token = t;
+    }
+
+    /// Os atores nunca têm mais tokens do que o total emitido.
+    function invariant_actorsWithinSupply() public view returns (bool) {
+        return token.balanceOf(A1) + token.balanceOf(A2) + token.balanceOf(A3) <= token.totalSupply();
+    }
+}

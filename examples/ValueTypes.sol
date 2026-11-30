@@ -97,3 +97,32 @@ contract ValueTypes {
         last = v - 1;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/ValueTypes.sol` chama cada property_* com
+/// argumentos gerados (um revert descarta o caso).
+contract ValueTypesTest {
+    ValueTypes public immutable vt;
+
+    constructor(ValueTypes v) {
+        vt = v;
+    }
+
+    /// A divisão e o resto recompõem o dividendo.
+    function property_quotientRemainder(int8 a, int8 b) public view returns (bool) {
+        int16 q = vt.quotient(a, b);
+        return q * b + vt.remainder(a, b) == a;
+    }
+
+    function property_doubleNegation(int8 a) public view returns (bool) {
+        return vt.negate(vt.negate(a)) == a;
+    }
+
+    function property_xorInvolution(int8 a, int8 b) public view returns (bool) {
+        return vt.bitXor(vt.bitXor(a, b), b) == a;
+    }
+
+    /// Converter para bytes1 guarda o primeiro byte.
+    function property_narrowKeepsFirstByte(bytes2 x) public view returns (bool) {
+        return vt.narrow(x) == vt.byteAt(x, 0);
+    }
+}

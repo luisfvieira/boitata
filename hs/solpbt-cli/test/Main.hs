@@ -19,6 +19,7 @@ import SolPbt.Syntax (parseProgram, renderDiagnostic)
 import SolPbt.Syntax.NatSpec
 import System.Directory (withCurrentDirectory)
 import System.Environment (lookupEnv)
+import System.FilePath ((</>))
 import System.Exit (ExitCode (..))
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -32,11 +33,15 @@ main = defaultMain $ testGroup "solpbt-cli"
   , deployTests
   ]
 
--- * Golden: os exemplos e os casos de tests/pbt, sem configuração
+-- * Golden: os exemplos e os casos de tests/pbt, sem configuração, e os estudos de caso
 
 -- | Roda a CLI na raiz do repositório e devolve o código de saída e as linhas.
 cli :: [String] -> IO (ExitCode, [String])
-cli args = withCurrentDirectory "../.." $ do
+cli = cliIn "."
+
+-- | Roda a CLI num diretório relativo à raiz do repositório.
+cliIn :: FilePath -> [String] -> IO (ExitCode, [String])
+cliIn dir args = withCurrentDirectory ("../.." </> dir) $ do
   ref <- newIORef []
   let add l = modifyIORef' ref (l :)
   code <- runCli (Out add (add . ("[stderr] " <>))) args
@@ -64,7 +69,26 @@ goldenTests = testGroup "golden"
         , "FALHOU  Average"
         , "FALHOU  Auction"
         , "ERRO    examples/MyToken.sol:7:5: not yet supported"
-        , "resumo: 19 passaram, 4 falharam, 1 com erro (21 arquivos)" ]
+        , "OK      BankTest"
+        , "OK      VaultTest"
+        , "resumo: 17 passaram, 4 falharam, 1 com erro (21 arquivos)" ]
+  , testCase "estudos de caso: solpbt test em case-studies --seed 10 (case-studies/expected.txt)" $ do
+      -- O orçamento vem de case-studies/solpbt.toml (10 000 sequências, ADR 0028).
+      (code, ls) <- cliIn "case-studies" ["test", "--seed", "10"]
+      let out = unlines ls
+          path = "../../case-studies/expected.txt"
+      accept <- maybe False (not . null) <$> lookupEnv "SOLPBT_ACCEPT"
+      if accept then writeFile path out else do
+        expected <- readFile path
+        length expected `seq` unless (expected == out) $
+          assertFailure ("a saída mudou (SOLPBT_ACCEPT=1 reescreve o golden):\n" <> out)
+      code @?= ExitFailure 1
+      let has l = assertBool ("falta a linha: " <> l) (any (l `isInfixOf`) ls)
+      mapM_ has
+        [ "OK      BlackJackTest[IBlackJack=BlackJack]"
+        , "OK      TokenTest[IERC20=Token]"
+        , "OK      BankTest[IBank=Bank]"
+        , "resumo: 3 passaram, 11 falharam, 0 com erro (3 arquivos)" ]
   , testCase "sem falhas nem erros, a saída é 0" $ do
       (code, _) <- cli ["test", "tests/pbt/BankSolvency.sol", "--contract", "BankSolvencyTest[IBank=Bank]", "--seed", "2", "--runs", "50"]
       code @?= ExitSuccess
