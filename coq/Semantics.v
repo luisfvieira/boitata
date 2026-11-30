@@ -23,7 +23,7 @@
     - [exec_tx sg t res sg']         transações. *)
 
 From Stdlib Require Import ZArith String List Bool.
-From SolPbt Require Import Maps Syntax Values State.
+From SolPbt Require Import Maps Syntax Values Keccak State.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -194,6 +194,14 @@ Inductive eval_expr
     ext_call F rho sg e0 f ps rs m ev args r sg1 ->
     cres_err r = Some err ->
     eval_expr F rho sg (EExt e0 f ps rs m ev args) (XRev err) sg1
+(** E-Keccak (ADR 0026): os argumentos da esquerda para a direita, depois o
+    hash da codificação deles [Keccak: test_keccakValues]. *)
+| E_Keccak : forall F rho sg p ts args vs sg1,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    eval_expr F rho sg (EKeccak p ts args) (XOk (VInt (keccak_abi p ts vs))) sg1
+| E_KeccakRev : forall F rho sg p ts args err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    eval_expr F rho sg (EKeccak p ts args) (XRev err) sg1
 
 with eval_place
   : frame -> locals -> mstate -> expr -> xres place -> mstate -> Prop :=

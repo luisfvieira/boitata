@@ -108,7 +108,19 @@ erro de compilação.
 \inferrule*[right=T-MinMax]{\tau \in \Int \cup \mathcal{E}}{\jexp{\Gamma}{\sx{min}(\tau)}{\tau}{\mpure} \\ \jexp{\Gamma}{\sx{max}(\tau)}{\tau}{\mpure}}
 \and
 \inferrule*[right=T-New]{\at{\tdarr{\tau}}{\lmem} \text{ admissível} \\ \jexp{\Gamma}{e}{\theta}{\mu} \\ \theta \convi \tuint{256}}{\jexp{\Gamma}{\sx{newarr}(\tau, e)}{\at{\tdarr{\tau}}{\lmem}}{\mu}}
+\\
+\inferrule*[right=T-Keccak]{\jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \tau_i = \mathsf{karg}_\pi(\theta_i) \text{ tipo valor}\ (i = 1..n)}{\jexp{\Gamma}{\sx{keccak}_\pi(e_1, \dots, e_n)}{\tbytes{32}}{\textstyle\bigsqcup_i \mu_i}}
 \end{mathpar}
+
+\noindent Em T-Keccak (ADR~0026), $\pi = \mathsf{enc}$ é $\sx{keccak}$ (\texttt{abi.encode})
+e $\pi = \mathsf{packed}$ é $\sx{keccakp}$ (\texttt{abi.encodePacked}). O tipo de cada
+argumento é $\mathsf{karg}_\pi(\theta)$: o próprio $\theta$ se é um tipo valor (com
+$\locd{\cdot}{\ell}$ descartado), o tipo móvel $\mob(\theta)$ de um literal em
+$\mathsf{enc}$, e indefinido para um literal em $\mathsf{packed}$
+(\texttt{type/keccak-packed-literal}) ou sem tipo móvel
+(\texttt{type/keccak-literal-too-large}). Um argumento de tipo referência é rejeitado por
+\rref{R-KECCAK-VALUE}, embora o \texttt{solc} o aceite. O hash é \kw{pure}: a mutabilidade é
+a dos argumentos (caso \texttt{accept/40-keccak}).
 
 \paragraph{Chamadas.} Uma função tem assinatura $(\mathit{vis}, \vec p, \vec r, \mu_d)$, com
 parâmetros $\vec p = (\pi_1, \dots, \pi_n)$ e retornos $\vec r$. O resultado de uma chamada é
@@ -373,8 +385,9 @@ $\mathit{vis} \in \{\sx{public}, \sx{internal}, \sx{private}\}$, é bem tipada q
         (\texttt{type/constant-reference-type}); o inicializador é obrigatório
         (\texttt{type/constant-uninitialized}) e é uma \emph{expressão constante} (literais,
         outras constantes, operadores, conversões, \texttt{?:}, índices de $\tbytes{M}$, $E.V$,
-        $\sx{min}$/$\sx{max}$; não chamadas nem leituras do ambiente:
-        \texttt{type/constant-call}, \texttt{type/constant-not-compile-time}), com $\theta
+        $\sx{min}$/$\sx{max}$ e $\sx{keccak}$ de expressões constantes; não chamadas nem
+        leituras do ambiente: \texttt{type/constant-call},
+        \texttt{type/constant-not-compile-time}, \texttt{type/constant-keccak-runtime}), com $\theta
         \passa \locd{\tau}{\lmem}$, tipada fora de \kw{unchecked}. A dependência entre
         constantes é acíclica (\texttt{type/constant-cycle}).
   \item $k = \sx{immut}$: $\tau$ é tipo valor. O inicializador é opcional e tipado como
@@ -394,13 +407,17 @@ não truncam como em tempo de execução: \texttt{B << 1} com \texttt{B : uint8 
 \texttt{x / Z}, não é avaliada, e uma divisão por zero nela reverte em tempo de execução.
 
 O \texttt{solc} também avalia \emph{partes} de uma divisão. Quando o divisor é constante
-(literais, constantes, operadores, conversões, \texttt{?:}, $\sx{min}$/$\sx{max}$ e valores de
-enum, sem variáveis, leituras do ambiente nem chamadas), toda subexpressão maximal do dividendo
+(literais, constantes, operadores, conversões, \texttt{?:}, $\sx{min}$/$\sx{max}$, valores de
+enum e $\sx{keccak}$ de expressões assim, sem variáveis, leituras do ambiente nem chamadas), toda
+subexpressão maximal do dividendo
 formada só por literais, constantes e operadores é avaliada, em qualquer lugar do dividendo: sob
 conversões, \texttt{?:}, índices e argumentos de chamadas e ao lado de variáveis. Assim
 \texttt{(x + 126 * CI) / 2}, com \texttt{CI : int8 = -7}, é rejeitado
-(\texttt{type/constant-arith-error-dividend}). Se o dividendo inteiro tem um valor, as
-subexpressões do divisor também são avaliadas (\texttt{type/constant-arith-error-divisor}).
+(\texttt{type/constant-arith-error-dividend}), e também com o divisor
+\texttt{int8(uint8(uint256(keccak256(abi.encode(1)))))}
+(\texttt{type/constant-arith-error-keccak-divisor}). Se o dividendo inteiro tem um valor, as
+subexpressões do divisor também são avaliadas, inclusive nos argumentos de $\sx{keccak}$
+(\texttt{type/constant-arith-error-divisor}, \texttt{type/constant-arith-error-keccak-arg}).
 Nessa avaliação, uma conversão explícita não tem valor, nem uma constante cujo inicializador
 não é avaliável: \texttt{int8(1) / (126 * CI)}, \texttt{(x + int8(CI) * 126) / 2} e
 \texttt{x / (126 * CI)} compilam (\texttt{accept/38-constant-eval-scope}). O MiniSol avalia um

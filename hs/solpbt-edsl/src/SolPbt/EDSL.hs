@@ -94,6 +94,8 @@ module SolPbt.EDSL
   , CtrS
   , Indexable
   , ArgsOf
+  , ArgsEff
+  , KeccakArgs
   , StructT
   , ArrayT
     -- * Literais
@@ -156,6 +158,8 @@ module SolPbt.EDSL
   , new
   , struct
   , balance
+  , keccak256
+  , keccak256Packed
   , call
   , ext
     -- * Comandos

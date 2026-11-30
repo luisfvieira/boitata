@@ -10,7 +10,7 @@
     [Completeness.v] (completude, de que sai o determinismo T2). *)
 
 From Stdlib Require Import ZArith String List Bool.
-From SolPbt Require Import Maps Syntax Values State.
+From SolPbt Require Import Maps Syntax Values Keccak State.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -201,6 +201,12 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
         | (COk [v], sg1) => Ok (XOk v, sg1)
         | (CRev err, sg1) | (CFail err, sg1) => Ok (XRev err, sg1)
         | (COk _, _) => Stuck
+        end
+    | EKeccak p ts args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk vs, sg1) => Ok (XOk (VInt (keccak_abi p ts vs)), sg1)
         end
     end
   end

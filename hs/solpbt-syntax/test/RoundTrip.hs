@@ -123,6 +123,7 @@ genE d
       , (1, SxPayable <$> sub)
       , (1, SxBalance <$> sub)
       , (2, SxExt <$> sub <*> elements funs <*> opt sub <*> small sub)
+      , (1, SxKeccak <$> arbitrary <*> small sub)
       ]
   where
     sub = genE (d `div` 2)

@@ -59,7 +59,7 @@ interpretador, um gerador de código Solidity e a integração com o QuickCheck.
 solpbt/
   CLAUDE.md
   docs/            PLANO.md · semantica/ (LaTeX: minisol.tex) · decisoes/ (ADRs)
-  coq/             Maps.v · Syntax.v · Values.v · State.v · Semantics.v (relacional)
+  coq/             Maps.v · Syntax.v · Values.v · Keccak.v · State.v · Semantics.v (relacional)
                    Interp.v (funcional, fuel) · Typing.v · Typecheck.v · Soundness.v
                    Completeness.v · TypeSafety.v · Properties.v · ExtrSolPbt.v · Extract.v
                    qc/ (QuickChick)
@@ -74,7 +74,7 @@ solpbt/
     solpbt-cli/    executável `solpbt`: linha de comando, solpbt.toml e NatSpec (ADR 0025)
     solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
                    (ADR 0024)
-  examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · ERC20 · Bank (reentrância) · BlackJack (+ variantes)
+  examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · ERC20 · Bank (reentrância) · CoinFlip (commit-reveal) · BlackJack (+ variantes)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
@@ -289,6 +289,16 @@ GitHub Action (`action.yml`) baixa o binário de uma release (`release.yml`) e e
 job. Os exemplos rodam sem configuração, e a CLI acha os bugs de `tests/pbt` (no CI, com a Action,
 e os contraexemplos exportados são conferidos no EVM). A próxima fase é a F11.
 
+**F11a: `keccak256`** ([ADR 0026](decisoes/0026-f11a-keccak256.md)): a F11 foi dividida em três
+partes, cada uma com o seu PR: F11a (`keccak256`), F11b (estudos de caso) e F11c (mutação e
+comparação com outras ferramentas). O MiniSol aceita `keccak256(abi.encode(...))` e
+`keccak256(abi.encodePacked(...))` com argumentos de tipo valor (restrição nova
+`R-KECCAK-VALUE` para structs e arrays). O Keccak-256 e a codificação estão em `coq/Keccak.v`,
+executáveis e extraídos sem realizadores novos, com vetores de teste provados por cálculo e
+confirmados no EVM; os teoremas continuam sem axiomas. O exemplo `examples/CoinFlip.sol`
+(cara ou coroa com *commit-reveal*) roda no interpretador com os valores do EVM, e o gerador
+da EDSL produz `keccak256`, que entra no teste diferencial.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -345,7 +355,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
-| F11 Estudos de caso e experimentos | BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
+| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b: BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |
 
 ## 6. Riscos

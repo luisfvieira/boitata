@@ -13,6 +13,9 @@ examples/Bank.sol
 examples/Catalog.sol
   OK      Catalog  (500 sequências, 5823 passos, 41% sem sucesso)
 
+examples/CoinFlip.sol
+  OK      CoinFlip  (500 sequências, 5823 passos, 44% sem sucesso)
+
 examples/Crowdfund.sol
   OK      Crowdfund  (500 sequências, 5823 passos, 13% sem sucesso)
 
@@ -86,4 +89,4 @@ tests/pbt/TokenSupply.sol
           contraexemplo com 1 passo (semente 1, sequência 134, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
-resumo: 18 passaram, 4 falharam, 1 com erro (20 arquivos)
+resumo: 19 passaram, 4 falharam, 1 com erro (21 arquivos)

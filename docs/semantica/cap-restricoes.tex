@@ -19,7 +19,8 @@ formal que fixe uma ordem não seria fiel a nenhum dos dois. O MiniSol então
 \begin{itemize}[nosep]
   \item operadores binários, exceto \texttt{\&\&} e \texttt{||}: $\{e_1, e_2\}$;
   \item indexação $e_1[e_2]$: $\{e_1, e_2\}$;
-  \item chamada interna $f(\vec e)$, construtor de struct $S(\vec e)$ e tupla: $\{e_1, \dots, e_n\}$;
+  \item chamada interna $f(\vec e)$, construtor de struct $S(\vec e)$, hash
+        $\sx{keccak}_\pi(\vec e)$ e tupla: $\{e_1, \dots, e_n\}$;
   \item chamada externa $e_0.f\{e_v\}(\vec e)$: $\{e_0, e_v, e_1, \dots, e_n\}$;
   \item nos comandos: os argumentos de \texttt{emit}, de um erro customizado, de
         \texttt{require} (condição e mensagem), de um modificador, de \texttt{return} com tupla,
@@ -47,8 +48,8 @@ alterado por nenhum efeito de outra expressão avaliada no mesmo quadro de execu
 estáveis os literais, as constantes, $E.V$, $\sx{min}(\tau)$ e $\sx{max}(\tau)$, as variáveis
 locais e parâmetros lidos como um todo (um chamado nunca reatribui as locais do chamador; para
 referências, a própria referência não muda, só o conteúdo), $\sx{sender}$, $\sx{value}$,
-$\sx{timestamp}$, $\sx{number}$, $\sx{prevrandao}$ e $\sx{this}$, e operadores e conversões
-aplicados a expressões estáveis. \emph{Não} são estáveis: leituras de variáveis de estado e
+$\sx{timestamp}$, $\sx{number}$, $\sx{prevrandao}$ e $\sx{this}$, e operadores, conversões
+e hashes ($\sx{keccak}_\pi$) aplicados a expressões estáveis. \emph{Não} são estáveis: leituras de variáveis de estado e
 de imutáveis, acessos a campos e índices, \texttt{.length} de arrays, \texttt{.balance} e
 qualquer chamada.
 
@@ -146,5 +147,6 @@ identificador & restrição (e motivo) \\
 \rdef{R-EVENT-ANON} & Sem eventos \kw{anonymous}. \\
 \rdef{R-PRAGMA} & Só \texttt{pragma solidity \dots;} e \texttt{pragma abicoder v2;}. \\
 \rdef{R-INTERFACE-RECEIVE} & Interfaces não declaram \texttt{receive} nem \texttt{fallback}. \\
+\rdef{R-KECCAK-VALUE} & Os argumentos de \texttt{abi.encode} e \texttt{abi.encodePacked} dentro de \texttt{keccak256} têm tipo valor (ADR~0026). O \texttt{solc} aceita structs e arrays com o ABI coder v2 (\texttt{restrict/keccak-reference-arg}), cuja codificação (cabeça e cauda) fica para quando o MiniSol tiver \texttt{bytes}. \\
 \bottomrule
 \end{longtable}

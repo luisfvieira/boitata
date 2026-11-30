@@ -413,6 +413,7 @@ genExpV p fns senv w d = frequency (concat
       , [balanceE | viewOk p, sameTy w WU256]
       , [lenE | viewOk p, sameTy w WU256]
       , [memStructE | sameTy w WI8]
+      , [keccakE | sameTy w WB32]
       ])
     bin2 :: (forall e1 e2 l1 l2. Exp G e1 l1 t -> Exp G e2 l2 t -> Exp G (Join e1 e2) 'R t) -> Gen (GE t)
     bin2 op = do
@@ -564,6 +565,26 @@ genExpV p fns senv w d = frequency (concat
     lenE = case eqTy w WU256 of
       Nothing -> discard
       Just Refl -> pure (\(st, _) -> AE EVW (len (stDyn st)))
+    -- keccak256(abi.encode*(...)) com até três argumentos de tipos quaisquer (ADR 0026);
+    -- só os argumentos usados são gerados
+    keccakE = case eqTy w WB32 of
+     Nothing -> discard
+     Just Refl -> do
+      packed <- bool
+      n <- choose (0 :: Int, 3)
+      let kf :: KeccakArgs G tup => tup -> Exp G (ArgsEff tup) 'R (BytesN 32)
+          kf = if packed then keccak256Packed else keccak256
+          arg :: (forall u. ValueType u => GE u -> Gen k) -> Gen k
+          arg k = do
+            SomeTy u <- elements allTys
+            case vd u of VD -> sub u >>= k
+      case n of
+        0 -> pure (\_ -> AE ECW (kf ()))
+        1 -> arg (\a -> pure (\r -> case a r of AE ea x -> AE ea (kf x)))
+        2 -> arg (\a -> arg (\b -> pure (\r -> case (a r, b r) of
+               (AE ea x, AE eb y) -> j2 ea eb (\ej -> AE ej (kf (x, y))))))
+        _ -> arg (\a -> arg (\b -> arg (\c -> pure (\r -> case (a r, b r, c r) of
+               (AE ea x, AE eb y, AE ec z) -> j2 eb ec (\ebc -> j2 ea ebc (\ej -> AE ej (kf (x, y, z))))))))
     memStructE = case eqTy w WI8 of
      Nothing -> discard
      Just Refl -> do

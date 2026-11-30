@@ -42,7 +42,10 @@
 
     Incremento 8b da F3b (ADR 0019): [receive] e [fallback] ([c_receive],
     [c_fallback]), a chamada de baixo nível ([SLow]) e [try]/[catch]
-    ([STry]). *)
+    ([STry]).
+
+    F11a (ADR 0026): [keccak256] sobre a codificação ABI de tipos valor
+    ([EKeccak]). *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -177,10 +180,14 @@ Inductive expr : Type :=
 | ENew (t : ty) (e : expr)                              (** [new t[](e)] *)
 | EBalance (e : expr)                                   (** [e.balance], [e : address] *)
 | EExt (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
-    (args : list expr).
+    (args : list expr)
     (** [e0.f{value: ev}(args)]: chamada externa com um retorno; [ps], [rs] e
         [m] são os parâmetros, os retornos e a mutabilidade de [f] segundo o
         tipo de [e0] *)
+| EKeccak (packed : bool) (ts : list ty) (args : list expr).
+    (** [keccak256(abi.encode(args))] ou, com [packed],
+        [keccak256(abi.encodePacked(args))]; [ts] são os tipos (valor) dos
+        argumentos (F11a, ADR 0026) *)
 
 (** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
     são lugares com raiz numa variável (R-LVALUE). *)
@@ -366,6 +373,7 @@ Section ExprInd.
   Hypothesis HBalance : forall e, P e -> P (EBalance e).
   Hypothesis HExt : forall e0 f ps rs m ev args, P e0 ->
     (forall e, ev = Some e -> P e) -> Forall P args -> P (EExt e0 f ps rs m ev args).
+  Hypothesis HKeccak : forall p ts args, Forall P args -> P (EKeccak p ts args).
 
   Fixpoint expr_ind' (e : expr) : P e :=
     match e with
@@ -408,6 +416,13 @@ Section ExprInd.
                                    | eq_refl => expr_ind' e1 end
            | None => fun e H => match H with end
            end)
+          ((fix go (l : list expr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (expr_ind' a) (go l')
+              end) args)
+    | EKeccak p ts args =>
+        HKeccak p ts args
           ((fix go (l : list expr) : Forall P l :=
               match l with
               | [] => Forall_nil P

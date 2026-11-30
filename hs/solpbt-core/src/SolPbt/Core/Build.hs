@@ -36,6 +36,8 @@ module SolPbt.Core.Build
   , self
   , payableE
   , balanceE
+  , keccakE
+  , keccakPackedE
   , thisE
   , extCall
   , extCallV
@@ -223,6 +225,11 @@ extCallV e f v = SxExt e f (Just v)
 payableE, balanceE :: Sexpr -> Sexpr
 payableE = SxPayable
 balanceE = SxBalance
+
+-- | @keccak256(abi.encode(...))@ e @keccak256(abi.encodePacked(...))@ (ADR 0026).
+keccakE, keccakPackedE :: [Sexpr] -> Sexpr
+keccakE = SxKeccak False
+keccakPackedE = SxKeccak True
 
 timestamp = SxEnv EvTimestamp
 blockNumber = SxEnv EvNumber

@@ -184,6 +184,13 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
           else None
       | _, _, _, _ => None
       end
+  | EKeccak _ ts args =>
+      if forallb wf_vty ts then
+        match check_args (type_of C u G) args ts with
+        | Some mu => Some (TBytes 32, mu)
+        | None => None
+        end
+      else None
   end.
 
 Ltac bool_hyps :=
@@ -296,6 +303,9 @@ Proof.
       * apply (H e1 eq_refl). exact Ev.
       * injection Ev as <-. now constructor.
     + now apply check_args_sound.
+  - destruct (forallb wf_vty ts) eqn:Hw; [|discriminate].
+    destruct (check_args (type_of C u G) args ts) as [mu|] eqn:Ec; [|discriminate].
+    injection Hty as <- <-. constructor; eauto using check_args_sound.
 Qed.
 
 Lemma ext_args_inv : forall C u G e0 ev args d ps mu,
@@ -365,6 +375,7 @@ Proof.
   - destruct (ext_args_inv _ _ _ _ _ _ _ _ _ H) as (mu0 & muv & mua & E0 & Ev & Ea & ->).
     rewrite E0, Ev, Ea. subst rs. rewrite ty_eqb_refl, e. simpl in e1 |- *. rewrite e1.
     apply ev_ok_spec in o. rewrite o. reflexivity.
+  - rewrite e, H. reflexivity.
   - reflexivity.
   - now rewrite H, H0, ty_eqb_refl.
 Qed.

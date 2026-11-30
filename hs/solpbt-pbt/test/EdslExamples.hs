@@ -15,6 +15,7 @@ import SolPbt.EDSL (AnyContract, anyContract, elaborateProgram, newWorldEdsl)
 import SolPbt.EDSL.Examples.Adoption (adoptionM1)
 import qualified SolPbt.EDSL.Examples.Bank as Bank
 import SolPbt.EDSL.Examples.Catalog (catalog)
+import SolPbt.EDSL.Examples.CoinFlip (coinFlip)
 import SolPbt.EDSL.Examples.Crowdfund (crowdfund)
 import SolPbt.EDSL.Examples.FeeVault (feeVault)
 import SolPbt.EDSL.Examples.Ledger (ledger)
@@ -81,6 +82,7 @@ examples =
       (vb, w2) <- dep alice "VulnerableBank" [] w1
       (a, w3) <- dep bob "Attacker" [address vb] w2
       pure ([b, vb, a], w3)
+  , single "CoinFlip" [B.coinFlipSource] (anyContract coinFlip) [address alice, address bob]
   ]
 
 -- | O mundo inicial: os atores com ether e os contratos implantados.

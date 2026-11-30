@@ -3,6 +3,7 @@
 Maps.v
 Syntax.v
 Values.v
+Keccak.v
 State.v
 Semantics.v
 Interp.v

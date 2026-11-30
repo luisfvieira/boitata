@@ -37,6 +37,7 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "chamadas externas: corpus e fatos de execução" extCallTests
   , testGroup "Bank (F3b: receive, chamada de baixo nível)" bankTests
   , testGroup "try, baixo nível, receive e fallback: fatos de execução" lowTryTests
+  , testGroup "CoinFlip (F11a: keccak256)" coinFlipTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -928,6 +929,60 @@ crowdfundTests =
       (Success [], a', w') -> (a', w')
       (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
     q f args = query alice a f args
+
+-- * CoinFlip (examples/CoinFlip.sol; confirmados em ExamplesF11CoinFlipTest)
+
+-- | Valores calculados com @cast keccak@ (Foundry), independentes do
+-- interpretador: o domínio é @keccak256(abi.encode(uint256(1)))@, e o
+-- compromisso, o hash do domínio, do segredo, do sal e do endereço.
+coinFlipTests :: [TestTree]
+coinFlipTests =
+  [ testCase "constante keccak256(abi.encode(1))" $
+      q "DOMAIN" [] w0 @?= Success [bytes domain]
+  , testCase "commitmentOf: keccak256(abi.encodePacked(...))" $ do
+      q "commitmentOf" [uint 7, bytes saltA, address alice] w0 @?= Success [bytes commitA]
+      q "commitmentOf" [uint 11, bytes saltB, address bob] w0 @?= Success [bytes commitB]
+      q "commitmentOf" [uint 12, bytes saltB, address bob] w0 @?= Success [bytes commitB12]
+  , testCase "commit e reveal: eventos e estado" $ do
+      let (o1, w1) = call alice a "commit" [bytes commitA] w0
+      o1 @?= Success []
+      lastEvents w1 @?= [Event a "Committed" [address alice, bytes commitA]]
+      let (o2, w2) = call alice a "reveal" [uint 7, bytes saltA] w1
+      o2 @?= Success []
+      lastEvents w2 @?= [Event a "Revealed" [address alice, uint 7]]
+      q "secrets" [address alice] w2 @?= Success [uint 7]
+      q "revealed" [address alice] w2 @?= Success [bool True]
+      query alice a "winner" [] w2 @?= Reverted (RevertCustom "Pending()" [])
+  , testCase "reveal com o sal errado ou de outro endereço" $ do
+      let (_, w1) = call alice a "commit" [bytes commitA] w0
+      query alice a "reveal" [uint 7, bytes saltB] w1
+        @?= Reverted (RevertCustom "BadReveal(address)" [address alice])
+      query bob a "reveal" [uint 7, bytes saltA] w1
+        @?= Reverted (RevertCustom "BadReveal(address)" [address bob])
+      query alice a "commit" [bytes commitA] w1 @?= Reverted (RevertError "already committed")
+      query carol a "commit" [bytes commitA] w0
+        @?= Reverted (RevertCustom "NotPlayer(address)" [address carol])
+  , testCase "vencedor pelo hash dos dois segredos" $ do
+      query alice a "winner" [] (play 11 commitB) @?= Success [address alice]
+      query alice a "winner" [] (play 12 commitB12) @?= Success [address bob]
+  ]
+  where
+    domain = 0xb10e2d527612073b26eecdfd717e6a320cf44b4afac2b0732d9fcbe2b7fa0cf6
+    saltA = 0x5a17a
+    saltB = 0x5a17b
+    commitA = 0x4760c31b285f2e7091d5e1b0464673d25ee380eeb71c8dbdd7a3f8540af983a7
+    commitB = 0xc7319d566f23473af7265c1410843137dd0211f69bae18d3c395d1dc18e972c1
+    commitB12 = 0x3f533d7c508d615deaaa485c4542acea7093270ac788b8747a6214bcb7451336
+    (a, w0) = case deploy carol "CoinFlip" [address alice, address bob] (world [coinFlip]) of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query carol a f args
+    step w (who, f, args) = case call who a f args w of
+      (Success _, w') -> w'
+      (o, _) -> error ("passo falhou: " <> renderOutcome o)
+    play sb cb = foldl step w0
+      [ (alice, "commit", [bytes commitA]), (bob, "commit", [bytes cb])
+      , (alice, "reveal", [uint 7, bytes saltA]), (bob, "reveal", [uint sb, bytes saltB]) ]
 
 -- * Vault (examples/Vault.sol; confirmados em ExamplesF3bVaultTest)
 

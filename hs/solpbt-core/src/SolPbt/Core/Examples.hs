@@ -2,8 +2,8 @@
 -- parser (F7), e as suas formas anotadas, calculadas pela elaboração extraída
 -- (ADR 0010). Cada um corresponde a um arquivo de @examples/@ conferido contra
 -- o solc pelo @scripts/check-corpus.py@, e os resultados esperados foram
--- confirmados no EVM por @tests/semantica/test/ExamplesM1.t.sol@ e
--- @ExamplesF3b.t.sol@.
+-- confirmados no EVM por @tests/semantica/test/ExamplesM1.t.sol@,
+-- @ExamplesF3b.t.sol@ e @ExamplesF11.t.sol@.
 module SolPbt.Core.Examples
   ( -- * Formas anotadas
     myTokenM1
@@ -18,6 +18,7 @@ module SolPbt.Core.Examples
   , feeVault
   , timelock
   , crowdfund
+  , coinFlip
     -- * Sintaxe concreta
   , myTokenM1Source
   , adoptionM1Source
@@ -45,13 +46,15 @@ module SolPbt.Core.Examples
   , vaultWithdraw
     -- ** receive, fallback, chamada de baixo nível e try (incremento 8b da F3b)
   , bankSource
+    -- ** keccak256 (F11a)
+  , coinFlipSource
   ) where
 
 import SolPbt.Core.Build
 import SolPbt.Core.Interp
 
 myTokenM1, adoptionM1, myTokenM1SelfTransfer, myTokenM1Unchecked, valueTypes, registry, ledger,
-  payroll, catalog, feeVault, timelock, crowdfund :: Contract
+  payroll, catalog, feeVault, timelock, crowdfund, coinFlip :: Contract
 myTokenM1 = elaborated myTokenM1Source
 adoptionM1 = elaborated adoptionM1Source
 myTokenM1SelfTransfer = elaborated myTokenM1SelfTransferSource
@@ -64,6 +67,7 @@ catalog = elaborated catalogSource
 feeVault = elaborated feeVaultSource
 timelock = elaborated timelockSource
 crowdfund = elaborated crowdfundSource
+coinFlip = elaborated coinFlipSource
 
 -- | @examples/MyTokenM1.sol@.
 myTokenM1Source :: Scontract
@@ -618,6 +622,60 @@ crowdfundSource = withModifiers
     , st "deadline" =: add timestamp (var "duration")
     , st "seed" =: msgValue
     ])))
+
+-- | @examples/CoinFlip.sol@ (ADR 0026): commit-reveal com
+-- @keccak256(abi.encodePacked(...))@, uma constante @keccak256(abi.encode(1))@
+-- e o vencedor pelo hash dos dois segredos.
+coinFlipSource :: Scontract
+coinFlipSource = withModifiers
+  [ modifier "onlyPlayer" []
+      [ ifThen (andE (ne sender (st "alice")) (ne sender (st "bob"))) [revertE "NotPlayer" [sender]]
+      , placeholder ]
+  ]
+  $ withEvents
+  [ event "Committed" [(addressT, True), (b32, False)]
+  , event "Revealed" [(addressT, True), (uint256, False)] ]
+  [ customError "NotPlayer" [addressT]
+  , customError "BadReveal" [addressT]
+  , customError "Pending" []
+  ]
+  $ contract "CoinFlip"
+  [ constant Public b32 "DOMAIN" (keccakE [lit 1])
+  , immutable Public addressT "alice" Nothing
+  , immutable Public addressT "bob" Nothing
+  , stateVar Public (mapping addressT b32) "commitments" Nothing
+  , stateVar Public (mapping addressT uint256) "secrets" Nothing
+  , stateVar Public (mapping addressT boolT) "revealed" Nothing
+  ]
+  [ fun "commitmentOf" [("secret", uint256), ("salt", b32), ("who", addressT)] [("", b32)] Public Pure
+      [ ret (keccakPackedE [var "DOMAIN", var "secret", var "salt", var "who"]) ]
+  , mods [("onlyPlayer", [])] $ fun "commit" [("c", b32)] [] External Nonpayable
+      [ requireMsg (eq (st "commitments" ! sender) (conv b32 (lit 0))) "already committed"
+      , st "commitments" ! sender =: var "c"
+      , emit "Committed" [sender, var "c"]
+      ]
+  , mods [("onlyPlayer", [])] $ fun "reveal" [("secret", uint256), ("salt", b32)] [] External Nonpayable
+      [ ifThen (ne (callE "commitmentOf" [var "secret", var "salt", sender]) (st "commitments" ! sender))
+          [revertE "BadReveal" [sender]]
+      , requireMsg (notE (st "revealed" ! sender)) "already revealed"
+      , st "secrets" ! sender =: var "secret"
+      , st "revealed" ! sender =: litBool True
+      , emit "Revealed" [sender, var "secret"]
+      ]
+  , fun "winner" [] [("", addressT)] External View
+      [ ifThen (orE (notE (st "revealed" ! st "alice")) (notE (st "revealed" ! st "bob")))
+          [revertE "Pending" []]
+      , decl uint256 "bit"
+          (modE (conv uint256 (keccakE [st "secrets" ! st "alice", st "secrets" ! st "bob"])) (lit 2))
+      , ret (cond (eq (var "bit") (lit 0)) (st "alice") (st "bob"))
+      ]
+  ]
+  (Just (ctor [("a", addressT), ("b", addressT)]
+    [ st "alice" =: var "a"
+    , st "bob" =: var "b"
+    ]))
+  where
+    b32 = bytesN 32
 
 -- | @examples/Vault.sol@ (ADR 0018): a interface @IReceiver@, o cofre e dois
 -- clientes, @Saver@ e @Attacker@. É um programa com vários contratos e uma

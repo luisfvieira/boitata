@@ -14,6 +14,7 @@ import SolPbt.EDSL (AnyContract, anyContract, compileProgram)
 import qualified SolPbt.EDSL.Examples.Adoption as Adoption
 import qualified SolPbt.EDSL.Examples.Bank as Bank
 import qualified SolPbt.EDSL.Examples.Catalog as Catalog
+import qualified SolPbt.EDSL.Examples.CoinFlip as CoinFlip
 import qualified SolPbt.EDSL.Examples.Crowdfund as Crowdfund
 import qualified SolPbt.EDSL.Examples.FeeVault as FeeVault
 import qualified SolPbt.EDSL.Examples.Ledger as Ledger
@@ -55,6 +56,7 @@ examples =
   , ("Crowdfund", [anyContract Crowdfund.crowdfund])
   , ("Vault", Vault.vaultProgram)
   , ("Bank", Bank.bankProgram)
+  , ("CoinFlip", [anyContract CoinFlip.coinFlip])
   ]
 
 goldenDir :: FilePath

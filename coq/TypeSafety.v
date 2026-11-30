@@ -15,7 +15,7 @@
     referências guardadas pelo chamador. *)
 
 From Stdlib Require Import ZArith String List Bool Lia.
-From SolPbt Require Import Maps Syntax Values State Interp Locality Typing.
+From SolPbt Require Import Maps Syntax Values Keccak State Interp Locality Typing.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -2484,7 +2484,8 @@ Section Safety.
                      |f args fd y t0 mu0 Hf Hx1 Hr Ha
                      |e1 t0 mu1 Hmo H1|s fs args mu1 Hmo Ha|et e1 mu1 Hmo H1
                      |e1 mu1 H1
-                     |e0 d f ps rs m ev args t0 mu0 Ha Hps Hrs Hev Hrs1]; simpl.
+                     |e0 d f ps rs m ev args t0 mu0 Ha Hps Hrs Hev Hrs1
+                     |p ts args mu1 Hwk Ha]; simpl.
       + split; [now apply val_ok_vtype | split; [assumption | hx]].
       + apply (Hplace F rho sg u G (EVar x) t0 MPure h0); auto. now constructor.
       + apply (Hplace F rho sg u G (EState s) (vd_type vd) MView h0); auto. now constructor.
@@ -2639,6 +2640,11 @@ Section Safety.
         all: destruct IH1 as [Hus [Hi1 Hx1]]; subst rs;
           inversion Hus as [|v t' vs' ts' Hv Hnil]; subst; inversion Hnil; subst; simpl;
           split; [exact Hv | split; [exact Hi1 | hx]].
+      + (* T-Keccak *)
+        specialize (IHl F rho sg u G args _ mu1 h0 Hwf Ha He Hx Hi) as IHa.
+        destruct (eval_l P n F rho sg args) as [[[vs|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        destruct IHa as [Hvs [Hi1 Hx1]].
+        split; [exact (keccak_abi_vt p ts vs) | split; [exact Hi1 | exact Hx1]].
     (* lugares *)
     - intros F rho sg u G e t mu h0 Hwf Ht Hp He Hx Hi.
       destruct e; try discriminate; simpl.

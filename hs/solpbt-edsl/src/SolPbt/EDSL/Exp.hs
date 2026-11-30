@@ -90,6 +90,10 @@ module SolPbt.EDSL.Exp
   , new
   , struct
   , balance
+  , keccak256
+  , keccak256Packed
+  , KeccakArgs
+  , KeccakArg
   , call
   , ext
     -- * Tradução
@@ -258,6 +262,9 @@ data Exp (ctr :: Type) (e :: Eff) (l :: Lv) (t :: Type) where
         -> Exp ctr (Join (ArgsEff tup) (FnEff m)) 'R r
   EExt :: ArgsOf ctr ps tup => Exp ctr e0 l0 (Contract d) -> Fn d ps '[r] v m -> tup
        -> Exp ctr (Join (Join e0 (ArgsEff tup)) (FnEff m)) 'R r
+  -- | @keccak256(abi.encode(...))@ ou, com 'True', @keccak256(abi.encodePacked(...))@
+  -- (ADR 0026).
+  EKeccak :: KeccakArgs ctr tup => Bool -> tup -> Exp ctr (ArgsEff tup) 'R (BytesN 32)
 
 -- | Literais numéricos (@fromInteger@) para inteiros, @bytesN@ e endereços. Um
 -- literal fora da faixa vira 'EBad' e é relatado na montagem. Os operadores
@@ -318,6 +325,51 @@ instance ( a ~ Exp ctr e1 l1 t1, b ~ Exp ctr e2 l2 t2, c ~ Exp ctr e3 l3 t3, d ~
     => ArgsOf ctr '[t1, t2, t3, t4, t5, t6] (a, b, c, d, f, g) where
   eraseArgs (x1, x2, x3, x4, x5, x6) =
     sequence [eraseP x1, eraseP x2, eraseP x3, eraseP x4, eraseP x5, eraseP x6]
+
+-- | Argumentos de @keccak256(abi.encode*(...))@: @()@, uma expressão ou uma
+-- tupla de até seis expressões de tipos valor (T-Keccak). Cada argumento sai
+-- como num contexto sem tipo esperado ('eraseE'): um literal leva o tipo
+-- explícito, então nunca recebe o tipo móvel em @abi.encode@ nem é rejeitado
+-- em @abi.encodePacked@ ([karg]).
+class KeccakArgs ctr tup where
+  eraseKeccak :: tup -> Er [Sexpr]
+
+class KeccakArg ctr a where
+  eraseKeccak1 :: a -> Er Sexpr
+
+instance (a ~ Exp ctr e l t, ValueType t) => KeccakArg ctr a where
+  eraseKeccak1 = eraseE
+
+instance KeccakArgs ctr () where
+  eraseKeccak () = pure []
+
+instance (c ~ ctr, ValueType t) => KeccakArgs ctr (Exp c e l t) where
+  eraseKeccak x = (: []) <$> eraseE x
+
+instance (KeccakArg ctr a, KeccakArg ctr b) => KeccakArgs ctr (a, b) where
+  eraseKeccak (x1, x2) = sequence [eraseKeccak1 @ctr x1, eraseKeccak1 @ctr x2]
+
+instance (KeccakArg ctr a, KeccakArg ctr b, KeccakArg ctr c) => KeccakArgs ctr (a, b, c) where
+  eraseKeccak (x1, x2, x3) =
+    sequence [eraseKeccak1 @ctr x1, eraseKeccak1 @ctr x2, eraseKeccak1 @ctr x3]
+
+instance (KeccakArg ctr a, KeccakArg ctr b, KeccakArg ctr c, KeccakArg ctr d)
+    => KeccakArgs ctr (a, b, c, d) where
+  eraseKeccak (x1, x2, x3, x4) =
+    sequence [eraseKeccak1 @ctr x1, eraseKeccak1 @ctr x2, eraseKeccak1 @ctr x3, eraseKeccak1 @ctr x4]
+
+instance (KeccakArg ctr a, KeccakArg ctr b, KeccakArg ctr c, KeccakArg ctr d, KeccakArg ctr f)
+    => KeccakArgs ctr (a, b, c, d, f) where
+  eraseKeccak (x1, x2, x3, x4, x5) =
+    sequence [ eraseKeccak1 @ctr x1, eraseKeccak1 @ctr x2, eraseKeccak1 @ctr x3
+             , eraseKeccak1 @ctr x4, eraseKeccak1 @ctr x5 ]
+
+instance ( KeccakArg ctr a, KeccakArg ctr b, KeccakArg ctr c, KeccakArg ctr d, KeccakArg ctr f
+         , KeccakArg ctr g )
+    => KeccakArgs ctr (a, b, c, d, f, g) where
+  eraseKeccak (x1, x2, x3, x4, x5, x6) =
+    sequence [ eraseKeccak1 @ctr x1, eraseKeccak1 @ctr x2, eraseKeccak1 @ctr x3
+             , eraseKeccak1 @ctr x4, eraseKeccak1 @ctr x5, eraseKeccak1 @ctr x6 ]
 
 -- | Uma chamada externa ao contrato @d@ a partir de @ctr@: para outro
 -- contrato, os tipos não têm structs nem enums ([ext_ok]).
@@ -508,6 +560,16 @@ struct :: forall s ctr tup. (SolStruct s, MemOk (Struct s), ArgsOf ctr (MemOfs (
        => tup -> Exp ctr (Join PureE (ArgsEff tup)) 'R (Mem (Struct s))
 struct = EStruct (Proxy @s)
 
+-- | @keccak256(abi.encode(args))@: o hash da codificação ABI dos argumentos,
+-- cada um numa palavra de 32 bytes (ADR 0026). O efeito é o dos argumentos:
+-- o hash de expressões constantes é uma expressão constante.
+keccak256 :: KeccakArgs ctr tup => tup -> Exp ctr (ArgsEff tup) 'R (BytesN 32)
+keccak256 = EKeccak False
+
+-- | @keccak256(abi.encodePacked(args))@: cada argumento no tamanho do seu tipo.
+keccak256Packed :: KeccakArgs ctr tup => tup -> Exp ctr (ArgsEff tup) 'R (BytesN 32)
+keccak256Packed = EKeccak True
+
 -- | @e.balance@.
 balance :: AddressLike a => Exp ctr e l a -> Exp ctr (Join e ViewE) 'R (UInt 256)
 balance = EBalance
@@ -668,6 +730,9 @@ eraseX = \case
     st <- sx target
     as <- eraseArgs @ctr @ps args
     other (SxExt st (fnName f) Nothing as)
+  EKeccak p args -> do
+    as <- eraseKeccak @ctr args
+    other (SxKeccak p as)
 
 eraseBin :: Binop -> Bool -> Bool -> Sty -> Ex -> Ex -> Ex
 eraseBin op based _isDiv ty (Ex ls lk) (Ex rs rk) =

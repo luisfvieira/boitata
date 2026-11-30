@@ -52,7 +52,10 @@ pontos difíceis da semântica, por isso entram no MiniSol (ADR~0004):
         e nomes qualificados ($D.T$);
   \item tuplas: múltiplos retornos e desestruturação;
   \item \texttt{type(T).min}/\texttt{type(T).max}, unidades de ether e de tempo, \texttt{this},
-        \texttt{address(this)}, \kw{delete} e getters públicos.
+        \texttt{address(this)}, \kw{delete} e getters públicos;
+  \item \texttt{keccak256(abi.encode(\dots))} e \texttt{keccak256(abi.encodePacked(\dots))}
+        com argumentos de tipo valor (F11a, ADR~0026: T-Keccak, E-Keccak, \rref{R-KECCAK-VALUE};
+        corpus \texttt{40-keccak}), para o \emph{commit-reveal} do estudo de caso da F11.
 \end{itemize}
 
 \subsection{Fora do MiniSol}
@@ -76,8 +79,8 @@ identificador & recurso \\
 \rdef{OUT-UDVT} & Tipos valor definidos pelo usuário (\texttt{type T is \dots}) \\
 \rdef{OUT-FIXED} & Ponto fixo (\texttt{fixed}, \texttt{ufixed}) \\
 \rdef{OUT-BYTES} & \texttt{bytes} dinâmico \\
-\rdef{OUT-ABI} & \texttt{abi.encode*}, \texttt{abi.decode} e codificação ABI em geral $\dagger$ \\
-\rdef{OUT-BUILTIN} & \texttt{keccak256}, \texttt{sha256}, \texttt{ripemd160}, \texttt{ecrecover}, \texttt{addmod}, \texttt{mulmod}, \texttt{gasleft}, \texttt{blockhash}, \texttt{blobhash}, \texttt{selfdestruct} \\
+\rdef{OUT-ABI} & \texttt{abi.encode*}, \texttt{abi.decode} e codificação ABI em geral, exceto \texttt{abi.encode} e \texttt{abi.encodePacked} dentro de \texttt{keccak256} (ADR~0026) $\dagger$ \\
+\rdef{OUT-BUILTIN} & \texttt{keccak256} de algo que não é \texttt{abi.encode(\dots)} nem \texttt{abi.encodePacked(\dots)}, \texttt{sha256}, \texttt{ripemd160}, \texttt{ecrecover}, \texttt{addmod}, \texttt{mulmod}, \texttt{gasleft}, \texttt{blockhash}, \texttt{blobhash}, \texttt{selfdestruct} \\
 \rdef{OUT-ENV} & \texttt{tx.*}, \texttt{msg.data}, \texttt{msg.sig}, \texttt{block.coinbase}, \texttt{block.gaslimit}, \texttt{block.basefee}, \texttt{block.blobbasefee}, \texttt{block.chainid}, \texttt{block.difficulty} (sinônimo obsoleto de \texttt{prevrandao}) \\
 \rdef{OUT-IMPORT} & \kw{import} (o MiniSol trabalha com um único arquivo) \\
 \rdef{OUT-FREE-FUNCTION} & Funções e constantes de nível de arquivo \\
@@ -125,10 +128,11 @@ identificador & recurso \\
         \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
         (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os
         contratos sob teste, já que \texttt{new C()} está fora, são decididas na F8.
-  \item \textbf{F11.} O BlackJack com \emph{commit-reveal} precisa de
-        \texttt{keccak256(abi.encodePacked(\dots))} (\rref{OUT-BUILTIN}, \rref{OUT-ABI}).
-        Antes da F11, uma decisão nova deve definir um \texttt{keccak256} restrito a tipos
-        valor.
+  \item \textbf{F11} (resolvido na F11a, ADR~0026). O BlackJack com \emph{commit-reveal}
+        precisa de \texttt{keccak256(abi.encodePacked(\dots))}: o MiniSol aceita
+        \texttt{keccak256(abi.encode(\dots))} e \texttt{keccak256(abi.encodePacked(\dots))}
+        com argumentos de tipo valor (\rref{R-KECCAK-VALUE}), com o Keccak-256 escrito em Rocq
+        (\texttt{coq/Keccak.v}).
   \item \textbf{F9.} O teste diferencial compila cada programa com os dois geradores (legado e
         via-IR) e verifica o princípio P1.
 \end{itemize}

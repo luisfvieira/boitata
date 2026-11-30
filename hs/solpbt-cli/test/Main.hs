@@ -64,7 +64,7 @@ goldenTests = testGroup "golden"
         , "FALHOU  Average"
         , "FALHOU  Auction"
         , "ERRO    examples/MyToken.sol:7:5: not yet supported"
-        , "resumo: 18 passaram, 4 falharam, 1 com erro (20 arquivos)" ]
+        , "resumo: 19 passaram, 4 falharam, 1 com erro (21 arquivos)" ]
   , testCase "sem falhas nem erros, a saída é 0" $ do
       (code, _) <- cli ["test", "tests/pbt/BankSolvency.sol", "--contract", "BankSolvencyTest[IBank=Bank]", "--seed", "2", "--runs", "50"]
       code @?= ExitSuccess

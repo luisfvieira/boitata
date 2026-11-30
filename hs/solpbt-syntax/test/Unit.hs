@@ -60,6 +60,8 @@ unitTests = testGroup "casos pequenos"
       ex (SxBalance (SxEnv EvThis)) @?= "address(this).balance"
       ex (SxExt (SxConv (SyNamed "I") a) "f" (Just (n 1)) [b, c]) @?= "I(a).f{value: 1}(b, c)"
       ex (SxIndex (SxBin BAdd a b) c) @?= "(a + b)[c]"
+      ex (SxKeccak False [a, n 1]) @?= "keccak256(abi.encode(a, 1))"
+      ex (SxIndex (SxKeccak True []) (n 0)) @?= "keccak256(abi.encodePacked())[0]"
   , testCase "literais e conversões" $ do
       ex (SxHex 1 8) @?= "0x00000001"
       ex (SxHex 0xab 2) @?= "0xab"

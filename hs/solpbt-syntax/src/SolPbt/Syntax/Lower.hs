@@ -335,7 +335,7 @@ lowerCall f opts args = do
   structs <- asks envStructs
   let noOpts = unless (null opts) $ syntaxL "call options (`{value: ...}`) are only allowed in external calls"
   case f of
-    EMember (EId "abi") _ -> outL "OUT-ABI" "ABI encoding (`abi`)"
+    EMember (EId "abi") _ -> outL "OUT-ABI" "ABI encoding (`abi`) outside `keccak256(abi.encode*(...))`"
     EMember _ "call" -> restrictL "R-CALL"
       "low-level calls are only allowed as statements or in `(bool ok, ) = a.call{value: v}(\"\")`"
     EMember _ m | m `elem` ["delegatecall", "staticcall"] ->
@@ -354,6 +354,16 @@ lowerCall f opts args = do
       noOpts
       as <- positional args
       SxConv (SyNamed x) <$> (one ("the conversion `" <> T.pack x <> "(...)`") as >>= lowerE)
+    -- keccak256 só sobre abi.encode e abi.encodePacked (ADR 0026).
+    EId "keccak256" -> do
+      noOpts
+      a <- positional args >>= one "`keccak256(...)`"
+      case a of
+        ECall (EMember (EId "abi") enc) [] (Positional es)
+          | enc `elem` ["encode", "encodePacked"] ->
+              SxKeccak (enc == "encodePacked") <$> mapM lowerE es
+        _ -> outL "OUT-BUILTIN"
+          "`keccak256` of anything but `abi.encode(...)` or `abi.encodePacked(...)`"
     EId x | x `Set.member` builtinFunctions -> outL "OUT-BUILTIN" ("the builtin `" <> T.pack x <> "`")
           | x `elem` ["require", "assert", "revert"] -> syntaxL ("`" <> T.pack x <> "` is a statement")
           | x `Set.member` predefinedNames -> lowerName x
