@@ -47,25 +47,66 @@ loadProgram file src = do
     Nothing -> Left (typeError p)
 
 -- | A elaboração extraída não diz o motivo; algumas formas comuns que ela
--- rejeita ganham uma dica.
+-- rejeita ganham uma dica, com o identificador da restrição quando há um.
 typeError :: Sprogram -> Diagnostic
 typeError p = Diagnostic Nothing KType code (T.intercalate " " ("the program is rejected by the type checker" : notes))
   where
     hints = nub (concatMap hint (concatMap progExprs p) <> concatMap stmtHint (concatMap progStmts p))
-    code = case hints of
-      (c, _) : _ -> Just c
+    code = case [c | (Just c, _) <- hints] of
+      c : _ -> Just c
       [] -> Nothing
-    notes = map (\(c, m) -> "(" <> m <> ": " <> c <> ")") hints
+    notes = map (\(c, m) -> "(" <> m <> maybe "" (": " <>) c <> ")") hints
     addrMember = "if the target is an address, `send`, `transfer`, `code` and `codehash` are not in MiniSol; use `a.call{value: v}(\"\")`"
     hint = \case
-      SxField _ m | m `elem` ["code", "codehash"] -> [("OUT-ADDRESS-MEMBER", T.pack addrMember)]
-      SxExt _ m _ _ | m `elem` ["send", "transfer"] -> [("OUT-ADDRESS-MEMBER", T.pack addrMember)]
+      SxField _ m | m `elem` ["code", "codehash"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
+      SxExt _ m _ _ | m `elem` ["send", "transfer"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
                     | m `elem` ["push", "pop"] ->
-                        [("R-PUSH", "`push` and `pop` are statements, and the value of `push()` is not used")]
+                        [(Just "R-PUSH", "`push` and `pop` are statements, and the value of `push()` is not used")]
+      SxKeccak packed as ->
+        [ (Just "R-KECCAK-VALUE", "the arguments of `abi.encode` and `abi.encodePacked` in `keccak256` have value types; structs and arrays are not accepted")
+        | any (refArg p) as ]
+          <> [ (Nothing, "a literal in `abi.encodePacked` has no type; convert it, as in `uint256(1)`")
+             | packed, any literalExpr as ]
+          <> [ (Nothing, "a literal in `abi.encode` must fit in 256 bits")
+             | not packed, any (\case SxNum z -> z >= 2 ^ (256 :: Int); _ -> False) as ]
       _ -> []
     stmtHint = \case
-      SsExt _ m _ _ | m `elem` ["send", "transfer"] -> [("OUT-ADDRESS-MEMBER", T.pack addrMember)]
+      SsExt _ m _ _ | m `elem` ["send", "transfer"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
       _ -> []
+
+-- | Uma expressão só de literais e operadores (sem tipo em @abi.encodePacked@).
+literalExpr :: Sexpr -> Bool
+literalExpr = \case
+  SxNum _ -> True
+  SxHex _ _ -> True
+  SxUn _ a -> literalExpr a
+  SxBin _ a b -> literalExpr a && literalExpr b
+  _ -> False
+
+-- | Um argumento de @keccak256@ de tipo referência, pelo que se vê na forma
+-- concreta: uma construção de struct ou um nome declarado em algum lugar do
+-- programa com um tipo referência (R-KECCAK-VALUE).
+refArg :: Sprogram -> Sexpr -> Bool
+refArg p = \case
+  SxCall f _ -> f `elem` structs
+  SxName x -> x `elem` refNames
+  _ -> False
+  where
+    structs = [n | c <- p, MkSContract _ sts _ _ _ _ _ _ _ _ _ _ <- [c], MkSStruct n _ <- sts]
+    refTy = \case
+      SyMapping _ _ -> True
+      SyArray _ _ -> True
+      SyDArray _ -> True
+      SyMem _ -> True
+      SyNamed n -> n `elem` structs
+      _ -> False
+    refNames = [x | (x, t) <- concatMap decls p, refTy t]
+    decls c@(MkSContract _ _ _ vars funs ctor _ _ mods _ recv fb) =
+      [(x, t) | MkSVar x t _ _ _ <- vars]
+        <> concat [ps <> rs | MkSFun _ ps rs _ _ _ _ <- funs <> maybe [] pure recv <> maybe [] pure fb]
+        <> maybe [] (\(MkSCtor ps _ _ _) -> ps) ctor
+        <> concat [ps | MkSMod _ ps _ <- mods]
+        <> [(x, t) | SsDecl t x _ <- progStmts c]
 
 -- * Travessias
 
@@ -142,6 +183,7 @@ subExprs e = e : concatMap subExprs (children e)
       SxPayable a -> [a]
       SxBalance a -> [a]
       SxExt a _ v as -> a : maybe [] pure v <> as
+      SxKeccak _ as -> as
       _ -> []
 
 -- * Forma canônica
@@ -215,4 +257,5 @@ canonical = map contract
       SxPayable a -> SxPayable (ex a)
       SxBalance a -> SxBalance (ex a)
       SxExt a f v as -> SxExt (ex a) f (fmap ex v) (map ex as)
+      SxKeccak p as -> SxKeccak p (map ex as)
       e -> e

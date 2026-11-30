@@ -227,6 +227,8 @@ exprBody = \case
   SxBalance e -> expr pPostfix e <> ".balance"
   SxThis -> "this"
   SxExt e0 f ev args -> extCall e0 f ev args
+  SxKeccak p args ->
+    "keccak256" <> parens ("abi." <> (if p then "encodePacked" else "encode") <> args' args)
   where
     pad n s = replicate (n - length s) '0' <> s
 

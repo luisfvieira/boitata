@@ -137,6 +137,10 @@ Fixpoint gen_expr (G0 : list (ident * ty)) (u : bool) (calls : bool) (t : ty) (d
         freq_ (lit_of t)
           [ (2, oneOf_ (lit_of t) leaves)
           ; (2, e <- sub b2 d' ;; i <- sub u8 d' ;; ret (EByteAt 2 e (EConv u8 u256 i)))
+            (** Um byte de [keccak256(abi.encode*(...))] (ADR 0026). *)
+          ; (1, p <- arbitrary ;; a <- sub u8 d' ;; b <- sub i8 d' ;; c <- sub b2 d' ;;
+                i <- sub u8 d' ;;
+                ret (EByteAt 32 (EKeccak p [u8; i8; b2] [a; b; c]) (EConv u8 u256 i)))
           ; (1, e <- sub u8 d' ;; ret (EConv u8 b1 e))
           ; (1, e <- sub b2 d' ;; ret (EConv b2 b1 e))
           ; shift ; bitw ; bnot ; cond ]

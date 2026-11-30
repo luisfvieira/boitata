@@ -38,8 +38,20 @@ $\theta$, no lugar $\lambda$, de tipo $\pi$:
 \\
 \inferrule*[right=S-Atr]{\Phi \vdash \langle e{:}\theta \mid \rho, \Sigma \rangle \Downarrow \langle v \mid \Sigma_1 \rangle \\ \Phi \vdash \langle \mathit{lv}{:}\pi \mid \rho, \Sigma_1 \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma_2 \rangle \\ (\rho', \Sigma_3) = \mathsf{grava}(\lambda, \theta, \pi, v, \rho, \Sigma_2)}{\Phi; \Psi \vdash \langle \mathit{lv} := e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma_3 \rangle}
 \\
+\inferrule*[right=S-AtrOp]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle v_2 \mid \Sigma_1 \rangle \\ \Phi \vdash \langle \mathit{lv}{:}\tau \mid \rho, \Sigma_1 \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma_2 \rangle \\ v = \mathsf{op}_{\mathsf{m}}(\oplus, \tau, \mathsf{carrega}(\tau, \lambda, \rho, \Sigma_2), v_2) \\ (\rho', \Sigma_3) = \mathsf{grava}(\lambda, \tau, \tau, v, \rho, \Sigma_2)}{\Phi; \Psi \vdash \langle \mathit{lv} \mathrel{\oplus{=}} e \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma_3 \rangle}
+\\
 \inferrule*[right=S-DeclTup]{\Phi \vdash \langle e \mid \rho, \Sigma \rangle \Downarrow \langle (v_1, \dots, v_n) \mid \Sigma_0 \rangle \\ d_i = (\pi_i, x_i) \Rightarrow (v'_i, \Sigma_i) = \mathsf{passa}(\theta_i, \pi_i, v_i, \Sigma_{i-1})}{\Phi; \Psi \vdash \langle \sx{decltup}(d^{?}_1, \dots, d^{?}_n;\, e) \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho[x_i \mapsto v'_i]_{d_i \neq \cdot}, \Sigma_n \rangle}
 \end{mathpar}
+
+\noindent Em S-AtrOp (ADR~0027), $\oplus$ é a operação anotada com o tipo $\tau$ e o modo
+$\mathsf{m}$ de $\mathit{lv} \oplus e$. O lado direito $e$ é avaliado antes do lugar, que é
+avaliado uma vez só, e só então o lugar é lido, operado e gravado, como nos dois geradores
+[Compound: \texttt{test\_rhsBeforePlace}, \texttt{test\_placeOnce}]. Se $e$ e o lugar
+falhariam, vale a falha de $e$: em \texttt{m[this.k()] += 30 ** p}, com \texttt{k} revertendo
+e \texttt{30 ** p} transbordando, o revert é $\sx{Panic}(\texttt{0x11})$. A forma
+$\mathit{lv} := \mathit{lv} \oplus e$, que avaliaria primeiro o lugar dentro de
+$\mathit{lv} \oplus e$, relataria a falha do lugar. Uma falha da operação reverte depois do
+lugar, e a gravação em modo estático, depois da operação.
 
 \noindent S-Decl0 cobre declarações sem inicializador: tipos valor recebem o padrão, e tipos em
 memory recebem um objeto novo zerado [Memory: \texttt{test\_defaults}]. Ponteiros de storage

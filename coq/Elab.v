@@ -512,7 +512,8 @@ Fixpoint ceval (e : expr) : option Z :=
 
 (** R-CONST-EVAL, segunda parte (ADR 0024). Com um divisor constante
     ([spure]: literais, constantes, operadores, conversões, [?:],
-    [type(T).min/max] e valores de enum, sem variáveis nem chamadas), o solc
+    [type(T).min/max], valores de enum e [keccak256] de expressões assim, sem
+    variáveis nem chamadas), o solc
     avalia toda subexpressão maximal do dividendo formada só por literais,
     constantes e operadores ([evaluable]), em qualquer lugar dele: sob
     conversões, [?:], índices e argumentos de chamadas e ao lado de variáveis
@@ -522,7 +523,8 @@ Fixpoint ceval (e : expr) : option Z :=
     CI)] é aceito), nem uma constante cujo inicializador não é avaliável. O
     programa é rejeitado se algum resultado não cabe no seu tipo
     ([type/constant-arith-error-dividend], [type/constant-arith-error-divisor],
-    [accept/38-constant-eval-scope]). *)
+    [accept/38-constant-eval-scope], [type/constant-arith-error-keccak-divisor],
+    [type/constant-arith-error-keccak-arg]). *)
 Inductive cval : Type :=
 | CErr                          (** erro aritmético: o solc rejeita o programa *)
 | CUnk                          (** sem valor nessa avaliação *)
@@ -589,7 +591,7 @@ Fixpoint sub_eval (e : sexpr) : bool :=
     | SxBalance e1 => sub_eval e1
     | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 => sub_eval e1 && sub_eval e2
     | SxCond e0 e1 e2 => sub_eval e0 && sub_eval e1 && sub_eval e2
-    | SxCall _ args => all args
+    | SxCall _ args | SxKeccak _ args => all args
     | SxExt e0 _ ev args =>
         sub_eval e0 && match ev with Some v => sub_eval v | None => true end && all args
     end.
@@ -600,6 +602,7 @@ Fixpoint spure (e : sexpr) : bool :=
   | SxUn _ e1 | SxConv _ e1 => spure e1
   | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 => spure e1 && spure e2
   | SxCond e0 e1 e2 => spure e0 && spure e1 && spure e2
+  | SxKeccak _ args => forallb spure args
   | _ => false
   end.
 
@@ -616,6 +619,22 @@ Definition div_ok (op : binop) (e1 e2 : sexpr) (r : eres) : bool :=
           then sub_eval e1 && match seval e1 with CVal _ _ => sub_eval e2 | _ => true end
           else true)
   | _ => true
+  end.
+
+(** Um argumento de [abi.encode] ([packed = false]) ou de [abi.encodePacked]
+    ([packed = true]) dentro de [keccak256] (ADR 0026): uma expressão de tipo
+    valor fica com o seu tipo; um literal (ou expressão literal) tem o tipo
+    móvel em [abi.encode] e é rejeitado em [abi.encodePacked], como no solc
+    ([type/keccak-packed-literal]). *)
+Definition karg (packed : bool) (r : eres) : option (ty * expr) :=
+  match r with
+  | RLit z h =>
+      if packed then None
+      else match mob_lit z with
+           | Some t => match coerce r t with Some e => Some (t, e) | None => None end
+           | None => None
+           end
+  | RExp t e => if wf_vty t then Some (t, e) else None
   end.
 
 (** ** Relação de elaboração de expressões: [elab_e D C unck Γ e r μ]
@@ -797,6 +816,10 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     elab_e D C u G (SxExt e0 f (Some e1) args)
       (RExp t (EExt e0' f ps rs Payable (Some e1') args'))
       (mut_join (mut_join mu0 (mut_join mu1 mua)) (mut_of Payable))
+(** T-Keccak (ADR 0026): os tipos dos argumentos são os de [karg]. *)
+| EL_Keccak : forall p args ts args' mu,
+    elab_ks D C u G p args ts args' mu ->
+    elab_e D C u G (SxKeccak p args) (RExp (TBytes 32) (EKeccak p ts args')) mu
 
 (** Argumentos convertidos para os tipos dos parâmetros ([θ ⊳ π]). *)
 with elab_as (D : scontract) (C : contract) (u : bool) (G : tenv)
@@ -806,11 +829,22 @@ with elab_as (D : scontract) (C : contract) (u : bool) (G : tenv)
     elab_e D C u G e r mu1 ->
     coerce_pass r t = Some e' ->
     elab_as D C u G es ts es' mu2 ->
-    elab_as D C u G (e :: es) (t :: ts) (e' :: es') (mut_join mu1 mu2).
+    elab_as D C u G (e :: es) (t :: ts) (e' :: es') (mut_join mu1 mu2)
+
+(** Argumentos de [keccak256(abi.encode*(...))], com os seus tipos. *)
+with elab_ks (D : scontract) (C : contract) (u : bool) (G : tenv)
+  : bool -> list sexpr -> list ty -> list expr -> mut -> Prop :=
+| ELK_Nil : forall p, elab_ks D C u G p [] [] [] MPure
+| ELK_Cons : forall p e es r t e' ts es' mu1 mu2,
+    elab_e D C u G e r mu1 ->
+    karg p r = Some (t, e') ->
+    elab_ks D C u G p es ts es' mu2 ->
+    elab_ks D C u G p (e :: es) (t :: ts) (e' :: es') (mut_join mu1 mu2).
 
 Scheme elab_e_mut := Induction for elab_e Sort Prop
-with elab_as_mut := Induction for elab_as Sort Prop.
-Combined Scheme elab_mutind from elab_e_mut, elab_as_mut.
+with elab_as_mut := Induction for elab_as Sort Prop
+with elab_ks_mut := Induction for elab_ks Sort Prop.
+Combined Scheme elab_mutind from elab_e_mut, elab_as_mut, elab_ks_mut.
 
 (** Elaboração de uma expressão num contexto que espera o tipo [τ]. *)
 Definition elab_to_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty)
@@ -881,10 +915,12 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_e D C (k_unck k) G lv (RExp t lv') mu ->
     elab_store_rel D C (k_unck k) G e t e' ->
     elab_s D C k G (SsAssign lv e) (SAssign lv' e') G
-| ES_OpAssign : forall k G op lv e lv' t mu e',
+(** [lv op= e] (ADR 0027): elaborado como [lv op e] no tipo de [lv], e a
+    operação anotada vai para [SOpAssign], que avalia [e] antes do lugar. *)
+| ES_OpAssign : forall k G op lv e lv' t mu op' t' m l e2,
     elab_e D C (k_unck k) G lv (RExp t lv') mu ->
-    elab_to_rel D C (k_unck k) G (SxBin op lv e) t e' ->
-    elab_s D C k G (SsOpAssign op lv e) (SAssign lv' e') G
+    elab_to_rel D C (k_unck k) G (SxBin op lv e) t (EBin op' t' m l e2) ->
+    elab_s D C k G (SsOpAssign op lv e) (SOpAssign op' t' m l e2) G
 | ES_Call : forall k G f args fd args' mu,
     find_fun (c_funs C) f = Some fd ->
     elab_as D C (k_unck k) G args (map snd (fd_params fd)) args' mu ->
@@ -1226,6 +1262,21 @@ Fixpoint elab_args (f : sexpr -> option (eres * mut)) (es : list sexpr) (ts : li
   | _, _ => None
   end.
 
+Fixpoint elab_kargs (f : sexpr -> option (eres * mut)) (p : bool) (es : list sexpr)
+    : option (list ty * list expr * mut) :=
+  match es with
+  | [] => Some ([], [], MPure)
+  | e :: es' =>
+      match f e, elab_kargs f p es' with
+      | Some (r, mu1), Some (ts, es'', mu2) =>
+          match karg p r with
+          | Some (t, e') => Some (t :: ts, e' :: es'', mut_join mu1 mu2)
+          | None => None
+          end
+      | _, _ => None
+      end
+  end.
+
 (** Acesso ao campo [fl] de uma expressão de tipo [t] (struct). *)
 Definition elab_field (D : scontract) (t : ty) (e1 : expr) (mu : mut) (fl : ident)
   : option (eres * mut) :=
@@ -1442,6 +1493,11 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
           end
       | _ => None
       end
+  | SxKeccak p args =>
+      match elab_kargs (elab_exp D C u G) p args with
+      | Some (ts, args', mu) => Some (RExp (TBytes 32) (EKeccak p ts args'), mu)
+      | None => None
+      end
   end.
 
 Definition elab_to (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr) (t : ty) : option expr :=
@@ -1457,11 +1513,15 @@ Definition elab_assign (D : scontract) (C : contract) (u : bool) (G : tenv) (lv 
   | _ => None
   end.
 
-(** [lv op= e] só se aplica a tipos valor: [coerce]. *)
+(** [lv op= e] só se aplica a tipos valor: [coerce]. A operação elaborada é
+    sempre um [EBin] com [lv] à esquerda (ADR 0027). *)
 Definition elab_opassign (D : scontract) (C : contract) (u : bool) (G : tenv) (op : binop) (lv e : sexpr) : option stmt :=
   match elab_exp D C u G lv with
   | Some (RExp t lv', _) =>
-      match elab_to D C u G (SxBin op lv e) t with Some e' => Some (SAssign lv' e') | None => None end
+      match elab_to D C u G (SxBin op lv e) t with
+      | Some (EBin op' t' m l e2) => Some (SOpAssign op' t' m l e2)
+      | _ => None
+      end
   | _ => None
   end.
 
@@ -1865,6 +1925,7 @@ Fixpoint inline_e (fuel : nat) (ds : list (ident * (sty * sexpr))) (e : sexpr) {
                     | Some e1 => let* e1' := go e1 in Some (Some e1')
                     end in
         let* args' := map_opt go args in Some (SxExt e0' f ev' args')
+    | SxKeccak p args => let* args' := map_opt go args in Some (SxKeccak p args')
     end
   in go e.
 
@@ -1997,6 +2058,7 @@ Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
   | SxExt e0 f ev args =>
       SxExt (rn_e r e0) f (match ev with Some e1 => Some (rn_e r e1) | None => None end)
         (map (rn_e r) args)
+  | SxKeccak p args => SxKeccak p (map (rn_e r) args)
   end.
 
 Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
@@ -2097,7 +2159,9 @@ Definition prep (c : scontract) : option scontract :=
           (sc_iface c) rv fb).
 
 (** Expressões constantes: literais, outras constantes, operadores,
-    conversões, [?:], índices de [bytesM], [E.V] e [type(T).min/max]. *)
+    conversões, [?:], índices de [bytesM], [E.V], [type(T).min/max] e
+    [keccak256] de expressões constantes ([accept/40-keccak],
+    [type/constant-keccak-runtime]). *)
 Fixpoint const_expr (c : scontract) (e : sexpr) : bool :=
   match e with
   | SxBool _ | SxNum _ | SxHex _ _ | SxMin _ | SxMax _ | SxEnumVal _ _ => true
@@ -2106,6 +2170,7 @@ Fixpoint const_expr (c : scontract) (e : sexpr) : bool :=
   | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 =>
       const_expr c e1 && const_expr c e2
   | SxCond e0 e1 e2 => const_expr c e0 && const_expr c e1 && const_expr c e2
+  | SxKeccak _ args => forallb (const_expr c) args
   | _ => false
   end.
 
@@ -2172,6 +2237,20 @@ Proof.
     destruct (elab_exp D C u G e) as [[r mu1]|] eqn:E1; [|discriminate].
     destruct (elab_args (elab_exp D C u G) es ts) as [[es'' mu2]|] eqn:E2; [|discriminate].
     destruct (coerce_pass r t) eqn:Ec; [|discriminate]. some_inv.
+    econstructor; eauto.
+Qed.
+
+Lemma elab_kargs_sound : forall D C u G p es ts es' mu,
+  Forall (fun e => forall r mu, elab_exp D C u G e = Some (r, mu) -> elab_e D C u G e r mu) es ->
+  elab_kargs (elab_exp D C u G) p es = Some (ts, es', mu) -> elab_ks D C u G p es ts es' mu.
+Proof.
+  intros D C u G p es. induction es as [|e es IH]; intros ts es' mu HF H; simpl in H.
+  - some_inv. constructor.
+  - inversion HF; subst.
+    destruct (elab_exp D C u G e) as [[r mu1]|] eqn:E1; [|discriminate].
+    destruct (elab_kargs (elab_exp D C u G) p es) as [[[ts' es''] mu2]|] eqn:E2;
+      [|discriminate].
+    destruct (karg p r) as [[t e']|] eqn:Ek; [|discriminate]. some_inv.
     econstructor; eauto.
 Qed.
 
@@ -2273,12 +2352,17 @@ Proof.
       eapply EL_ExtV; eauto using elab_args_sound.
     + destruct rs as [|t [|]]; try discriminate. some_inv.
       eapply EL_Ext; eauto using elab_args_sound.
+  - destruct (elab_kargs (elab_exp D C u G) p args) as [[[ts args'] mu]|] eqn:Ea;
+      [|discriminate].
+    some_inv. constructor. apply elab_kargs_sound; [exact IHargs | exact Ea].
 Qed.
 
 Theorem elab_exp_complete : forall D C u G,
   (forall e r mu, elab_e D C u G e r mu -> elab_exp D C u G e = Some (r, mu)) /\
   (forall es ts es' mu, elab_as D C u G es ts es' mu ->
-     elab_args (elab_exp D C u G) es ts = Some (es', mu)).
+     elab_args (elab_exp D C u G) es ts = Some (es', mu)) /\
+  (forall p es ts es' mu, elab_ks D C u G p es ts es' mu ->
+     elab_kargs (elab_exp D C u G) p es = Some (ts, es', mu)).
 Proof.
   intros D C u G. apply elab_mutind; intros; simpl; try unfold elab_field;
     repeat match goal with
@@ -2354,13 +2438,18 @@ Qed.
 
 Lemma elab_opassign_sound : forall D C u G op lv e s,
   elab_opassign D C u G op lv e = Some s ->
-  exists t lv' mu e', s = SAssign lv' e' /\ elab_e D C u G lv (RExp t lv') mu /\
-                      elab_to_rel D C u G (SxBin op lv e) t e'.
+  exists t lv' mu op' t' m l e2, s = SOpAssign op' t' m l e2 /\ elab_e D C u G lv (RExp t lv') mu /\
+                      elab_to_rel D C u G (SxBin op lv e) t (EBin op' t' m l e2).
 Proof.
   unfold elab_opassign. intros D C u G op lv e s H.
   destruct (elab_exp D C u G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
-  destruct (elab_to D C u G (SxBin op lv e) t) as [e'|] eqn:E2; [|discriminate]. some_inv.
-  exists t, lv', mu, e'. split; [reflexivity|]. split.
+  destruct (elab_to D C u G (SxBin op lv e) t) as [e'|] eqn:E2; [|discriminate].
+  destruct e'; try discriminate. some_inv.
+  match goal with
+  | H : elab_to _ _ _ _ _ _ = Some (EBin ?o ?tt ?mm ?ll ?ee) |- _ =>
+      exists t, lv', mu, o, tt, mm, ll, ee
+  end.
+  split; [reflexivity|]. split.
   - now apply elab_exp_sound.
   - now apply elab_to_correct.
 Qed.
@@ -2410,7 +2499,8 @@ Proof.
     apply elab_assign_sound in E as (t & lv' & mu & e' & -> & H1 & H2). econstructor; eauto.
   - destruct (elab_opassign D C (k_unck k) G op lv e) eqn:E; [|discriminate].
     some_inv.
-    apply elab_opassign_sound in E as (t & lv' & mu & e' & -> & H1 & H2). econstructor; eauto.
+    apply elab_opassign_sound in E as (t & lv' & mu & op' & t' & m & l & e2 & -> & H1 & H2).
+    econstructor; eauto.
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
     destruct (elab_args (elab_exp D C (k_unck k) G) args (map snd (fd_params fd)))
       as [[args' mu]|] eqn:Ea; [|discriminate].
@@ -2963,9 +3053,24 @@ Proof.
     apply T_Conv; auto.
 Qed.
 
+Lemma karg_typed : forall C u G p r mu t e,
+  typed_res C u G r mu -> karg p r = Some (t, e) -> has_type C u G e t mu /\ wf_vty t = true.
+Proof.
+  intros C u G p [z h|t0 e0] mu t e Hr H; unfold karg in H.
+  - destruct p; [discriminate|].
+    destruct (mob_lit z) as [t1|]; [|discriminate].
+    destruct (coerce (RLit z h) t1) as [e1|] eqn:Ec; [|discriminate]. injection H as <- <-.
+    split; [eapply coerce_typed; eauto|].
+    unfold coerce in Ec. destruct (wf_vty t1); [reflexivity | simpl in Ec; discriminate].
+  - destruct (wf_vty t0) eqn:Hw; [|discriminate]. injection H as <- <-.
+    split; [exact Hr | exact Hw].
+Qed.
+
 Theorem elab_typed_mut : forall D C u G,
   (forall e r mu, elab_e D C u G e r mu -> typed_res C u G r mu) /\
-  (forall es ts es' mu, elab_as D C u G es ts es' mu -> args_typed C u G es' ts mu).
+  (forall es ts es' mu, elab_as D C u G es ts es' mu -> args_typed C u G es' ts mu) /\
+  (forall p es ts es' mu, elab_ks D C u G p es ts es' mu ->
+     args_typed C u G es' ts mu /\ forallb wf_vty ts = true).
 Proof.
   intros D C u G. apply elab_mutind; intros; simpl.
   - now constructor.
@@ -3005,8 +3110,15 @@ Proof.
       apply andb_true_iff in Hk as [_ Hp] end.
     eapply T_Ext; [| exact Hp | exact Hr | right; reflexivity | reflexivity].
     constructor; [exact H|]. constructor; [eapply coerce_typed; eauto | assumption].
+  - destruct H as [Ha Hw]. now apply T_Keccak.
   - constructor.
   - constructor; [eapply coerce_pass_typed; eauto | auto].
+  - split; [constructor | reflexivity].
+  - match goal with
+    | Hr : typed_res _ _ _ ?r _, Hk : karg _ ?r = Some _, Hs : args_typed _ _ _ _ _ _ /\ _ |- _ =>
+        destruct Hs as [Ha Hw]; destruct (karg_typed _ _ _ _ _ _ _ _ Hr Hk) as [Ht Hwt]
+    end.
+    split; [constructor; assumption | simpl; rewrite Hwt; exact Hw].
 Qed.
 
 Theorem elab_exp_typed : forall D C u G e t e' mu,

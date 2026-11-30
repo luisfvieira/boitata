@@ -23,7 +23,7 @@
     - [exec_tx sg t res sg']         transações. *)
 
 From Stdlib Require Import ZArith String List Bool.
-From SolPbt Require Import Maps Syntax Values State.
+From SolPbt Require Import Maps Syntax Values Keccak State.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -194,6 +194,14 @@ Inductive eval_expr
     ext_call F rho sg e0 f ps rs m ev args r sg1 ->
     cres_err r = Some err ->
     eval_expr F rho sg (EExt e0 f ps rs m ev args) (XRev err) sg1
+(** E-Keccak (ADR 0026): os argumentos da esquerda para a direita, depois o
+    hash da codificação deles [Keccak: test_keccakValues]. *)
+| E_Keccak : forall F rho sg p ts args vs sg1,
+    eval_list F rho sg args (XOk vs) sg1 ->
+    eval_expr F rho sg (EKeccak p ts args) (XOk (VInt (keccak_abi p ts vs))) sg1
+| E_KeccakRev : forall F rho sg p ts args err sg1,
+    eval_list F rho sg args (XRev err) sg1 ->
+    eval_expr F rho sg (EKeccak p ts args) (XRev err) sg1
 
 with eval_place
   : frame -> locals -> mstate -> expr -> xres place -> mstate -> Prop :=
@@ -328,6 +336,38 @@ with exec_stmt
     eval_expr F rho sg e (XOk v) sg1 ->
     eval_place F rho sg1 lv (XRev err) sg2 ->
     exec_stmt F ys rho sg (SAssign lv e) (ORev err) rho sg2
+(** [lv op= e] (ADR 0027): [e] primeiro, depois o lugar [lv] (uma vez), a
+    leitura dele, a operação e a gravação. Os dois geradores do solc avaliam
+    nessa ordem, então uma falha em [e] vem antes de uma falha no lugar
+    [Compound: test_rhsBeforePlace, test_placeOnce]. *)
+| S_OpAssign : forall F ys rho sg op t m lv e v2 sg1 l sg2 v1 v rho' sg3,
+    eval_expr F rho sg e (XOk v2) sg1 ->
+    eval_place F rho sg1 lv (XOk l) sg2 ->
+    load F rho sg2 l = Some v1 ->
+    eval_binop op t m v1 v2 = Some (XOk v) ->
+    static_block F l = false ->
+    store F rho sg2 l v = Some (rho', sg3) ->
+    exec_stmt F ys rho sg (SOpAssign op t m lv e) ONorm rho' sg3
+| S_OpAssignStatic : forall F ys rho sg op t m lv e v2 sg1 l sg2 v1 v,
+    eval_expr F rho sg e (XOk v2) sg1 ->
+    eval_place F rho sg1 lv (XOk l) sg2 ->
+    load F rho sg2 l = Some v1 ->
+    eval_binop op t m v1 v2 = Some (XOk v) ->
+    static_block F l = true ->
+    exec_stmt F ys rho sg (SOpAssign op t m lv e) (ORev RNone) rho sg2
+| S_OpAssignOp : forall F ys rho sg op t m lv e v2 sg1 l sg2 v1 err,
+    eval_expr F rho sg e (XOk v2) sg1 ->
+    eval_place F rho sg1 lv (XOk l) sg2 ->
+    load F rho sg2 l = Some v1 ->
+    eval_binop op t m v1 v2 = Some (XRev err) ->
+    exec_stmt F ys rho sg (SOpAssign op t m lv e) (ORev err) rho sg2
+| S_OpAssignRev1 : forall F ys rho sg op t m lv e err sg1,
+    eval_expr F rho sg e (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SOpAssign op t m lv e) (ORev err) rho sg1
+| S_OpAssignRev2 : forall F ys rho sg op t m lv e v2 sg1 err sg2,
+    eval_expr F rho sg e (XOk v2) sg1 ->
+    eval_place F rho sg1 lv (XRev err) sg2 ->
+    exec_stmt F ys rho sg (SOpAssign op t m lv e) (ORev err) rho sg2
 | S_Call : forall F ys rho sg f args vs sg1 rets sg2,
     eval_list F rho sg args (XOk vs) sg1 ->
     call_fun F sg1 f vs (XOk rets) sg2 ->

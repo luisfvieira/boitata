@@ -184,6 +184,13 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
           else None
       | _, _, _, _ => None
       end
+  | EKeccak _ ts args =>
+      if forallb wf_vty ts then
+        match check_args (type_of C u G) args ts with
+        | Some mu => Some (TBytes 32, mu)
+        | None => None
+        end
+      else None
   end.
 
 Ltac bool_hyps :=
@@ -296,6 +303,9 @@ Proof.
       * apply (H e1 eq_refl). exact Ev.
       * injection Ev as <-. now constructor.
     + now apply check_args_sound.
+  - destruct (forallb wf_vty ts) eqn:Hw; [|discriminate].
+    destruct (check_args (type_of C u G) args ts) as [mu|] eqn:Ec; [|discriminate].
+    injection Hty as <- <-. constructor; eauto using check_args_sound.
 Qed.
 
 Lemma ext_args_inv : forall C u G e0 ev args d ps mu,
@@ -365,6 +375,7 @@ Proof.
   - destruct (ext_args_inv _ _ _ _ _ _ _ _ _ H) as (mu0 & muv & mua & E0 & Ev & Ea & ->).
     rewrite E0, Ev, Ea. subst rs. rewrite ty_eqb_refl, e. simpl in e1 |- *. rewrite e1.
     apply ev_ok_spec in o. rewrite o. reflexivity.
+  - rewrite e, H. reflexivity.
   - reflexivity.
   - now rewrite H, H0, ty_eqb_refl.
 Qed.
@@ -601,6 +612,21 @@ Definition ext_check (C : contract) (u : bool) (G : tenv) (e0 : expr) (ev : opti
 
 Arguments ext_check : simpl never.
 
+(** [lv = e], e [lv op= e] como [lv = lv op e] (ADR 0027). *)
+Definition check_assign (C : contract) (k : kctx) (G : tenv) (lv e : expr) : option (tenv * mut) :=
+  let u := k_unck k in
+  match lv_type_of C u G lv, type_of C u G e with
+  | Some (t, kd, mu1), Some (t2, mu2) =>
+      if assign_ok kd t t2 && effects_ok C e
+         && (negb (eff C e) || is_simple lv)
+         && implb (imm_target C lv) (k_ctor k)
+      then Some (G, mut_join (mut_join mu1 mu2) (wr kd))
+      else None
+  | _, _ => None
+  end.
+
+Arguments check_assign : simpl never.
+
 Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt)
     : option (tenv * mut) :=
   let u := k_unck k in
@@ -614,16 +640,8 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
         | None => None
         end
       else None
-  | SAssign lv e =>
-      match lv_type_of C u G lv, type_of C u G e with
-      | Some (t, kd, mu1), Some (t2, mu2) =>
-          if assign_ok kd t t2 && effects_ok C e
-             && (negb (eff C e) || is_simple lv)
-             && implb (imm_target C lv) (k_ctor k)
-          then Some (G, mut_join (mut_join mu1 mu2) (wr kd))
-          else None
-      | _, _ => None
-      end
+  | SAssign lv e => check_assign C k G lv e
+  | SOpAssign op t m lv e => check_assign C k G lv (EBin op t m lv e)
   | SCall f args =>
       match find_fun (c_funs C) f with
       | Some fd =>
@@ -850,7 +868,8 @@ Proof.
     + destruct (fresh_b P C G x) eqn:Hf; [|discriminate].
       destruct (decl0_ok t) eqn:Hw; [|discriminate]. simpl in Hc.
       apply fresh_b_spec in Hf. some_eq. now constructor.
-  - destruct (lv_type_of C (k_unck k) G lv) as [[[t kd] mu1]|] eqn:El; [|discriminate].
+  - unfold check_assign in Hc.
+    destruct (lv_type_of C (k_unck k) G lv) as [[[t kd] mu1]|] eqn:El; [|discriminate].
     destruct (type_of C (k_unck k) G e) as [[t2 mu2]|] eqn:Et; [|discriminate].
     destruct (assign_ok kd t t2) eqn:Hv; [|discriminate].
     destruct (effects_ok C e) eqn:He; [|discriminate].
@@ -1016,6 +1035,18 @@ Proof.
       * eapply check_seq_sound; [apply H2; reflexivity | exact Ec].
       * injection Ec as <- <-. constructor.
     + apply clauses_b_spec; exact Hcl.
+  - unfold check_assign in Hc.
+    destruct (lv_type_of C (k_unck k) G lv) as [[[tl kd] mu1]|] eqn:El; [|discriminate].
+    destruct (type_of C (k_unck k) G (EBin op t m lv e)) as [[t2 mu2]|] eqn:Et; [|discriminate].
+    destruct (assign_ok kd tl t2) eqn:Hv; [|discriminate].
+    destruct (effects_ok C (EBin op t m lv e)) eqn:He; [|discriminate].
+    destruct (negb (eff C (EBin op t m lv e)) || is_simple lv) eqn:Hs; [|discriminate].
+    destruct (implb (imm_target C lv) (k_ctor k)) eqn:Hm; [|discriminate].
+    simpl in Hc. some_eq.
+    eapply W_OpAssign; [apply lv_type_of_correct; exact El | exact Hv
+                       | now apply type_of_sound | exact He
+                       | intro Hef; rewrite Hef in Hs; exact Hs
+                       | intro Hi; rewrite Hi in Hm; exact Hm].
 Qed.
 
 Lemma check_try_complete : forall P C k G e0 d f ps rs m ev args rets body cerr cpanic call
@@ -1061,6 +1092,22 @@ Ltac rw_all :=
                       tryif is_var x then fail else rewrite H
                   end ]; simpl).
 
+Lemma check_assign_complete : forall C k G lv e t te kd mu1 mu2,
+  lv_type C (k_unck k) G lv t kd mu1 ->
+  assign_ok kd t te = true ->
+  has_type C (k_unck k) G e te mu2 ->
+  effects_ok C e = true ->
+  (eff C e = true -> is_simple lv = true) ->
+  (imm_target C lv = true -> k_ctor k = true) ->
+  check_assign C k G lv e = Some (G, mut_join (mut_join mu1 mu2) (wr kd)).
+Proof.
+  intros C k G lv e t te kd mu1 mu2 Hl Ha Ht He Hs Hi. unfold check_assign.
+  apply lv_type_of_correct in Hl. apply type_of_correct in Ht.
+  rewrite Hl, Ht, Ha, He. simpl.
+  destruct (eff C e) eqn:Ee; [rewrite (Hs eq_refl)|]; simpl;
+  destruct (imm_target C lv) eqn:Ei; [rewrite (Hi eq_refl)| |rewrite (Hi eq_refl)|]; reflexivity.
+Qed.
+
 Theorem check_stmt_complete : forall P C,
   (forall k G s G' mu, wt_stmt P C k G s G' mu -> check_stmt P C k G s = Some (G', mu)) /\
   (forall k G ss G' mu, wt_stmts P C k G ss G' mu ->
@@ -1069,6 +1116,8 @@ Proof.
   intros P C. apply wt_mutind; intros;
     (* W_Try *)
     first [eapply check_try_complete; eassumption | idtac]; simpl;
+    (* W_Assign e W_OpAssign *)
+    first [eapply check_assign_complete; eassumption | idtac];
     repeat match goal with
     | H : fresh _ _ _ _ |- _ => apply fresh_b_spec in H
     | H : has_type _ _ _ _ _ _ |- _ => apply type_of_correct in H

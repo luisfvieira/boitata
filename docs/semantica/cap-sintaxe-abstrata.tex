@@ -43,13 +43,17 @@ e & ::= & c & \text{literal} \\
      & \text{construções} \\
   & \mid & f(e_1, \dots, e_n) & \text{chamada interna} \\
   & \mid & e_0.f\{e_v\}(e_1, \dots, e_n) \mid e_0.f(e_1, \dots, e_n) & \text{chamada externa} \\
+  & \mid & \sx{keccak}(e_1, \dots, e_n) \mid \sx{keccakp}(e_1, \dots, e_n) & \text{hash, } n \geq 0 \\
   & \mid & (e_1, \dots, e_n) & \text{tupla, } n \geq 2
 \end{array}
 \]
 
 \noindent Literais: $c ::= \kwm{true} \mid \kwm{false} \mid z^{\mathsf{dec}} \mid
 z^{\mathsf{hex}(d)} \mid \text{string}$, em que $d$ é o número de dígitos de um literal
-hexadecimal. Na chamada externa, $e_v$ é o valor enviado (\texttt{\{value: $e_v$\}}). Os
+hexadecimal. Na chamada externa, $e_v$ é o valor enviado (\texttt{\{value: $e_v$\}}).
+$\sx{keccak}(e_1, \dots, e_n)$ é \texttt{keccak256(abi.encode($e_1$, \dots, $e_n$))}, e
+$\sx{keccakp}(e_1, \dots, e_n)$, \texttt{keccak256(abi.encodePacked($e_1$, \dots, $e_n$))}
+(ADR~0026). Os
 operadores binários são $\oplus \in \{\texttt{+}, \texttt{-}, \texttt{*}, \texttt{/}, \texttt{\%},
 \texttt{**}, \texttt{<{}<}, \texttt{>{}>}, \texttt{\&}, \texttt{|}, \texttt{\^{}},
 \texttt{==}, \texttt{!=}, \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=}, \texttt{\&\&},
@@ -63,7 +67,8 @@ operadores binários são $\oplus \in \{\texttt{+}, \texttt{-}, \texttt{*}, \tex
 \[
 \begin{array}{rcl@{\qquad}l}
 \mathit{st} & ::= & \sx{decl}(\pi, x, e^{?}) \mid \sx{decltup}(d^{?}_1, \dots, d^{?}_n;\, e) \\
-  & \mid & \mathit{lv} := e \mid \sx{asgtup}(\mathit{lv}^{?}_1, \dots, \mathit{lv}^{?}_n;\, e) \\
+  & \mid & \mathit{lv} := e \mid \mathit{lv} \mathrel{\oplus{=}} e
+     \mid \sx{asgtup}(\mathit{lv}^{?}_1, \dots, \mathit{lv}^{?}_n;\, e) \\
   & \mid & \sx{delete}\ \mathit{lv} \mid \sx{push}(\mathit{lv}, e^{?}) \mid \sx{pop}(\mathit{lv}) \\
   & \mid & \sx{do}\ e & \text{chamada como comando} \\
   & \mid & \sx{lowcall}(r, e_a, e_v^{?}) & \text{chamada de baixo nível} \\
@@ -125,13 +130,15 @@ A elaboração leva a sintaxe concreta ao núcleo. Ela consiste nas seguintes tr
 \begin{enumerate}[nosep]
   \item \kw{uint}/\kw{int} viram $\tuint{256}$/$\tint{256}$; unidades e escapes são
         avaliados (seção~\ref{sec:lexico}).
-  \item $\mathit{lv}\ \texttt{op=}\ e$ vira $\mathit{lv} := \mathit{lv} \oplus e$, e
+  \item $\mathit{lv}\ \texttt{op=}\ e$ vira $\mathit{lv} \mathrel{\oplus{=}} e$, e
         $\mathit{lv}\texttt{++}$, \texttt{++}$\mathit{lv}$ (respectivamente \texttt{-{}-})
-        viram $\mathit{lv} := \mathit{lv} \texttt{ + } 1$ (respectivamente
-        \texttt{ - } $1$). A reavaliação das subexpressões de $\mathit{lv}$ é inócua,
-        porque elas não têm efeitos (seção~\ref{sec:disciplina}). As regras de tipagem
-        resultantes coincidem com as do \texttt{solc} para os operadores compostos: por
-        exemplo, \texttt{x += 300} com \texttt{x} de tipo \texttt{uint8} é rejeitado nos dois.
+        viram $\mathit{lv} \mathrel{\texttt{+=}} 1$ (respectivamente
+        $\mathit{lv} \mathrel{\texttt{-=}} 1$). A operação é elaborada e tipada como
+        $\mathit{lv} := \mathit{lv} \oplus e$ (S-AtrOp), e as regras de tipagem resultantes
+        coincidem com as do \texttt{solc} para os operadores compostos: por exemplo,
+        \texttt{x += 300} com \texttt{x} de tipo \texttt{uint8} é rejeitado nos dois. A forma
+        própria no núcleo fixa a ordem de avaliação dos dois geradores, $e$ antes do lugar
+        $\mathit{lv}$ (ADR~0027, S-AtrOp na seção~\ref{sec:sem-comandos}).
   \item Argumentos nomeados de construtores de struct são reordenados segundo a declaração.
   \item \texttt{require($c$)}, \texttt{require($c$, $m$)}, \texttt{revert()},
         \texttt{revert($m$)} e \texttt{revert $\mathit{er}$(\dots)} viram $\sx{require}$
@@ -153,6 +160,12 @@ A elaboração leva a sintaxe concreta ao núcleo. Ela consiste nas seguintes tr
         \texttt{test\_constantDeclaredLater}]. Uma constante \kw{public} ganha um getter, que
         avalia a expressão fora de \kw{unchecked} [Constants: \texttt{test\_constantGetter}].
         Constantes não ocupam storage nem aparecem na forma anotada.
+  \item Os argumentos de $\sx{keccak}$ e $\sx{keccakp}$ são tipados sem tipo esperado: uma
+        expressão de tipo valor fica com o seu tipo; um literal recebe o tipo móvel em
+        $\sx{keccak}$ e é rejeitado em $\sx{keccakp}$ (\texttt{type/keccak-packed-literal}). A
+        forma anotada, $\sx{keccak}_{\pi}(\vec\tau, \vec e)$ com $\pi \in \{\mathsf{enc},
+        \mathsf{packed}\}$, guarda os tipos $\vec\tau$ dos argumentos, de que a codificação
+        depende.
 \end{enumerate}
 
 \paragraph{Elaboração tipada.} A tipagem produz, além do veredito, uma versão

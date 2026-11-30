@@ -169,7 +169,7 @@ Fixpoint eff (C : contract) (e : expr) : bool :=
       eff C e1 || eff C e2
   | ECond e0 e1 e2 => eff C e0 || eff C e1 || eff C e2
   | ECall f args => fun_eff C f || existsb (eff C) args
-  | EStruct _ args => existsb (eff C) args
+  | EStruct _ args | EKeccak _ _ args => existsb (eff C) args
   | EExt e0 _ _ _ m ev args =>
       negb (is_static m) || eff C e0 || match ev with Some e1 => eff C e1 | None => false end
       || existsb (eff C) args
@@ -181,6 +181,7 @@ Fixpoint est (e : expr) : bool :=
   | EUn _ _ _ e1 | EConv _ _ e1 => est e1
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EByteAt _ e1 e2 => est e1 && est e2
   | ECond e0 e1 e2 => est e0 && est e1 && est e2
+  | EKeccak _ _ args => forallb est args
   | EState _ | EIndex _ _ | EArrIdx _ _ | EField _ _ | ELength _ | ECall _ _
   | EToMem _ _ | EStruct _ _ | ENew _ _ | EBalance _ | EExt _ _ _ _ _ _ _ => false
   end.
@@ -203,7 +204,8 @@ Fixpoint effects_ok (C : contract) (e : expr) : bool :=
       group_ok C [e1; e2] && effects_ok C e1 && effects_ok C e2
   | EAnd e1 e2 | EOr e1 e2 => effects_ok C e1 && effects_ok C e2
   | ECond e0 e1 e2 => effects_ok C e0 && effects_ok C e1 && effects_ok C e2
-  | ECall _ args | EStruct _ args => group_ok C args && forallb (effects_ok C) args
+  | ECall _ args | EStruct _ args | EKeccak _ _ args =>
+      group_ok C args && forallb (effects_ok C) args
   | EExt e0 _ _ _ _ ev args =>
       group_ok C (e0 :: value_expr ev :: args) && effects_ok C e0
       && match ev with Some e1 => effects_ok C e1 | None => true end
@@ -341,6 +343,12 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     rs = [t] ->
     has_type C u G (EExt e0 f ps rs m ev args) t (mut_join mu (mut_of m))
 
+(** T-Keccak (ADR 0026): os argumentos são de tipo valor, e o resultado é
+    [bytes32]; calcular o hash é [pure]. *)
+| T_Keccak : forall p ts args mu,
+    forallb wf_vty ts = true ->
+    args_typed C u G args ts mu ->
+    has_type C u G (EKeccak p ts args) (TBytes 32) mu
 with args_typed (C : contract) (u : bool) (G : tenv)
   : list expr -> list ty -> mut -> Prop :=
 | A_Nil : args_typed C u G [] [] MPure
@@ -652,6 +660,16 @@ Inductive wt_stmt (P : program) (C : contract)
     (cerr <> None \/ cpanic <> None \/ call <> None) ->
     wt_stmt P C k G (STry e0 f ps rs m ev args rets body cerr cpanic call) G
       (mut_join (mut_join mu0 (mut_of m)) (mut_join mu1 (mut_join mue (mut_join mup mua))))
+(** [lv op= e] (ADR 0027) é tipado como [lv = lv op e]: a mesma disciplina de
+    efeitos e a mesma mutabilidade; só a ordem de avaliação muda. *)
+| W_OpAssign : forall k G op t m lv e tl te kd mu1 mu2,
+    lv_type C (k_unck k) G lv tl kd mu1 ->
+    assign_ok kd tl te = true ->
+    has_type C (k_unck k) G (EBin op t m lv e) te mu2 ->
+    effects_ok C (EBin op t m lv e) = true ->
+    (eff C (EBin op t m lv e) = true -> is_simple lv = true) ->
+    (imm_target C lv = true -> k_ctor k = true) ->
+    wt_stmt P C k G (SOpAssign op t m lv e) G (mut_join (mut_join mu1 mu2) (wr kd))
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -697,7 +715,7 @@ Fixpoint e_uses_value (e : expr) : bool :=
   | EBin _ _ _ e1 e2 | EAnd e1 e2 | EOr e1 e2 | EIndex e1 e2 | EByteAt _ e1 e2
   | EArrIdx e1 e2 => e_uses_value e1 || e_uses_value e2
   | ECond e0 e1 e2 => e_uses_value e0 || e_uses_value e1 || e_uses_value e2
-  | ECall _ args | EStruct _ args => existsb e_uses_value args
+  | ECall _ args | EStruct _ args | EKeccak _ _ args => existsb e_uses_value args
   | EExt e0 _ _ _ _ ev args =>
       e_uses_value e0 || match ev with Some e1 => e_uses_value e1 | None => false end
       || existsb e_uses_value args
@@ -709,7 +727,7 @@ Definition o_uses_value (o : option expr) : bool :=
 Fixpoint s_uses_value (s : stmt) : bool :=
   match s with
   | SDecl _ _ o | SReturn o => o_uses_value o
-  | SAssign lv e => e_uses_value lv || e_uses_value e
+  | SAssign lv e | SOpAssign _ _ _ lv e => e_uses_value lv || e_uses_value e
   | SCall _ args | SEmit _ args | SRevertErr _ args => existsb e_uses_value args
   | SBlock ss | SUnchecked ss | SPlace ss => existsb s_uses_value ss
   | SIf e s1 s2 => e_uses_value e || s_uses_value s1 || s_uses_value s2

@@ -33,15 +33,18 @@ Estão feitas as Fases 1 a 9
   ([ADR 0017](docs/decisoes/0017-f3b-ether-payable.md)), chamadas externas de alto nível,
   com reentrância ([ADR 0018](docs/decisoes/0018-f3b-chamadas-externas.md)), e `receive`,
   `fallback`, chamada de baixo nível e `try`/`catch`
-  ([ADR 0019](docs/decisoes/0019-f3b-baixo-nivel-try.md)).
+  ([ADR 0019](docs/decisoes/0019-f3b-baixo-nivel-try.md)), e `keccak256` sobre a
+  codificação ABI de tipos valor, com o Keccak-256 em Rocq
+  ([ADR 0026](docs/decisoes/0026-f11a-keccak256.md)). A atribuição composta avalia o lado
+  direito antes do lugar, como o `solc` ([ADR 0027](docs/decisoes/0027-atribuicao-composta.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
   [`AdoptionM1`](examples/AdoptionM1.sol), [`ValueTypes`](examples/ValueTypes.sol),
   [`Registry`](examples/Registry.sol), [`Ledger`](examples/Ledger.sol),
   [`Payroll`](examples/Payroll.sol), [`Catalog`](examples/Catalog.sol),
   [`FeeVault`](examples/FeeVault.sol), [`Timelock`](examples/Timelock.sol),
-  [`Crowdfund`](examples/Crowdfund.sol), [`Vault`](examples/Vault.sol) e
-  [`Bank`](examples/Bank.sol), com os resultados
+  [`Crowdfund`](examples/Crowdfund.sol), [`Vault`](examples/Vault.sol),
+  [`Bank`](examples/Bank.sol) e [`CoinFlip`](examples/CoinFlip.sol), com os resultados
   confirmados no EVM.
 - A EDSL tipada ([`hs/solpbt-edsl`](hs/solpbt-edsl/)) escreve contratos MiniSol em Haskell: um
   programa que compila passa na elaboração e no type checker extraídos, e os erros de tipo,

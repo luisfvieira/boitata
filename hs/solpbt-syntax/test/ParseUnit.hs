@@ -123,6 +123,8 @@ parseUnitTests = testGroup "parser: casos pequenos"
       expr "payable(a)" @?= SxPayable a
       expr "type(int8).min" @?= SxMin (SyInt 8)
       expr "S(1, true)" @?= SxCall "S" [num 1, SxBool True]
+      expr "keccak256(abi.encode(a, 1))" @?= SxKeccak False [a, num 1]
+      expr "keccak256(abi.encodePacked())" @?= SxKeccak True []
       expr "S({b: true, a: 1})" @?= SxCall "S" [num 1, SxBool True]
       expr "I(a).f{value: 1}(2)" @?= SxExt (SxConv (SyNamed "I") a) "f" (Just (num 1)) [num 2]
       failsWith "x = f({a: 1});" KRestriction (Just "R-NAMED-ARGS")
@@ -180,6 +182,10 @@ parseUnitTests = testGroup "parser: casos pequenos"
       failsWith "f().a = 1;" KRestriction (Just "R-LVALUE")
       failsWith "x = [1, 2];" KRestriction (Just "R-ARRAY-LITERAL")
       failsWith "x = keccak256(a);" KOutOfScope (Just "OUT-BUILTIN")
+      failsWith "x = keccak256(abi.encodeWithSelector(s, a));" KOutOfScope (Just "OUT-BUILTIN")
+      failsWith "x = keccak256(abi.encodeWithSignature(\"f(uint256)\", a));" KOutOfScope (Just "OUT-BUILTIN")
+      failsWith "x = sha256(abi.encode(a));" KOutOfScope (Just "OUT-BUILTIN")
+      failsWith "keccak256(abi.encode(a));" KRestriction (Just "R-EXPR-STMT")
       failsWith "x = tx.origin;" KOutOfScope (Just "OUT-ENV")
       failsWith "x = abi.encode(a);" KOutOfScope (Just "OUT-ABI")
       failsWith "assembly {}" KOutOfScope (Just "OUT-ASSEMBLY")
@@ -216,4 +222,18 @@ parseUnitTests = testGroup "parser: casos pequenos"
       case loadProgram "t.sol" "contract C { function f(address payable a) public { a.transfer(1); } }" of
         Left dg -> (dKind dg, dCode dg) @?= (KType, Just "OUT-ADDRESS-MEMBER")
         Right _ -> assertFailure "aceito"
+  , testCase "dica na rejeição de keccak256" $ do
+      let rejected src want = case loadProgram "t.sol" src of
+            Left dg -> do
+              (dKind dg, dCode dg) @?= (KType, want)
+              assertBool (T.unpack (dMsg dg)) ("abi.encode" `T.isInfixOf` dMsg dg)
+            Right _ -> assertFailure "aceito"
+      rejected (T.unlines
+        [ "contract C {"
+        , "  struct S { uint256 x; }"
+        , "  function f(uint256[] memory xs) public pure returns (bytes32) { return keccak256(abi.encode(xs)); }"
+        , "  function g() public pure returns (bytes32) { return keccak256(abi.encode(S(1))); }"
+        , "}" ]) (Just "R-KECCAK-VALUE")
+      rejected "contract C { function f(uint256 x) public pure returns (bytes32) { return keccak256(abi.encodePacked(x, 1 + 2)); } }"
+        Nothing
   ]

@@ -42,7 +42,13 @@
 
     Incremento 8b da F3b (ADR 0019): [receive] e [fallback] ([c_receive],
     [c_fallback]), a chamada de baixo nível ([SLow]) e [try]/[catch]
-    ([STry]). *)
+    ([STry]).
+
+    F11a (ADR 0026): [keccak256] sobre a codificação ABI de tipos valor
+    ([EKeccak]).
+
+    ADR 0027: a atribuição composta [lv op= e] ([SOpAssign]) avalia [e]
+    antes do lugar, como os dois geradores do solc. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -177,10 +183,14 @@ Inductive expr : Type :=
 | ENew (t : ty) (e : expr)                              (** [new t[](e)] *)
 | EBalance (e : expr)                                   (** [e.balance], [e : address] *)
 | EExt (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
-    (args : list expr).
+    (args : list expr)
     (** [e0.f{value: ev}(args)]: chamada externa com um retorno; [ps], [rs] e
         [m] são os parâmetros, os retornos e a mutabilidade de [f] segundo o
         tipo de [e0] *)
+| EKeccak (packed : bool) (ts : list ty) (args : list expr).
+    (** [keccak256(abi.encode(args))] ou, com [packed],
+        [keccak256(abi.encodePacked(args))]; [ts] são os tipos (valor) dos
+        argumentos (F11a, ADR 0026) *)
 
 (** Expressões que denotam lugares (seção "Lugares"). Alvos de atribuição
     são lugares com raiz numa variável (R-LVALUE). *)
@@ -208,6 +218,9 @@ Inductive ltarget : Type :=
 Inductive stmt : Type :=
 | SDecl (t : ty) (x : ident) (init : option expr)
 | SAssign (lv e : expr)
+| SOpAssign (op : binop) (t : ty) (m : mode) (lv e : expr)
+    (** [lv op= e] (ADR 0027): avalia [e], depois o lugar [lv] uma vez, lê o
+        lugar, calcula [lv op e] com o tipo [t] e o modo [m] e grava *)
 | SCall (f : ident) (args : list expr)     (** [do f(args)]: chamada como comando *)
 | SBlock (ss : list stmt)
 | SUnchecked (ss : list stmt)
@@ -366,6 +379,7 @@ Section ExprInd.
   Hypothesis HBalance : forall e, P e -> P (EBalance e).
   Hypothesis HExt : forall e0 f ps rs m ev args, P e0 ->
     (forall e, ev = Some e -> P e) -> Forall P args -> P (EExt e0 f ps rs m ev args).
+  Hypothesis HKeccak : forall p ts args, Forall P args -> P (EKeccak p ts args).
 
   Fixpoint expr_ind' (e : expr) : P e :=
     match e with
@@ -413,6 +427,13 @@ Section ExprInd.
               | [] => Forall_nil P
               | a :: l' => Forall_cons a (expr_ind' a) (go l')
               end) args)
+    | EKeccak p ts args =>
+        HKeccak p ts args
+          ((fix go (l : list expr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (expr_ind' a) (go l')
+              end) args)
     end.
 End ExprInd.
 
@@ -447,6 +468,7 @@ Section StmtInd.
     (forall x b, cpanic = Some (x, b) -> Forall P b) ->
     (forall b, call = Some b -> Forall P b) ->
     P (STry e0 f ps rs m ev args rets body cerr cpanic call).
+  Hypothesis HOpAssign : forall op t m lv e, P (SOpAssign op t m lv e).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -457,6 +479,7 @@ Section StmtInd.
     match s with
     | SDecl t x init => HDecl t x init
     | SAssign lv e => HAssign lv e
+    | SOpAssign op t m lv e => HOpAssign op t m lv e
     | SCall f args => HCall f args
     | SBlock ss => HBlock ss (go ss)
     | SUnchecked ss => HUnchecked ss (go ss)

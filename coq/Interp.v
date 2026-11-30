@@ -10,7 +10,7 @@
     [Completeness.v] (completude, de que sai o determinismo T2). *)
 
 From Stdlib Require Import ZArith String List Bool.
-From SolPbt Require Import Maps Syntax Values State.
+From SolPbt Require Import Maps Syntax Values Keccak State.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -202,6 +202,12 @@ Fixpoint eval_e (fuel : nat) (F : frame) (rho : locals) (sg : mstate) (e : expr)
         | (CRev err, sg1) | (CFail err, sg1) => Ok (XRev err, sg1)
         | (COk _, _) => Stuck
         end
+    | EKeccak p ts args =>
+        let! r := eval_l n F rho sg args in
+        match r with
+        | (XRev err, sg1) => Ok (XRev err, sg1)
+        | (XOk vs, sg1) => Ok (XOk (VInt (keccak_abi p ts vs)), sg1)
+        end
     end
   end
 
@@ -336,6 +342,28 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
                 match store F rho sg2 l v with
                 | Some (rho', sg3) => Ok (ONorm, rho', sg3)
                 | None => Stuck
+                end
+            end
+        end
+    | SOpAssign op t m lv e =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk v2, sg1) =>
+            let! r' := eval_p n F rho sg1 lv in
+            match r' with
+            | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+            | (XOk l, sg2) =>
+                opt! v1 := load F rho sg2 l in
+                opt! b := eval_binop op t m v1 v2 in
+                match b with
+                | XRev err => Ok (ORev err, rho, sg2)
+                | XOk v =>
+                    if static_block F l then Ok (ORev RNone, rho, sg2) else
+                    match store F rho sg2 l v with
+                    | Some (rho', sg3) => Ok (ONorm, rho', sg3)
+                    | None => Stuck
+                    end
                 end
             end
         end

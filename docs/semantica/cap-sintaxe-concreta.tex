@@ -181,7 +181,12 @@ conversão para contrato ou enum (\texttt{D(a)}, \texttt{E(n)}), construção de
 (\texttt{S(\dots)}, a única forma que aceita argumentos nomeados) ou chamada de função. As
 formas \texttt{$e$.call\{value: $v$\}("")} e \texttt{$e$.call("")} (chamada de baixo nível)
 só aparecem como comando ou como lado direito de uma desestruturação
-\texttt{(bool ok, ) = \dots} (\rref{R-CALL}).
+\texttt{(bool ok, ) = \dots} (\rref{R-CALL}). O nome predefinido \tm{keccak256} só é
+chamado com um único argumento, que é uma chamada a \tm{abi.encode} ou a
+\tm{abi.encodePacked} com uma \nt{lista-expr} opcional:
+\texttt{keccak256(abi.encode($e_1$, \dots, $e_n$))} e
+\texttt{keccak256(abi.encodePacked($e_1$, \dots, $e_n$))} (ADR~0026); \tm{keccak256} de
+outra coisa é \rref{OUT-BUILTIN}, e \tm{abi} fora dessas duas formas é \rref{OUT-ABI}.
 
 \subsection{Ambiguidades}
 

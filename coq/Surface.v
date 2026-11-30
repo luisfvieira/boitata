@@ -44,6 +44,10 @@
       [sc_fallback]); a chamada de baixo nível é [SsLow] e [try] é [SsTry]
       (ADR 0019).
 
+    - [keccak256(abi.encode(...))] e [keccak256(abi.encodePacked(...))] são
+      [SxKeccak] (ADR 0026); [keccak256], [abi.encode] e
+      [abi.encodePacked] não têm outra forma.
+
     O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5,
     6, 7, 8a e 8b da F3b).
     Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
@@ -99,8 +103,11 @@ Inductive sexpr : Type :=
 | SxPayable (e : sexpr)                  (** [payable(e)] *)
 | SxBalance (e : sexpr)                  (** [e.balance] *)
 | SxThis                                 (** [this], de tipo [contract C] (ADR 0018) *)
-| SxExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr).
+| SxExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr)
     (** [e0.f{value: ev}(args)]: chamada externa *)
+| SxKeccak (packed : bool) (args : list sexpr).
+    (** [keccak256(abi.encode(args))] ou, com [packed],
+        [keccak256(abi.encodePacked(args))] (ADR 0026) *)
 
 (** ** Comandos *)
 
@@ -247,6 +254,7 @@ Section SexprInd.
   Hypothesis HThis : P SxThis.
   Hypothesis HExt : forall e0 f ev args, P e0 -> (forall e, ev = Some e -> P e) ->
     Forall P args -> P (SxExt e0 f ev args).
+  Hypothesis HKeccak : forall p args, Forall P args -> P (SxKeccak p args).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
     match e with
@@ -286,6 +294,13 @@ Section SexprInd.
                                    | eq_refl => sexpr_ind' e1 end
            | None => fun e H => match H with end
            end)
+          ((fix go (l : list sexpr) : Forall P l :=
+              match l with
+              | [] => Forall_nil P
+              | a :: l' => Forall_cons a (sexpr_ind' a) (go l')
+              end) args)
+    | SxKeccak p args =>
+        HKeccak p args
           ((fix go (l : list sexpr) : Forall P l :=
               match l with
               | [] => Forall_nil P
