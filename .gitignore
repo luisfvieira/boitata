@@ -49,3 +49,10 @@ tests/cli/out/
 tests/cli/out-via-ir/
 tests/cli/cache/
 tests/cli/cache-via-ir/
+
+# Contraexemplos dos estudos de caso exportados no CI (F11b, ADR 0028)
+case-studies/export/
+case-studies/out/
+case-studies/out-via-ir/
+case-studies/cache/
+case-studies/cache-via-ir/

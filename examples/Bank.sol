@@ -84,3 +84,23 @@ contract Attacker {
         }
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Bank.sol` confere o invariante da versão
+/// correta, com o atacante gerado pelo motor. As variantes com defeito estão em
+/// case-studies/Bank.sol e tests/pbt/BankSolvency.sol.
+contract BankTest {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    Bank public immutable bank;
+
+    constructor(Bank b) {
+        bank = b;
+    }
+
+    /// O banco guarda pelo menos o que deve aos atores.
+    function invariant_solvent() public view returns (bool) {
+        return address(bank).balance >= bank.balances(A1) + bank.balances(A2) + bank.balances(A3);
+    }
+}

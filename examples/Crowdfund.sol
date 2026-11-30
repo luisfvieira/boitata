@@ -76,3 +76,28 @@ contract Crowdfund {
         return block.timestamp < deadline ? 1 : 0;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/Crowdfund.sol` confere os invariantes depois
+/// de cada passo.
+contract CrowdfundTest {
+    address constant A1 = address(uint160(0x10000));
+    address constant A2 = address(uint160(0x20000));
+    address constant A3 = address(uint160(0x30000));
+
+    Crowdfund public immutable crowdfund;
+
+    constructor(Crowdfund c) {
+        crowdfund = c;
+    }
+
+    /// O contrato guarda exatamente o valor do construtor e as contribuições.
+    function invariant_balanceMatches() public view returns (bool) {
+        return crowdfund.held() == crowdfund.seed() + crowdfund.raised();
+    }
+
+    /// As contribuições dos atores cabem no total arrecadado.
+    function invariant_contributionsWithinRaised() public view returns (bool) {
+        uint256 sum = crowdfund.contributions(A1) + crowdfund.contributions(A2) + crowdfund.contributions(A3);
+        return sum <= crowdfund.raised();
+    }
+}

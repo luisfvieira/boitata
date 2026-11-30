@@ -74,6 +74,12 @@ Estão feitas as Fases 1 a 9
   executadas no interpretador, viram testes Foundry que comparam no EVM cada resultado, os logs, os
   saldos e os getters, nos dois geradores. A cada execução, o CI testa casos novos. O teste
   encontrou uma divergência na avaliação de constantes na compilação, corrigida no Rocq.
+- Os estudos de caso ([`case-studies/`](case-studies/), [ADR 0028](docs/decisoes/0028-f11b-estudos-de-caso.md))
+  são um BlackJack escrito do zero, com sorteio por *commit-reveal*, um ERC-20 e um banco. Cada um
+  tem a versão correta, variantes com defeitos conhecidos (aleatoriedade do bloco, reentrância,
+  overflow em `unchecked`, controle de acesso) e um contrato de teste. `solpbt test`, no
+  diretório, passa nas versões corretas e acha as 11 variantes, e os contraexemplos exportados
+  falham no EVM. Os exemplos também têm contratos de teste com os seus invariantes.
 - O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
   abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).
@@ -105,6 +111,7 @@ cabal bench              # benchmark do checkpoint do M1 (ADR 0003)
 scripts/check-corpus.py   # corpus do MiniSol e exemplos contra o solc 0.8.39
 tests/semantica/run-both.sh  # fatos de execução da semântica (legado e via-IR)
 scripts/check-pbt-export.py  # contraexemplos exportados do motor PBT no EVM
+(cd case-studies && cabal run -v0 solpbt -- test)  # estudos de caso (F11b)
 scripts/check-difftest.py    # teste diferencial: interpretador × solc + EVM
 make -C docs/semantica    # especificação em PDF
 ```
@@ -123,6 +130,7 @@ O código extraído é gerado, não versionado e nunca editado à mão
 | `hs/solpbt-cli/` | Executável `solpbt` |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
 | `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |
-| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank, as versões M1 e as variantes com bugs plantados) |
+| `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank, as versões M1 e as variantes com bugs plantados), com contratos de teste |
+| `case-studies/` | Estudos de caso (BlackJack, ERC-20, Bank): versão correta, variantes com defeitos e contrato de teste |
 | `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
 | `docs/` | Plano, decisões (ADRs), especificação do MiniSol em LaTeX |

@@ -219,6 +219,26 @@ jobs:
       # Cada contraexemplo exportado pela CLI falha no EVM (legado e via-IR) na conferência
       # final, depois de refazer os passos.
       - run: python3 scripts/check-pbt-export.py --root tests/cli
+      # Os estudos de caso (F11b, ADR 0028), com o orçamento de case-studies/solpbt.toml: as
+      # versões corretas passam, cada variante com defeito falha, e os 11 contraexemplos
+      # exportados (que importam os arquivos testados) falham no EVM nos dois geradores.
+      - id: cases
+        uses: ./
+        with:
+          binary: ${{ github.workspace }}/solpbt-bin/solpbt
+          working-directory: case-studies
+          args: --seed 10
+          export-dir: export
+          # O passo pbt já envia o artefato solpbt-counterexamples (o nome não pode repetir).
+          upload-artifact: "false"
+          fail-on-counterexample: "false"
+      - name: Conferir as falhas esperadas dos estudos de caso
+        env:
+          CODE: ${{ steps.cases.outputs.exit-code }}
+        run: |
+          test "$CODE" = "1"
+          test "$(ls case-studies/export/*.t.sol | wc -l)" = "11"
+      - run: python3 scripts/check-pbt-export.py --root case-studies
 
   docs:
     name: Especificação (LaTeX)

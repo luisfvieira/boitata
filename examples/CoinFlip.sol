@@ -57,3 +57,21 @@ contract CoinFlip {
         return bit == 0 ? alice : bob;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/CoinFlip.sol` confere o invariante depois de
+/// cada passo.
+contract CoinFlipTest {
+    CoinFlip public immutable game;
+
+    constructor(CoinFlip g) {
+        game = g;
+    }
+
+    /// Quem revelou tinha publicado o hash: nenhum hash do commit é zero.
+    function invariant_revealedWasCommitted() public view returns (bool) {
+        address a = game.alice();
+        address b = game.bob();
+        return (!game.revealed(a) || game.commitments(a) != bytes32(0))
+            && (!game.revealed(b) || game.commitments(b) != bytes32(0));
+    }
+}

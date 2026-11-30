@@ -13,3 +13,18 @@ contract AdoptionM1 {
         return petId;
     }
 }
+
+/// Contrato de teste (F11b): `solpbt test examples/AdoptionM1.sol` confere o invariante depois
+/// de cada passo.
+contract AdoptionM1Test {
+    AdoptionM1 public immutable adoption;
+
+    constructor(AdoptionM1 a) {
+        adoption = a;
+    }
+
+    /// Só os animais de 0 a 15 são adotados.
+    function invariant_onlyValidPets() public view returns (bool) {
+        return adoption.adopters(16) == address(0) && adoption.adopters(255) == address(0);
+    }
+}

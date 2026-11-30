@@ -74,7 +74,8 @@ solpbt/
     solpbt-cli/    executável `solpbt`: linha de comando, solpbt.toml e NatSpec (ADR 0025)
     solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
                    (ADR 0024)
-  examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · ERC20 · Bank (reentrância) · CoinFlip (commit-reveal) · BlackJack (+ variantes)
+  examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · Bank (reentrância) · CoinFlip (commit-reveal) · demais exemplos dos incrementos, com contratos de teste
+  case-studies/    BlackJack · ERC20 · Bank, cada um com a versão correta, variantes com defeitos e contrato de teste (F11b)
   experiments/     mutação, comparação com Echidna/Foundry/Medusa
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
@@ -302,6 +303,17 @@ uma diferença antiga na atribuição composta: `lv op= e` ganhou forma própria
 avalia `e` antes do lugar, como os dois geradores
 ([ADR 0027](decisoes/0027-atribuicao-composta.md)).
 
+**F11b: estudos de caso** ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): `case-studies/`
+tem três estudos que a CLI roda (`solpbt test` no diretório): o BlackJack escrito do zero
+(regras essenciais, sorteio com *commit-reveal*, pagamentos em créditos), um ERC-20 sem os
+metadados em string e um banco com taxas. Cada arquivo tem uma interface, a versão correta,
+variantes com um defeito conhecido cada uma (aleatoriedade do bloco, reentrância, overflow em
+`unchecked`, controle de acesso e os defeitos típicos de tokens) e um contrato de teste, e a CLI
+roda uma campanha por implementação: as versões corretas passam e as 11 variantes falham, com
+contraexemplos de 1 a 4 passos conferidos no EVM nos dois geradores. O orçamento é de 10 000
+sequências (`case-studies/solpbt.toml`), na ordem do padrão do Echidna. Os exemplos ganharam
+contratos de teste com os seus invariantes, e a CLI os confere sem configuração.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -358,7 +370,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
-| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b: BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
+| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |
 
 ## 6. Riscos

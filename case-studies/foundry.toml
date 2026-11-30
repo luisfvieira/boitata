@@ -1,0 +1,21 @@
+# Contraexemplos dos estudos de caso exportados pela CLI (F11b, ADR 0028). O job "cli" do CI
+# roda `solpbt test --export export` neste diretório e confere com
+# scripts/check-pbt-export.py --root case-studies que cada teste falha no EVM, nos dois
+# geradores, na conferência final. Os testes exportados importam os arquivos daqui
+# (export.source = auto → import) e servem de testes de regressão.
+[profile.default]
+src = "export"
+test = "export"
+out = "out"
+cache_path = "cache"
+libs = []
+solc_version = "0.8.39"
+
+[profile.via-ir]
+src = "export"
+test = "export"
+out = "out-via-ir"
+cache_path = "cache-via-ir"
+libs = []
+solc_version = "0.8.39"
+via_ir = true

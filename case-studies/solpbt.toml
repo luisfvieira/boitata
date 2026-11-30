@@ -1,0 +1,10 @@
+# Estudos de caso da F11b (ADR 0028). Rode no diretório: `solpbt test`.
+#
+# O orçamento é maior que o padrão da CLI (500 sequências): o BlackJack precisa de uma rodada
+# completa (abrir, entrar e revelar) antes de qualquer defeito, e o overflow em unchecked só
+# aparece num natural. 10 000 sequências de até 30 passos dão cerca de 116 mil chamadas, a ordem
+# de grandeza do padrão do Echidna (50 mil) e do Foundry (256 x 500).
+files = ["BlackJack.sol", "ERC20.sol", "Bank.sol"]
+
+[test]
+runs = 10000
