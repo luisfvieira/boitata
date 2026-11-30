@@ -35,7 +35,8 @@ Estão feitas as Fases 1 a 9
   `fallback`, chamada de baixo nível e `try`/`catch`
   ([ADR 0019](docs/decisoes/0019-f3b-baixo-nivel-try.md)), e `keccak256` sobre a
   codificação ABI de tipos valor, com o Keccak-256 em Rocq
-  ([ADR 0026](docs/decisoes/0026-f11a-keccak256.md)).
+  ([ADR 0026](docs/decisoes/0026-f11a-keccak256.md)). A atribuição composta avalia o lado
+  direito antes do lugar, como o `solc` ([ADR 0027](docs/decisoes/0027-atribuicao-composta.md)).
 - A API de execução Haskell (`SolPbt.Core.World`, em [`hs/solpbt-core`](hs/solpbt-core/)) roda
   o interpretador extraído. Os testes cobrem [`MyTokenM1`](examples/MyTokenM1.sol),
   [`AdoptionM1`](examples/AdoptionM1.sol), [`ValueTypes`](examples/ValueTypes.sol),

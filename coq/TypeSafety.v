@@ -2805,7 +2805,8 @@ Section Safety.
                      |k G e0 d f ps rs m ev args mu0 Ha Hps Hrs Hev Hlen Heff
                      |k G kt ea ev mu0 G2 Ha Hg Heff Hlt
                      |k G e0 d f ps rs m ev args rets body cerr cpanic call mu0 G1 mu1 Ge mue Gp mup
-                      Ga mua Ha Hps Hrs Hev Heff Hrl Hnd Hfr Hb Hce Hpf Hcp Hca Hcl]; simpl.
+                      Ga mua Ha Hps Hrs Hev Heff Hrl Hnd Hfr Hb Hce Hpf Hcp Hca Hcl
+                     |k G op t0 m lv e tl te kd mu1 mu2 Hlv Hvt Ht Heff Hsim]; simpl.
       + (* S-Decl0 *)
         destruct Hfr as [Hx _].
         destruct (afford n (local_cost t)); [|exact I].
@@ -3128,6 +3129,40 @@ Section Safety.
                         (env_ok_hext _ _ _ _ _ Hx' He1) (env_ok_mono _ _ _ _ _ Hext He')) as Hr'.
           refine (conj Hr' (conj (fun _ => Hr') (conj _ (conj Hi' (hext_trans _ _ _ Hx1 Hx'))))).
           intro Hl. destruct (Ho Hl). split; assumption.
+      + (* S-AtrOp (ADR 0027): [e] primeiro, depois o lugar, a leitura e a operação *)
+        inversion Ht; subst.
+        match goal with
+        | Hb : binop_ty op t0 ?t2 = Some te, Hw : wf_vty t0 = true, Hw2 : wf_vty ?t2 = true,
+          H1 : has_type _ _ _ lv t0 ?m1, H2 : has_type _ _ _ e ?t2 ?m2 |- _ =>
+          rename Hb into Hbo, Hw into Hw0, Hw2 into Hw2', H1 into Hl1, H2 into He2
+        end.
+        specialize (IHe F rho sg _ G e _ _ (ms_heap sg) Hwf He2 He (hext_refl _) Hi) as IH1.
+        destruct (eval_e P n F rho sg e) as [[[v2|err] sg1]| |]; simpl in *; try tauto; try solve [rev_close].
+        * destruct IH1 as [Hv2 [Hi1 Hx1]].
+          destruct (lv_has_type _ _ _ _ _ _ _ Hlv) as [Hpl [mu' Hlt]].
+          pose proof (IHp F rho sg1 _ G lv tl mu' (ms_heap sg) Hwf Hlt Hpl He Hx1 Hi1) as IH2.
+          pose proof (IHp F rho sg1 _ G lv t0 _ (ms_heap sg) Hwf Hl1 Hpl He Hx1 Hi1) as IH3.
+          destruct (eval_p P n F rho sg1 lv) as [[[l|err] sg2]| |] eqn:Ep; simpl in *; try tauto; try solve [rev_close].
+          -- destruct IH2 as [Hpo [Hi2 Hx2]]. destruct IH3 as [Hpo3 _].
+             pose proof (env_ok_hext _ (ms_heap sg) (ms_heap sg2) G rho
+                           (hext_trans _ _ _ Hx1 Hx2) He) as He2'.
+             destruct (load_ok P F rho sg2 G l t0 Hi2 He2' Hpo3) as [v1 [Hld Hv1]].
+             rewrite Hld. simpl.
+             apply val_ok_value_type in Hv1; [|now apply wf_vty_value].
+             apply val_ok_value_type in Hv2; [|now apply wf_vty_value].
+             destruct (binop_safe op t0 _ te (mode_of (k_unck k)) v1 v2 Hbo Hw0 Hw2' Hv1 Hv2) as [r [Hbr Hrok]].
+             rewrite Hbr. simpl.
+             destruct r as [v|err].
+             ++ assert (Hv : val_ok (fr_contract F) (ms_heap sg2) v te)
+                  by (apply val_ok_vtype; now apply Hrok).
+                pose proof (assign_place F rho sg1 n _ _ G lv tl te kd mu1 l sg2 v Hwf eq_refl Hi2
+                              Hlv Hvt Ep Hpo Hv) as Hcp.
+                destruct (store_place_ok P F rho sg2 G l tl te v Hwf Hi2 He2' Hpo Hv Hcp)
+                  as [rho' [sg3 [Hst [He' [Hi3 Hx3]]]]].
+                rewrite Hst. destruct (static_block F l); fin.
+             ++ fin.
+          -- destruct IH2 as [Hi2 Hx2]. fin.
+        * destruct IH1 as [_ [Hi1 Hx1]]. fin.
     (* sequências *)
     - intros F ys rho sg k G ss G' mu Hwf Hss He Hr Hi.
       assert (Hnb : forall o, o <> OBrk -> o <> OCont -> out_ok k o) by (intros; split; auto).

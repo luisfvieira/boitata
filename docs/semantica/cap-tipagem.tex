@@ -222,6 +222,8 @@ parâmetro \texttt{to}.
 \\
 \inferrule*[right=S-Atr]{\jlv{\Gamma}{\mathit{lv}}{\pi}{k}{\mu_1} \\ \jexp{\Gamma}{e}{\theta}{\mu_2} \\ \mathsf{compat}(k, \theta, \pi) \\ \eff(e) = 1 \Rightarrow \mathit{lv} \in \{x, s\}}{\jcmd{\Gamma}{\mathit{lv} := e}{\Gamma}{\mu_1 \sqcup \mu_2 \sqcup \mathsf{wr}(k)}}
 \\
+\inferrule*[right=S-AtrOp]{\jcmd{\Gamma}{\mathit{lv} := \mathit{lv} \oplus e}{\Gamma}{\mu}}{\jcmd{\Gamma}{\mathit{lv} \mathrel{\oplus{=}} e}{\Gamma}{\mu}}
+\\
 \inferrule*[right=S-AtrTup]{\jexp{\Gamma}{e}{\ttup{\theta_1, \dots, \theta_n}}{\mu} \\ \mathit{lv}_i \in \{x, s\} \text{ distintos} \\ \jlv{\Gamma}{\mathit{lv}_i}{\pi_i}{k_i}{\mpure} \\ \mathsf{compat}(k_i, \theta_i, \pi_i)}{\jcmd{\Gamma}{\sx{asgtup}(\mathit{lv}^{?}_1, \dots, \mathit{lv}^{?}_n;\, e)}{\Gamma}{\mu \sqcup \textstyle\bigsqcup_i \mathsf{wr}(k_i)}}
 \\
 \inferrule*[right=S-Del]{\jlv{\Gamma}{\mathit{lv}}{\pi}{k}{\mu} \\ k \neq \mathsf{ptr} \\ \pi \neq \at{\tmap{\tau_k}{\tau}}{\lstor}}{\jcmd{\Gamma}{\sx{delete}\ \mathit{lv}}{\Gamma}{\mu \sqcup \mathsf{wr}(k)}}

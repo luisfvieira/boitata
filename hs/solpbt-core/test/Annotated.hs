@@ -7,7 +7,7 @@ module Annotated (typecheckTests, elabExampleTests) where
 
 import SolPbt.Core.Build.Annotated
 import qualified SolPbt.Core.Examples as Ex
-import SolPbt.Core.Interp (Binop (..), Contract (..), Scontract (..), Stmt (..), convOk,
+import SolPbt.Core.Interp (Binop (..), Contract (..), Mode (..), Scontract (..), Stmt (..), convOk,
                            elabContract)
 import SolPbt.Core.World
 import Test.Tasty
@@ -134,8 +134,8 @@ myTokenM1Unchecked :: Contract
 myTokenM1Unchecked = tokenM1 "MyTokenM1Unchecked"
   [ requireMsg (ne TAddress (var "to") addressZero) "zero address"
   , SUnchecked
-      [ from =: unchecked' (sub from (var "value"))
-      , to =: unchecked' (add to (var "value"))
+      [ SOpAssign BSub uint256 Wrap from (var "value")
+      , SOpAssign BAdd uint256 Wrap to (var "value")
       ]
   ]
   where

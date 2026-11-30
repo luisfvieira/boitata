@@ -186,10 +186,11 @@ decl0 t x = SDecl t x Nothing
 (=:) = SAssign
 infix 1 =:
 
--- | @lv += e@ e @lv -= e@ elaborados (@lv := lv op e@, seção "Elaboração").
+-- | @lv += e@ e @lv -= e@ elaborados: a operação anotada de @lv op e@ num
+-- 'SOpAssign', que avalia @e@ antes do lugar (ADR 0027).
 (+=:), (-=:) :: Expr -> Expr -> Stmt
-lv +=: e = SAssign lv (add lv e)
-lv -=: e = SAssign lv (sub lv e)
+lv +=: e = SOpAssign BAdd uint256 Chk lv e
+lv -=: e = SOpAssign BSub uint256 Chk lv e
 infix 1 +=:, -=:
 
 callS :: String -> [Expr] -> Stmt

@@ -45,7 +45,10 @@
     ([STry]).
 
     F11a (ADR 0026): [keccak256] sobre a codificação ABI de tipos valor
-    ([EKeccak]). *)
+    ([EKeccak]).
+
+    ADR 0027: a atribuição composta [lv op= e] ([SOpAssign]) avalia [e]
+    antes do lugar, como os dois geradores do solc. *)
 
 From Stdlib Require Import ZArith String List.
 Import ListNotations.
@@ -215,6 +218,9 @@ Inductive ltarget : Type :=
 Inductive stmt : Type :=
 | SDecl (t : ty) (x : ident) (init : option expr)
 | SAssign (lv e : expr)
+| SOpAssign (op : binop) (t : ty) (m : mode) (lv e : expr)
+    (** [lv op= e] (ADR 0027): avalia [e], depois o lugar [lv] uma vez, lê o
+        lugar, calcula [lv op e] com o tipo [t] e o modo [m] e grava *)
 | SCall (f : ident) (args : list expr)     (** [do f(args)]: chamada como comando *)
 | SBlock (ss : list stmt)
 | SUnchecked (ss : list stmt)
@@ -462,6 +468,7 @@ Section StmtInd.
     (forall x b, cpanic = Some (x, b) -> Forall P b) ->
     (forall b, call = Some b -> Forall P b) ->
     P (STry e0 f ps rs m ev args rets body cerr cpanic call).
+  Hypothesis HOpAssign : forall op t m lv e, P (SOpAssign op t m lv e).
 
   Fixpoint stmt_ind' (s : stmt) : P s :=
     let fix go (l : list stmt) : Forall P l :=
@@ -472,6 +479,7 @@ Section StmtInd.
     match s with
     | SDecl t x init => HDecl t x init
     | SAssign lv e => HAssign lv e
+    | SOpAssign op t m lv e => HOpAssign op t m lv e
     | SCall f args => HCall f args
     | SBlock ss => HBlock ss (go ss)
     | SUnchecked ss => HUnchecked ss (go ss)

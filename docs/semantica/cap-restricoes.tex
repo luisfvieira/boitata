@@ -79,8 +79,8 @@ tópicos diferem (caso \texttt{restrict/indexed-reference-effect}). Os argumento
 indexados e os de um erro customizado são codificados depois de todos avaliados, nos dois
 geradores [Events: \texttt{test\_emitAfterArguments}, \texttt{test\_customErrorAfterArguments}].
 
-\paragraph{Consequências.} Com a elaboração de \texttt{op=}
-(seção~\ref{sec:elaboracao}), as regras acima produzem exatamente o comportamento desejado:
+\paragraph{Consequências.} Com a tipagem de \texttt{op=} como
+$\mathit{lv} := \mathit{lv} \oplus e$ (seção~\ref{sec:elaboracao}), as regras acima produzem exatamente o comportamento desejado:
 \begin{itemize}[nosep]
   \item \texttt{x += f()} com \texttt{x} local é aceito, porque \texttt{x} é estável;
   \item \texttt{s += f()} com \texttt{s} de estado é rejeitado, porque \texttt{f} pode alterar

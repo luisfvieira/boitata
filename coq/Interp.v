@@ -345,6 +345,28 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
                 end
             end
         end
+    | SOpAssign op t m lv e =>
+        let! r := eval_e n F rho sg e in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk v2, sg1) =>
+            let! r' := eval_p n F rho sg1 lv in
+            match r' with
+            | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+            | (XOk l, sg2) =>
+                opt! v1 := load F rho sg2 l in
+                opt! b := eval_binop op t m v1 v2 in
+                match b with
+                | XRev err => Ok (ORev err, rho, sg2)
+                | XOk v =>
+                    if static_block F l then Ok (ORev RNone, rho, sg2) else
+                    match store F rho sg2 l v with
+                    | Some (rho', sg3) => Ok (ONorm, rho', sg3)
+                    | None => Stuck
+                    end
+                end
+            end
+        end
     | SCall f args =>
         let! r := eval_l n F rho sg args in
         match r with

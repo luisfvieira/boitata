@@ -915,10 +915,12 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_e D C (k_unck k) G lv (RExp t lv') mu ->
     elab_store_rel D C (k_unck k) G e t e' ->
     elab_s D C k G (SsAssign lv e) (SAssign lv' e') G
-| ES_OpAssign : forall k G op lv e lv' t mu e',
+(** [lv op= e] (ADR 0027): elaborado como [lv op e] no tipo de [lv], e a
+    operação anotada vai para [SOpAssign], que avalia [e] antes do lugar. *)
+| ES_OpAssign : forall k G op lv e lv' t mu op' t' m l e2,
     elab_e D C (k_unck k) G lv (RExp t lv') mu ->
-    elab_to_rel D C (k_unck k) G (SxBin op lv e) t e' ->
-    elab_s D C k G (SsOpAssign op lv e) (SAssign lv' e') G
+    elab_to_rel D C (k_unck k) G (SxBin op lv e) t (EBin op' t' m l e2) ->
+    elab_s D C k G (SsOpAssign op lv e) (SOpAssign op' t' m l e2) G
 | ES_Call : forall k G f args fd args' mu,
     find_fun (c_funs C) f = Some fd ->
     elab_as D C (k_unck k) G args (map snd (fd_params fd)) args' mu ->
@@ -1511,11 +1513,15 @@ Definition elab_assign (D : scontract) (C : contract) (u : bool) (G : tenv) (lv 
   | _ => None
   end.
 
-(** [lv op= e] só se aplica a tipos valor: [coerce]. *)
+(** [lv op= e] só se aplica a tipos valor: [coerce]. A operação elaborada é
+    sempre um [EBin] com [lv] à esquerda (ADR 0027). *)
 Definition elab_opassign (D : scontract) (C : contract) (u : bool) (G : tenv) (op : binop) (lv e : sexpr) : option stmt :=
   match elab_exp D C u G lv with
   | Some (RExp t lv', _) =>
-      match elab_to D C u G (SxBin op lv e) t with Some e' => Some (SAssign lv' e') | None => None end
+      match elab_to D C u G (SxBin op lv e) t with
+      | Some (EBin op' t' m l e2) => Some (SOpAssign op' t' m l e2)
+      | _ => None
+      end
   | _ => None
   end.
 
@@ -2432,13 +2438,18 @@ Qed.
 
 Lemma elab_opassign_sound : forall D C u G op lv e s,
   elab_opassign D C u G op lv e = Some s ->
-  exists t lv' mu e', s = SAssign lv' e' /\ elab_e D C u G lv (RExp t lv') mu /\
-                      elab_to_rel D C u G (SxBin op lv e) t e'.
+  exists t lv' mu op' t' m l e2, s = SOpAssign op' t' m l e2 /\ elab_e D C u G lv (RExp t lv') mu /\
+                      elab_to_rel D C u G (SxBin op lv e) t (EBin op' t' m l e2).
 Proof.
   unfold elab_opassign. intros D C u G op lv e s H.
   destruct (elab_exp D C u G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
-  destruct (elab_to D C u G (SxBin op lv e) t) as [e'|] eqn:E2; [|discriminate]. some_inv.
-  exists t, lv', mu, e'. split; [reflexivity|]. split.
+  destruct (elab_to D C u G (SxBin op lv e) t) as [e'|] eqn:E2; [|discriminate].
+  destruct e'; try discriminate. some_inv.
+  match goal with
+  | H : elab_to _ _ _ _ _ _ = Some (EBin ?o ?tt ?mm ?ll ?ee) |- _ =>
+      exists t, lv', mu, o, tt, mm, ll, ee
+  end.
+  split; [reflexivity|]. split.
   - now apply elab_exp_sound.
   - now apply elab_to_correct.
 Qed.
@@ -2488,7 +2499,8 @@ Proof.
     apply elab_assign_sound in E as (t & lv' & mu & e' & -> & H1 & H2). econstructor; eauto.
   - destruct (elab_opassign D C (k_unck k) G op lv e) eqn:E; [|discriminate].
     some_inv.
-    apply elab_opassign_sound in E as (t & lv' & mu & e' & -> & H1 & H2). econstructor; eauto.
+    apply elab_opassign_sound in E as (t & lv' & mu & op' & t' & m & l & e2 & -> & H1 & H2).
+    econstructor; eauto.
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
     destruct (elab_args (elab_exp D C (k_unck k) G) args (map snd (fd_params fd)))
       as [[args' mu]|] eqn:Ea; [|discriminate].

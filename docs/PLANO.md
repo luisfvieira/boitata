@@ -297,7 +297,10 @@ comparação com outras ferramentas). O MiniSol aceita `keccak256(abi.encode(...
 executáveis e extraídos sem realizadores novos, com vetores de teste provados por cálculo e
 confirmados no EVM; os teoremas continuam sem axiomas. O exemplo `examples/CoinFlip.sol`
 (cara ou coroa com *commit-reveal*) roda no interpretador com os valores do EVM, e o gerador
-da EDSL produz `keccak256`, que entra no teste diferencial.
+da EDSL produz `keccak256`, que entra no teste diferencial. O teste diferencial também achou
+uma diferença antiga na atribuição composta: `lv op= e` ganhou forma própria no núcleo, que
+avalia `e` antes do lugar, como os dois geradores
+([ADR 0027](decisoes/0027-atribuicao-composta.md)).
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,

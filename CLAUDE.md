@@ -34,7 +34,8 @@ de execução.
   literal à esquerda de `bytesM`: ADR 0021; `e.length`, `e.balance`, `e.push`, `e.pop`
   resolvidos pelo tipo: ADR 0022; avaliação na compilação das partes de uma divisão,
   R-CONST-EVAL: ADR 0024; `keccak256` sobre a codificação ABI de tipos valor, com o
-  Keccak-256 em `coq/Keccak.v`: ADR 0026).
+  Keccak-256 em `coq/Keccak.v`: ADR 0026; atribuição composta com o lado direito antes do
+  lugar, `SOpAssign`: ADR 0027).
   O restante do MiniSol
   entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.

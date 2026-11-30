@@ -660,6 +660,16 @@ Inductive wt_stmt (P : program) (C : contract)
     (cerr <> None \/ cpanic <> None \/ call <> None) ->
     wt_stmt P C k G (STry e0 f ps rs m ev args rets body cerr cpanic call) G
       (mut_join (mut_join mu0 (mut_of m)) (mut_join mu1 (mut_join mue (mut_join mup mua))))
+(** [lv op= e] (ADR 0027) é tipado como [lv = lv op e]: a mesma disciplina de
+    efeitos e a mesma mutabilidade; só a ordem de avaliação muda. *)
+| W_OpAssign : forall k G op t m lv e tl te kd mu1 mu2,
+    lv_type C (k_unck k) G lv tl kd mu1 ->
+    assign_ok kd tl te = true ->
+    has_type C (k_unck k) G (EBin op t m lv e) te mu2 ->
+    effects_ok C (EBin op t m lv e) = true ->
+    (eff C (EBin op t m lv e) = true -> is_simple lv = true) ->
+    (imm_target C lv = true -> k_ctor k = true) ->
+    wt_stmt P C k G (SOpAssign op t m lv e) G (mut_join (mut_join mu1 mu2) (wr kd))
 
 with wt_stmts (P : program) (C : contract)
   : kctx -> tenv -> list stmt -> tenv -> mut -> Prop :=
@@ -717,7 +727,7 @@ Definition o_uses_value (o : option expr) : bool :=
 Fixpoint s_uses_value (s : stmt) : bool :=
   match s with
   | SDecl _ _ o | SReturn o => o_uses_value o
-  | SAssign lv e => e_uses_value lv || e_uses_value e
+  | SAssign lv e | SOpAssign _ _ _ lv e => e_uses_value lv || e_uses_value e
   | SCall _ args | SEmit _ args | SRevertErr _ args => existsb e_uses_value args
   | SBlock ss | SUnchecked ss | SPlace ss => existsb s_uses_value ss
   | SIf e s1 s2 => e_uses_value e || s_uses_value s1 || s_uses_value s2

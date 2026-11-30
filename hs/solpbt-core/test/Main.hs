@@ -38,6 +38,7 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "Bank (F3b: receive, chamada de baixo nível)" bankTests
   , testGroup "try, baixo nível, receive e fallback: fatos de execução" lowTryTests
   , testGroup "CoinFlip (F11a: keccak256)" coinFlipTests
+  , testGroup "atribuição composta (ADR 0027): fatos de execução" compoundTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
   ]
@@ -2219,3 +2220,28 @@ realizerTests =
         .&&. evalBinop BAdd (TUint 8) Wrap (VInt a) (VInt b)
           === Just (XOk (VInt ((a + b) `mod` 256)))
   ]
+
+-- * Atribuição composta (tests/semantica/test/Compound.t.sol, ADR 0027). O
+-- test_placeOnce usa um índice com efeito, que R-EFFECTS exclui do MiniSol.
+
+compoundTarget :: Scontract
+compoundTarget = contract "CompoundTarget"
+  [stateVar Public (mapping uint256 uint256) "m" Nothing]
+  [ fun "failKey" [] [("", uint256)] External Pure [revertMsg "key"]
+  , fun "rhsAndPlaceFail" [("p", uint256)] [] External Nonpayable
+      [var "m" ! extCall thisE "failKey" [] +=: pow (lit 30) (var "p")]
+  , fun "placeBeforeOp" [("d", uint256)] [] External Nonpayable
+      [opAssign BDiv (var "m" ! extCall thisE "failKey" []) (var "d")]
+  ]
+  Nothing
+
+compoundTests :: [TestTree]
+compoundTests =
+  [ testCase "Compound.t.sol: test_rhsBeforePlace" $ do
+      fst (call alice a "rhsAndPlaceFail" [uint 113] w0) @?= Reverted (RevertPanic 0x11)
+      fst (call alice a "rhsAndPlaceFail" [uint 1] w0) @?= Reverted (RevertError "key")
+      fst (call alice a "placeBeforeOp" [uint 0] w0) @?= Reverted (RevertError "key")
+  ]
+  where
+    (a, w0) = deployedAt alice "CompoundTarget" []
+      (either (error . renderTypeError) id (newWorldFromSource [compoundTarget]))

@@ -105,7 +105,9 @@ $\passa$ exigem ali tipos idênticos, porque as conversões já estão explícit
 forma concreta para a anotada também está em Rocq (ADR~0010). Na forma anotada, um tipo
 nomeado carrega a sua definição. Com o 8b, a F3b cobre o MiniSol da Parte~II, com as exceções da
 seção~\ref{sec:cobertura}. A F11a acrescentou \texttt{keccak256} sobre a codificação ABI de
-tipos valor, com o Keccak-256 executável em \texttt{coq/Keccak.v} (ADR~0026).
+tipos valor, com o Keccak-256 executável em \texttt{coq/Keccak.v} (ADR~0026). A atribuição
+composta tem forma própria no núcleo (\texttt{SOpAssign}, S-AtrOp), que avalia o lado direito
+antes do lugar, como os dois geradores (ADR~0027).
 
 \begin{center}
 \small
