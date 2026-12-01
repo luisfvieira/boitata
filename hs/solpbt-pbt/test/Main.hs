@@ -271,7 +271,7 @@ deepTests :: [TestTree]
 deepTests =
   [ testCase "valores gerados passam pela validação da ABI (nunca revertem sem dados)" $ do
       let (a, w) = deployAlone payroll "Payroll" [structV [address alice, uint 5]]
-          env = GenEnv actors [a] [] [] False 0
+          env = GenEnv actors [a] [] [] False 0 []
           gen t = unGen (genValue env t)
           payments = TMem (TDArray (TStruct "Payment" [TAddress, TUint 64]))
           picks = (TMem (TDArray (TUint 64)), TMem (TArray (TUint 8) 2))

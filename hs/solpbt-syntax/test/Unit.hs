@@ -82,7 +82,7 @@ unitTests = testGroup "casos pequenos"
       stm (SsIf a (SsBlock [SsBreak]) (SsIf b (SsBlock [SsContinue]) (SsBlock [SsBreak])))
         @?= "if (a) {\n    break;\n} else if (b) {\n    continue;\n} else {\n    break;\n}"
   , testCase "strings: aspas, barra invertida e bytes de controle escapados" $
-      stm (SsRequire a (MStr "a\"b\\c\n\tz"))
+      stm (SsRequire a (Just (SxStr "a\"b\\c\n\tz")))
         @?= "require(a, \"a\\\"b\\\\c\\x0a\\x09z\");"
   , testCase "localizações: memory, storage e tipos valor" $ do
       stm (SsDecl (SyMem (SyDArray (SyUint 8))) "m" Nothing) @?= "uint8[] memory m;"

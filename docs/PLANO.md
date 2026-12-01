@@ -345,6 +345,24 @@ limites. A especificação foi revista para o estado final, e o README ficou vol
 ferramenta. Com a F12, as fases do plano estão concluídas; o que segue é o trabalho futuro
 (seção 8 e relatório).
 
+**F13: completar o MiniSol no núcleo.** A especificação descreve recursos que o núcleo Rocq ainda
+não tinha, e o parser os rejeitava como "não suportados ainda". A F13 os acrescenta em
+incrementos, como os da F3b (Rocq, provas, extração, parser, EDSL e um exemplo confirmado no
+EVM): F13a, `string`; F13b, tuplas; F13c, declarações de nível de arquivo e nomes qualificados;
+F13d, tamanho de array dado por constante e os itens pequenos.
+
+**F13a: `string`** ([ADR 0031](decisoes/0031-f13a-string.md)): na forma anotada, `string` é um tipo
+valor imutável (`TString`, valores com a sequência de bytes). Uma local `string memory` e uma
+variável de estado têm o mesmo tipo, e ler uma string em storage dá o valor. Isso coincide com a
+Parte II porque nada altera uma string e porque não há ponteiros `string storage` (restrição nova
+R-STRING-STORAGE). As mensagens de `require` e `revert` são expressões `string`, e
+`catch Error(string memory x)` liga a mensagem. Literais convertem para `string` só se forem UTF-8
+bem formado, como no solc, e para `bytesM` se couberem. `string` é chave de mapeamento, campo,
+elemento de array, parâmetro e retorno de funções públicas e argumento de eventos e erros
+(inclusive `indexed`). Os teoremas continuam sem axiomas. A EDSL ganhou `Str`, e o motor gera,
+reduz e exporta strings. O exemplo `examples/Profiles.sol` foi confirmado no EVM
+(`ExamplesF13.t.sol`), e o `examples/MyToken.sol` passa a rodar.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -403,6 +421,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
+| F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas; F13c: declarações de nível de arquivo; F13d: tamanho de array por constante | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
 
 ## 6. Riscos
 

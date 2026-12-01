@@ -23,11 +23,21 @@ Definition valid_width (n : Z) : bool :=
 
 Definition valid_bytes (m : Z) : bool := (1 <=? m) && (m <=? 32).
 
+(** Na forma anotada, [string] é um tipo valor (ADR 0031): o valor é a
+    sequência de bytes, imutável, e não há referência nem caminho para ela. *)
 Definition is_value_type (t : ty) : bool :=
   match t with
   | TMapping _ _ | TStruct _ _ | TArray _ _ | TDArray _ | TMem _ => false
   | _ => true
   end.
+
+Definition is_string (t : ty) : bool := match t with TString => true | _ => false end.
+
+(** Os tipos valor do Solidity: os tipos valor da forma anotada, exceto
+    [string]. São os que [==], o condicional (R-TERNARY-REF), [keccak256]
+    (R-KECCAK-VALUE) e [immutable] aceitam, e os que ocupam uma palavra na
+    ABI. *)
+Definition is_word (t : ty) : bool := is_value_type t && negb (is_string t).
 
 (** O tipo de um componente de um objeto em memória cujo tipo em storage é
     [t]: o próprio [t] para tipos valor, e uma referência de memória para
@@ -41,7 +51,7 @@ Definition mem_of (t : ty) : ty := if is_value_type t then t else TMem t.
     [Typing.v]. *)
 Fixpoint wf_ty (t : ty) : bool :=
   match t with
-  | TBool | TAddress | TAddrPay | TContract _ => true
+  | TBool | TAddress | TAddrPay | TContract _ | TString => true
   | TUint n | TInt n => valid_width n
   | TBytes m => valid_bytes m
   | TMapping k v => is_value_type k && wf_ty k && wf_ty v
@@ -57,9 +67,11 @@ Fixpoint wf_ty (t : ty) : bool :=
 
 Definition wf_vty (t : ty) : bool := is_value_type t && wf_ty t.
 
+Definition wf_wty (t : ty) : bool := is_word t && wf_ty t.
+
 Fixpoint ty_eqb (t1 t2 : ty) : bool :=
   match t1, t2 with
-  | TBool, TBool | TAddress, TAddress | TAddrPay, TAddrPay => true
+  | TBool, TBool | TAddress, TAddress | TAddrPay, TAddrPay | TString, TString => true
   | TContract d1, TContract d2 => String.eqb d1 d2
   | TUint n1, TUint n2 | TInt n1, TInt n2 | TBytes n1, TBytes n2 => Z.eqb n1 n2
   | TMapping k1 v1, TMapping k2 v2 => ty_eqb k1 k2 && ty_eqb v1 v2
@@ -161,6 +173,7 @@ Definition fits (t : ty) (z : Z) : bool :=
 Definition vtype_ok (t : ty) (v : value) : bool :=
   match t, v with
   | TBool, VBool _ => true
+  | TString, VStr _ => true
   | (TUint _ | TInt _ | TBytes _ | TAddress | TAddrPay | TContract _ | TEnum _ _), VInt z =>
       fits t z
   | _, _ => false
@@ -169,6 +182,7 @@ Definition vtype_ok (t : ty) (v : value) : bool :=
 Definition zero_value (t : ty) : value :=
   match t with
   | TBool => VBool false
+  | TString => VStr EmptyString
   | _ => VInt 0
   end.
 
@@ -255,6 +269,7 @@ Fixpoint abi_name (t : ty) : string :=
   | TInt n => "int" ++ string_of_Z n
   | TBytes m => "bytes" ++ string_of_Z m
   | TAddress | TAddrPay | TContract _ => "address"
+  | TString => "string"
   | TEnum _ _ => "uint8"
   | TStruct _ fs =>
       "(" ++ (fix go (l : list ty) : string :=
@@ -287,10 +302,13 @@ Inductive xres (A : Type) : Type :=
 Arguments XOk {A} a.
 Arguments XRev {A} e.
 
-Definition msg_data (m : rmsg) : revdata :=
-  match m with
-  | MNone => RNone
-  | MStr s => RError s
+(** Os dados de revert de uma mensagem já avaliada ([msg_args]): nenhuma,
+    ou [Error(s)]. *)
+Definition msg_data (vs : list value) : option revdata :=
+  match vs with
+  | [] => Some RNone
+  | [VStr s] => Some (RError s)
+  | _ => None
   end.
 
 (** ** Aritmética (tabela da seção "Aritmética") *)
@@ -469,8 +487,61 @@ Definition binop_ty (op : binop) (t t2 : ty) : option ty :=
   | BShl | BShr => if (is_int t || is_bytes t) && is_uint t2 then Some t else None
   | BBitAnd | BBitOr | BBitXor =>
       if (is_int t || is_bytes t) && ty_eqb t2 t then Some t else None
-  | BEq | BNe => if is_value_type t && ty_eqb t2 t then Some TBool else None
+  | BEq | BNe => if is_word t && ty_eqb t2 t then Some TBool else None
   | BLt | BLe | BGt | BGe => if is_ordered t && ty_eqb t2 t then Some TBool else None
+  end.
+
+(** Uma string como inteiro: os bytes em base 256, depois de um [1] que
+    distingue os comprimentos (injetiva). *)
+Fixpoint str_key_go (s : string) (acc : Z) : Z :=
+  match s with
+  | EmptyString => acc
+  | String c s' => str_key_go s' (acc * 256 + Z.of_N (Ascii.N_of_ascii c))
+  end.
+
+Definition str_key (s : string) : Z := str_key_go s 1.
+
+(** UTF-8 bem formado (tabela 3-7 do Unicode): sem formas longas demais, sem
+    surrogates e até U+10FFFF. Um literal de string só converte para [string]
+    se for UTF-8 válido; um [\xNN] pode produzir bytes inválidos, que só
+    convertem para [bytesM] ([type/string-literal-invalid-utf8]). *)
+Definition byte_of (c : Ascii.ascii) : Z := Z.of_N (Ascii.N_of_ascii c).
+
+Definition in_range (lo hi x : Z) : bool := (lo <=? x) && (x <=? hi).
+
+(** O segundo byte de uma sequência que começa com [b]. *)
+Definition second_ok (b x : Z) : bool :=
+  if b =? 224 then in_range 160 191 x          (* E0: A0..BF *)
+  else if b =? 237 then in_range 128 159 x     (* ED: 80..9F *)
+  else if b =? 240 then in_range 144 191 x     (* F0: 90..BF *)
+  else if b =? 244 then in_range 128 143 x     (* F4: 80..8F *)
+  else in_range 128 191 x.
+
+Fixpoint utf8_ok (s : string) : bool :=
+  match s with
+  | EmptyString => true
+  | String c s1 =>
+      let b := byte_of c in
+      if b <? 128 then utf8_ok s1
+      else if in_range 194 223 b then
+        match s1 with
+        | String c1 s2 => in_range 128 191 (byte_of c1) && utf8_ok s2
+        | EmptyString => false
+        end
+      else if in_range 224 239 b then
+        match s1 with
+        | String c1 (String c2 s3) =>
+            second_ok b (byte_of c1) && in_range 128 191 (byte_of c2) && utf8_ok s3
+        | _ => false
+        end
+      else if in_range 240 244 b then
+        match s1 with
+        | String c1 (String c2 (String c3 s4)) =>
+            second_ok b (byte_of c1) && in_range 128 191 (byte_of c2)
+            && in_range 128 191 (byte_of c3) && utf8_ok s4
+        | _ => false
+        end
+      else false
   end.
 
 (** Codificação de chaves de mapeamento como inteiros. A codificação é
@@ -479,6 +550,7 @@ Definition key_of (v : value) : option Z :=
   match v with
   | VBool b => Some (if b then 1 else 0)
   | VInt z => Some z
+  | VStr s => Some (str_key s)
   | VPtr _ _ | VRef _ => None
   end.
 

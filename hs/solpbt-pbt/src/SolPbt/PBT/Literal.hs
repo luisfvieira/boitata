@@ -10,6 +10,7 @@
 --   científica (@1e18@), sinal (@-1@) e unidades (@wei@, @gwei@, @ether@,
 --   @seconds@, @minutes@, @hours@, @days@, @weeks@);
 -- * @true@ e @false@;
+-- * @"texto"@: uma @string@ (em UTF-8); a barra invertida escapa a barra, as aspas, @n@ e @t@;
 -- * @actor1@, @actor2@, ...: os atores da campanha;
 -- * o nome de um contrato implantado: o endereço dele;
 -- * @[a, b, ...]@: um array; @(a, b, ...)@: uma struct, com os campos na
@@ -46,6 +47,7 @@ data Lit
   | LList [Lit]
   | LTuple [Lit]
   | LDefault               -- ^ @_@
+  | LStr String            -- ^ @"texto"@
   deriving (Eq, Show)
 
 -- | Os nomes que um valor pode citar.
@@ -86,6 +88,7 @@ lit = choice
   [ LList <$> between (sym "[") (sym "]") (sepBy lit (sym ","))
   , LTuple <$> between (sym "(") (sym ")") (sepBy lit (sym ","))
   , LInt <$> lexeme number
+  , LStr <$> lexeme (char '"' *> manyTill strChar (char '"'))
   , word
   ]
   where
@@ -96,6 +99,11 @@ lit = choice
         "false" -> LBool False
         "_" -> LDefault
         _ -> LName w
+
+-- | Um caractere de um literal de string, com os escapes simples.
+strChar :: P Char
+strChar = (char '\\' *> choice ['\\' <$ char '\\', '"' <$ char '"', '\n' <$ char 'n', '\t' <$ char 't'])
+  <|> satisfy (/= '\\')
 
 -- | Um inteiro com sinal, notação científica e unidade.
 number :: P Integer
@@ -131,6 +139,7 @@ typedLit env t l = Just <$> go t l
     go ty v = case (ty, v) of
       (TMem t', _) -> go t' v
       (TBool, LBool b) -> Right (bool b)
+      (TString, LStr x) -> Right (stringV x)
       (TUint n, LInt z) -> inRange ty z 0 (2 ^ n - 1) >> Right (uint z)
       (TInt n, LInt z) -> inRange ty z (-(2 ^ (n - 1))) (2 ^ (n - 1) - 1) >> Right (int z)
       (TBytes m, LInt z) -> inRange ty z 0 (2 ^ (8 * m) - 1) >> Right (bytes z)
@@ -172,6 +181,7 @@ showLit = \case
   LList vs -> "[" <> intercalate ", " (map showLit vs) <> "]"
   LTuple vs -> "(" <> intercalate ", " (map showLit vs) <> ")"
   LDefault -> "_"
+  LStr x -> show x
 
 showTy :: Ty -> String
 showTy = \case
@@ -180,6 +190,7 @@ showTy = \case
   TInt n -> "int" <> show n
   TBytes m -> "bytes" <> show m
   TAddress -> "address"
+  TString -> "string"
   TAddrPay -> "address payable"
   TContract c -> c
   TEnum e _ -> e

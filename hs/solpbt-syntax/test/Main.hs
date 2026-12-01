@@ -22,6 +22,7 @@ import qualified SolPbt.EDSL.Examples.MyToken as MyToken
 import qualified SolPbt.EDSL.Examples.Payroll as Payroll
 import qualified SolPbt.EDSL.Examples.Registry as Registry
 import qualified SolPbt.EDSL.Examples.Timelock as Timelock
+import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import qualified SolPbt.EDSL.Examples.ValueTypes as ValueTypes
 import qualified SolPbt.EDSL.Examples.Vault as Vault
 import Corpus (corpusTests)
@@ -57,6 +58,7 @@ examples =
   , ("Vault", Vault.vaultProgram)
   , ("Bank", Bank.bankProgram)
   , ("CoinFlip", [anyContract CoinFlip.coinFlip])
+  , ("Profiles", Profiles.profilesProgram)
   ]
 
 goldenDir :: FilePath

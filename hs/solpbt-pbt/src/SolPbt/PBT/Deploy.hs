@@ -331,7 +331,7 @@ buildCampaign cfg info planIx choices order = do
       let generated = map isNothing fixed
           attempts = if or generated then max 1 (dcAttempts cfg) else 1
           genEnv = GenEnv (dcActors cfg) (map depAddress done) (dcDictionary cfg) [] False
-                     (dcActorBalance cfg)
+                     (dcActorBalance cfg) []
           argsFor i =
             [ fromMaybe (unGen (genCtorValue genEnv t) (mkQCGen (seedFor i j)) 30) f
             | (j, ((_, t), f)) <- zip [0 :: Int ..] (zip ps fixed) ]
@@ -370,6 +370,10 @@ genCtorValue env t = case t of
          , (3, choose (max lo (-1000), min hi 1000))
          , (1, elements (intEdges n)) ]
   TMem t' -> genCtorValue env t'
+  -- Nomes e símbolos: quase sempre uma palavra ASCII curta.
+  TString -> DVal . VStr <$> frequency
+    [ (6, choose (1, 8) >>= \k -> vectorOf k (elements ['A' .. 'Z']))
+    , (1, pure "") ]
   TStruct _ fs -> structV <$> traverse (genCtorValue env) fs
   TArray et n -> arrayV <$> vectorOf (fromInteger n) (genCtorValue env et)
   TDArray et -> do

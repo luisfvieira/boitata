@@ -360,8 +360,8 @@ deste repositório (`.github/workflows/ci.yml`, job `cli`). As entradas estão e
   novo com ela dá a mesma saída.
 - **Gás não é modelado.** Uma falha que depende de gás não aparece, e o interpretador usa fuel no
   lugar ([o que o modelo não cobre](../semantica/cap-fidelidade.tex)).
-- **Valores `string`** fazem parte do MiniSol, mas o núcleo formal ainda não os tem; o parser
-  avisa.
+- **Tuplas** (vários retornos, desestruturação) fazem parte do MiniSol, mas o núcleo formal ainda
+  não as tem; o parser avisa.
 
 Mais exemplos: [`examples/`](../../examples/) (cada um com um contrato de teste),
 [`tests/pbt/`](../../tests/pbt/) (um leilão com `warp` e uma `property_*` com argumentos) e os

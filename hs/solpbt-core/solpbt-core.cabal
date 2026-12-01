@@ -30,6 +30,7 @@ library
     SolPbt.Core.Build.Annotated
     SolPbt.Core.Examples
     SolPbt.Core.Interp
+    SolPbt.Core.Utf8
     SolPbt.Core.World
   build-depends:
     , base                   >=4.18 && <5

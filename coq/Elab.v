@@ -104,6 +104,7 @@ Fixpoint resolve_f (fuel : nat) (c : scontract) (t : sty) {struct fuel} : option
          | SyArray t1 n => match go t1 with Some t' => Some (TArray t' n) | None => None end
          | SyDArray t1 => match go t1 with Some t' => Some (TDArray t') | None => None end
          | SyMem _ => None
+         | SyString => Some TString
          | SyNamed x =>
              match find_enum c x with
              | Some ed => Some (TEnum x (Z.of_nat (List.length (en_members ed))))
@@ -125,10 +126,14 @@ Definition resolve (c : scontract) (t : sty) : option ty :=
   resolve_f (S (List.length (sc_structs c))) c t.
 
 (** Tipos de locais, parâmetros e retornos: [SyMem] marca a memória, e só no
-    topo do tipo. *)
+    topo do tipo. [string memory] é [TString], um tipo valor na forma
+    anotada (ADR 0031); um ponteiro [string storage] não existe no MiniSol
+    (R-STRING-STORAGE). *)
 Definition resolve_l (c : scontract) (t : sty) : option ty :=
   match t with
+  | SyMem SyString => Some TString
   | SyMem t1 => option_map TMem (resolve c t1)
+  | SyString => None
   | _ => resolve c t
   end.
 
@@ -145,21 +150,23 @@ Fixpoint index_of (x : ident) (l : list ident) : option nat :=
 
 (** ** Tipos de expressão
 
-    [θ ::= τ | lit(z) | hex(z, d)]. Strings literais e tuplas ainda não
-    aparecem no fragmento. *)
+    [θ ::= τ | lit(z) | hex(z, d) | slit(s)]. Tuplas ainda não aparecem no
+    fragmento. *)
 
 Inductive cty : Type :=
 | CT (t : ty)
-| CL (z : Z) (h : option Z).     (** [lit(z)] se [h = None]; [hex(z, d)] se [h = Some d] *)
+| CL (z : Z) (h : option Z)      (** [lit(z)] se [h = None]; [hex(z, d)] se [h = Some d] *)
+| CS (s : string).               (** [slit(s)] (ADR 0031) *)
 
-(** Resultado da elaboração de uma expressão: um literal (o valor exato) ou
-    uma expressão anotada com o seu tipo. *)
+(** Resultado da elaboração de uma expressão: um literal numérico (o valor
+    exato), um literal de string ou uma expressão anotada com o seu tipo. *)
 Inductive eres : Type :=
 | RLit (z : Z) (h : option Z)
-| RExp (t : ty) (e : expr).
+| RExp (t : ty) (e : expr)
+| RStr (s : string).
 
 Definition cty_of (r : eres) : cty :=
-  match r with RLit z h => CL z h | RExp t _ => CT t end.
+  match r with RLit z h => CL z h | RExp t _ => CT t | RStr s => CS s end.
 
 (** R-LITERAL: literais e expressões literais têm [|z| < 2^512]. *)
 Definition lit_ok (z : Z) : bool := Z.abs z <? 2 ^ 512.
@@ -178,8 +185,9 @@ Definition mob_lit (z : Z) : option ty :=
   if 0 <=? z then option_map TUint (find (fun n => fits_uint n z) widths)
   else option_map TInt (find (fun n => fits_int n z) widths).
 
+(** [mob(slit(s)) = string memory], que na forma anotada é [TString]. *)
 Definition mob (c : cty) : option ty :=
-  match c with CT t => Some t | CL z _ => mob_lit z end.
+  match c with CT t => Some t | CL z _ => mob_lit z | CS _ => Some TString end.
 
 (** ** Conversões implícitas [θ ⇝ τ] *)
 
@@ -199,8 +207,20 @@ Definition convi_lit (z : Z) (h : option Z) (t : ty) : bool :=
   | _ => false
   end.
 
+(** O comprimento de uma string, em bytes. *)
+Definition str_len (s : string) : Z := Z.of_nat (String.length s).
+
+(** P-Str e CI-StrB: um literal de string passa para [string], se for UTF-8
+    válido, e, se cabe, para [bytesM]. *)
+Definition convi_str (s : string) (t : ty) : bool :=
+  match t with
+  | TString => utf8_ok s
+  | TBytes m => str_len s <=? m
+  | _ => false
+  end.
+
 Definition convi (c : cty) (t : ty) : bool :=
-  match c with CT t1 => convi_ty t1 t | CL z h => convi_lit z h t end.
+  match c with CT t1 => convi_ty t1 t | CL z h => convi_lit z h t | CS s => convi_str s t end.
 
 (** ** Tipo comum *)
 
@@ -219,12 +239,25 @@ Definition ct (c1 c2 : cty) : option ty :=
     literal vira [ELit τ z]; uma expressão de outro tipo valor ganha [EConv];
     uma expressão do próprio tipo [τ] (inclusive referência) fica como
     está. *)
+(** Os bytes de [s] alinhados à esquerda em [bytesM]. *)
+Definition str_word (s : string) (m : Z) : Z := str_key_go s 0 * 2 ^ (8 * (m - str_len s)).
+
+(** O literal de string [s] no tipo [τ] ([string] ou [bytesM]). *)
+Definition str_lit (s : string) (t : ty) : option expr :=
+  match t with
+  | TString => if utf8_ok s then Some (ELit TString (VStr s)) else None
+  | TBytes m =>
+      if wf_vty t && (str_len s <=? m) then Some (ELit t (VInt (str_word s m))) else None
+  | _ => None
+  end.
+
 Definition coerce (r : eres) (t : ty) : option expr :=
   match r with
   | RLit z h => if wf_vty t && convi_lit z h t then Some (ELit t (VInt z)) else None
   | RExp t1 e =>
       if ty_eqb t1 t then Some e
       else if convi_ty t1 t && wf_vty t1 && wf_vty t then Some (EConv t1 t e) else None
+  | RStr s => str_lit s t
   end.
 
 (** [passa(θ, π)] (inicializadores, argumentos, construtores de struct,
@@ -234,7 +267,7 @@ Definition coerce (r : eres) (t : ty) : option expr :=
 Definition coerce_pass (r : eres) (t : ty) : option expr :=
   match r with
   | RExp t1 e => if ty_eqb (TMem t1) t && mem_ok t1 then Some (EToMem t1 e) else coerce r t
-  | RLit _ _ => coerce r t
+  | RLit _ _ | RStr _ => coerce r t
   end.
 
 (** Gravação num alvo de tipo [τ]: além de [coerce_pass], um alvo de storage
@@ -243,7 +276,7 @@ Definition coerce_pass (r : eres) (t : ty) : option expr :=
 Definition coerce_store (r : eres) (t : ty) : option expr :=
   match r with
   | RExp t1 e => if ty_eqb t1 (TMem t) then Some e else coerce_pass r t
-  | RLit _ _ => coerce_pass r t
+  | RLit _ _ | RStr _ => coerce_pass r t
   end.
 
 (** ** Expressões literais
@@ -308,6 +341,7 @@ Definition base (c : cty) : ty :=
   match c with
   | CT t => t
   | CL z _ => if 0 <=? z then TUint 256 else TInt 256
+  | CS _ => TString
   end.
 
 (** O segundo operando de [**], [<<] e [>>]: um [uintN], ou um literal não
@@ -319,6 +353,7 @@ Definition exp_operand (r : eres) : option (ty * expr) :=
         match mob_lit z with Some t => Some (t, ELit t (VInt z)) | None => None end
       else None
   | RExp t e => if wf_vty t then Some (t, e) else None
+  | RStr _ => None
   end.
 
 Definition elab_un (u : bool) (op : unop) (r : eres) : option eres :=
@@ -329,6 +364,7 @@ Definition elab_un (u : bool) (op : unop) (r : eres) : option eres :=
       | Some tr => if wf_vty t then Some (RExp tr (EUn op t (mode_of u) e)) else None
       | None => None
       end
+  | RStr _ => None
   end.
 
 (** [bin(⊕, θ1, θ2)] com a anotação: entre literais, o valor calculado; em
@@ -338,7 +374,7 @@ Definition elab_un (u : bool) (op : unop) (r : eres) : option eres :=
     operadores com [bytesM]: um literal à esquerda de um [bytesM] é um erro,
     mesmo [0] (corpus: [type/literal-left-bytes.sol]). *)
 Definition lit_left_ok (r1 : eres) (t : ty) : bool :=
-  match r1, t with RLit _ _, TBytes _ => false | _, _ => true end.
+  match r1, t with RLit _ _, TBytes _ | RStr _, TBytes _ => false | _, _ => true end.
 
 Definition elab_common (u : bool) (op : binop) (r1 r2 : eres) : option eres :=
   let* t := ct (cty_of r1) (cty_of r2) in
@@ -365,13 +401,14 @@ Definition elab_bin (u : bool) (op : binop) (r1 r2 : eres) : option eres :=
   | _, _ => if is_base_op op then elab_based u op r1 r2 else elab_common u op r1 r2
   end.
 
-(** T-Cond: o tipo comum dos tipos móveis dos ramos. *)
+(** T-Cond: o tipo comum dos tipos móveis dos ramos, um tipo valor do
+    Solidity (R-TERNARY-REF, o que exclui [string]). *)
 Definition elab_cond (r0 r1 r2 : eres) : option eres :=
   let* e0 := coerce r0 TBool in
   let* m1 := mob (cty_of r1) in
   let* m2 := mob (cty_of r2) in
   let* t := ct (CT m1) (CT m2) in
-  if negb (wf_vty t) then None else
+  if negb (wf_wty t) then None else
   let* e1 := coerce r1 t in
   let* e2 := coerce r2 t in
   Some (RExp t (ECond e0 e1 e2)).
@@ -389,13 +426,13 @@ Definition elab_index (r1 r2 : eres) (mu : mut) : option (eres * mut) :=
       then Some (RExp (TBytes 1) (EByteAt m e1 e2), mu) else None
   | RExp (TArray et n) e1 =>
       let* e2 := coerce r2 (TUint 256) in
-      if match r2 with RLit z _ => z <? n | RExp _ _ => true end
+      if match r2 with RLit z _ => z <? n | _ => true end
       then Some (RExp et (EArrIdx e1 e2), mut_join mu MView) else None
   | RExp (TDArray et) e1 =>
       let* e2 := coerce r2 (TUint 256) in Some (RExp et (EArrIdx e1 e2), mut_join mu MView)
   | RExp (TMem (TArray et n)) e1 =>
       let* e2 := coerce r2 (TUint 256) in
-      if match r2 with RLit z _ => z <? n | RExp _ _ => true end
+      if match r2 with RLit z _ => z <? n | _ => true end
       then Some (RExp (mem_of et) (EArrIdx e1 e2), mut_join mu MPure) else None
   | RExp (TMem (TDArray et)) e1 =>
       let* e2 := coerce r2 (TUint 256) in
@@ -404,7 +441,9 @@ Definition elab_index (r1 r2 : eres) (mu : mut) : option (eres * mut) :=
   end.
 
 (** T-Conv. Um literal só converte quando converte implicitamente, ou para
-    [address] (CE-LitA), e vira um literal do tipo de destino. *)
+    [address] (CE-LitA), e vira um literal do tipo de destino. Um literal de
+    string converte para um [bytesM] em que cabe; [string(...)] é rejeitado
+    pelo parser (R-STRING). *)
 Definition elab_conv (t : ty) (r : eres) : option eres :=
   if wf_vty t && negb (ty_eqb t TAddrPay) then
     match r with
@@ -413,6 +452,11 @@ Definition elab_conv (t : ty) (r : eres) : option eres :=
            || match t with TEnum _ _ => fits t z | _ => false end
         then Some (RExp t (ELit t (VInt z))) else None
     | RExp t1 e => if conv_ok t1 t && wf_vty t1 then Some (RExp t (EConv t1 t e)) else None
+    | RStr s =>
+        match t with
+        | TBytes _ => match str_lit s t with Some e => Some (RExp t e) | None => None end
+        | _ => None
+        end
     end
   else None.
 
@@ -423,7 +467,7 @@ Definition elab_payable (r : eres) : option eres :=
   | RLit z _ => if z =? 0 then Some (RExp TAddrPay (ELit TAddrPay (VInt 0))) else None
   | RExp TAddress e => Some (RExp TAddrPay (EConv TAddress TAddrPay e))
   | RExp TAddrPay e => Some (RExp TAddrPay e)
-  | RExp _ _ => None
+  | RExp _ _ | RStr _ => None
   end.
 
 (** T-MinMax: [type(T).min] e [type(T).max] têm tipo [T], inteiro ou enum. *)
@@ -586,7 +630,7 @@ Fixpoint sub_eval (e : sexpr) : bool :=
       match l with [] => true | a :: l' => sub_eval a && all l' end in
     match e with
     | SxBool _ | SxNum _ | SxHex _ _ | SxName _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _
-    | SxThis | SxConst _ _ _ => true
+    | SxThis | SxConst _ _ _ | SxStr _ => true
     | SxUn _ e1 | SxConv _ e1 | SxField e1 _ | SxLength e1 | SxNew _ e1 | SxPayable e1
     | SxBalance e1 => sub_eval e1
     | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 => sub_eval e1 && sub_eval e2
@@ -611,7 +655,7 @@ Definition div_ok (op : binop) (e1 e2 : sexpr) (r : eres) : bool :=
   | BDiv | BMod =>
       (if evaluable e1 && evaluable e2 then
          match r with
-         | RLit _ _ => true
+         | RLit _ _ | RStr _ => true
          | RExp _ e => match ceval e with Some _ => true | None => false end
          end
        else true)
@@ -625,7 +669,7 @@ Definition div_ok (op : binop) (e1 e2 : sexpr) (r : eres) : bool :=
     ([packed = true]) dentro de [keccak256] (ADR 0026): uma expressão de tipo
     valor fica com o seu tipo; um literal (ou expressão literal) tem o tipo
     móvel em [abi.encode] e é rejeitado em [abi.encodePacked], como no solc
-    ([type/keccak-packed-literal]). *)
+    ([type/keccak-packed-literal]). Strings ficam de fora (R-KECCAK-VALUE). *)
 Definition karg (packed : bool) (r : eres) : option (ty * expr) :=
   match r with
   | RLit z h =>
@@ -634,7 +678,8 @@ Definition karg (packed : bool) (r : eres) : option (ty * expr) :=
            | Some t => match coerce r t with Some e => Some (t, e) | None => None end
            | None => None
            end
-  | RExp t e => if wf_vty t then Some (t, e) else None
+  | RExp t e => if wf_wty t then Some (t, e) else None
+  | RStr _ => None
   end.
 
 (** ** Relação de elaboração de expressões: [elab_e D C unck Γ e r μ]
@@ -667,6 +712,8 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
 | EL_Hex : forall z d,
     hex_ok z d = true ->
     elab_e D C u G (SxHex z d) (RLit z (Some d)) MPure
+| EL_Str : forall s,
+    elab_e D C u G (SxStr s) (RStr s) MPure
 | EL_Local : forall x t,
     SMap.get G x = Some t ->
     elab_e D C u G (SxName x) (RExp t (EVar x)) MPure
@@ -856,6 +903,15 @@ Definition elab_store_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (
     (t : ty) (e' : expr) : Prop :=
   exists r mu, elab_e D C u G e r mu /\ coerce_store r t = Some e'.
 
+(** A mensagem de [require] ou [revert], convertida para [string]. *)
+Definition elab_msg_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (m : option sexpr)
+    (m' : option expr) : Prop :=
+  match m, m' with
+  | None, None => True
+  | Some e, Some e' => elab_to_rel D C u G e TString e'
+  | _, _ => False
+  end.
+
 (** ** Elaboração de comandos: [elab_s D C κ Γ s s' Γ']
 
     [Γ'] acrescenta as declarações, como em [wt_stmt]. [lv op= e] vira
@@ -891,6 +947,10 @@ Definition spbody (o : option (option ident * list sstmt)) : list sstmt :=
 
 Definition spbind (G : tenv) (o : option (option ident * list sstmt)) : tenv :=
   match o with Some (Some x, _) => SMap.set G x (TUint 256) | _ => G end.
+
+(** A cláusula [Error] liga a mensagem a [string] (ADR 0031). *)
+Definition sebind (G : tenv) (o : option (option ident * list sstmt)) : tenv :=
+  match o with Some (Some x, _) => SMap.set G x TString | _ => G end.
 
 Definition oput {A : Type} (o : option A) (b : list stmt) : option (list stmt) :=
   match o with Some _ => Some b | None => None end.
@@ -947,10 +1007,13 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     k_rets k = [(y, t)] ->
     elab_to_rel D C (k_unck k) G e t e' ->
     elab_s D C k G (SsReturn (Some e)) (SReturn (Some e')) G
-| ES_Require : forall k G e e' m,
+| ES_Require : forall k G e e' m m',
     elab_to_rel D C (k_unck k) G e TBool e' ->
-    elab_s D C k G (SsRequire e m) (SRequire e' m) G
-| ES_Revert : forall k G m, elab_s D C k G (SsRevert m) (SRevert m) G
+    elab_msg_rel D C (k_unck k) G m m' ->
+    elab_s D C k G (SsRequire e m) (SRequire e' m') G
+| ES_Revert : forall k G m m',
+    elab_msg_rel D C (k_unck k) G m m' ->
+    elab_s D C k G (SsRevert m) (SRevert m') G
 | ES_Assert : forall k G e e',
     elab_to_rel D C (k_unck k) G e TBool e' ->
     elab_s D C k G (SsAssert e) (SAssert e') G
@@ -1041,11 +1104,11 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_as D C (k_unck k) G args ps args' mua ->
     try_rets_ok D rets rs = true ->
     elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1 ->
-    elab_ss D C k G (sopt_body cerr) be Ge ->
+    elab_ss D C k (sebind G cerr) (spbody cerr) be Ge ->
     elab_ss D C k (spbind G cpanic) (spbody cpanic) bp Gp ->
     elab_ss D C k G (sopt_body call) ba Ga ->
     elab_s D C k G (SsTry e0 f None args rets body cerr cpanic call)
-      (STry e0' f ps rs m None args' (map fst rets) body' (oput cerr be) (pput cpanic bp)
+      (STry e0' f ps rs m None args' (map fst rets) body' (pput cerr be) (pput cpanic bp)
             (oput call ba)) G
 | ES_TryV : forall k G e0 f e1 args rets body cerr cpanic call d e0' mu0 ps rs r1 mu1 e1' args'
     mua body' G1 be Ge bp Gp ba Ga,
@@ -1057,11 +1120,11 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_as D C (k_unck k) G args ps args' mua ->
     try_rets_ok D rets rs = true ->
     elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1 ->
-    elab_ss D C k G (sopt_body cerr) be Ge ->
+    elab_ss D C k (sebind G cerr) (spbody cerr) be Ge ->
     elab_ss D C k (spbind G cpanic) (spbody cpanic) bp Gp ->
     elab_ss D C k G (sopt_body call) ba Ga ->
     elab_s D C k G (SsTry e0 f (Some e1) args rets body cerr cpanic call)
-      (STry e0' f ps rs Payable (Some e1') args' (map fst rets) body' (oput cerr be)
+      (STry e0' f ps rs Payable (Some e1') args' (map fst rets) body' (pput cerr be)
             (pput cpanic bp) (oput call ba)) G
 
 with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
@@ -1139,7 +1202,11 @@ Fixpoint decl_names (s : sstmt) : list ident :=
   | SsLow (LtDecl x) _ _ => [x]
   | SsTry _ _ _ _ rets body cerr cpanic call =>
       somes (map fst rets) ++ flat_map decl_names body
-      ++ match cerr with Some b => flat_map decl_names b | None => [] end
+      ++ match cerr with
+         | Some (Some x, b) => x :: flat_map decl_names b
+         | Some (None, b) => flat_map decl_names b
+         | None => []
+         end
       ++ match cpanic with
          | Some (Some x, b) => x :: flat_map decl_names b
          | Some (None, b) => flat_map decl_names b
@@ -1298,6 +1365,7 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
   | SxBool b => Some (RExp TBool (ELit TBool (VBool b)), MPure)
   | SxNum z => if lit_ok z then Some (RLit z None, MPure) else None
   | SxHex z d => if hex_ok z d then Some (RLit z (Some d), MPure) else None
+  | SxStr s => Some (RStr s, MPure)
   | SxName x =>
       match SMap.get G x with
       | Some t => Some (RExp t (EVar x), MPure)
@@ -1448,7 +1516,7 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
           | None =>
               match r with
               | RExp t e1' => elab_field D t e1' mu "balance"%string
-              | RLit _ _ => None
+              | RLit _ _ | RStr _ => None
               end
           end
       | None => None
@@ -1523,6 +1591,13 @@ Definition elab_opassign (D : scontract) (C : contract) (u : bool) (G : tenv) (o
       | _ => None
       end
   | _ => None
+  end.
+
+Definition elab_msg (D : scontract) (C : contract) (u : bool) (G : tenv) (m : option sexpr)
+    : option (option expr) :=
+  match m with
+  | None => Some None
+  | Some e => match elab_to D C u G e TString with Some e' => Some (Some e') | None => None end
   end.
 
 Fixpoint elab_seq (es : kctx -> tenv -> sstmt -> option (stmt * tenv)) (k : kctx)
@@ -1630,8 +1705,12 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
       | _ => None
       end
   | SsRequire e m =>
-      match elab_to D C u G e TBool with Some e' => Some (SRequire e' m, G) | None => None end
-  | SsRevert m => Some (SRevert m, G)
+      match elab_to D C u G e TBool, elab_msg D C u G m with
+      | Some e', Some m' => Some (SRequire e' m', G)
+      | _, _ => None
+      end
+  | SsRevert m =>
+      match elab_msg D C u G m with Some m' => Some (SRevert m', G) | None => None end
   | SsAssert e =>
       match elab_to D C u G e TBool with Some e' => Some (SAssert e', G) | None => None end
   | SsDelete lv =>
@@ -1758,7 +1837,7 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
                       end,
                       elab_seq (elab_stmt D C) k (tenv_opt G (map fst rets) rs) body,
                       match cerr with
-                      | Some b => elab_seq (elab_stmt D C) k G b
+                      | Some (_, b) => elab_seq (elab_stmt D C) k (sebind G cerr) b
                       | None => Some ([], G)
                       end,
                       match cpanic with
@@ -1771,7 +1850,7 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
                       end with
                 | Some (args', _), Some ev', Some (body', _), Some (be, _), Some (bp, _),
                   Some (ba, _) =>
-                    Some (STry e0' f ps rs m ev' args' (map fst rets) body' (oput cerr be)
+                    Some (STry e0' f ps rs m ev' args' (map fst rets) body' (pput cerr be)
                             (pput cpanic bp) (oput call ba), G)
                 | _, _, _, _, _, _ => None
                 end
@@ -1901,7 +1980,8 @@ Fixpoint inline_e (fuel : nat) (ds : list (ident * (sty * sexpr))) (e : sexpr) {
             end
         | None => Some e
         end
-    | SxBool _ | SxNum _ | SxHex _ _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _ => Some e
+    | SxBool _ | SxNum _ | SxHex _ _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _
+    | SxStr _ => Some e
     | SxUn op e1 => let* e1' := go e1 in Some (SxUn op e1')
     | SxBin op e1 e2 => let* e1' := go e1 in let* e2' := go e2 in Some (SxBin op e1' e2')
     | SxAnd e1 e2 => let* e1' := go e1 in let* e2' := go e2 in Some (SxAnd e1' e2')
@@ -1949,9 +2029,10 @@ Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : op
       let* e' := ie e in let* s1' := inline_s n ds s1 in let* s2' := inline_s n ds s2 in
       Some (SsIf e' s1' s2')
   | SsWhile e s1 => let* e' := ie e in let* s1' := inline_s n ds s1 in Some (SsWhile e' s1')
-  | SsBreak | SsContinue | SsRevert _ => Some s
+  | SsBreak | SsContinue => Some s
+  | SsRevert m => let* m' := inline_o n ds m in Some (SsRevert m')
   | SsReturn o => let* o' := inline_o n ds o in Some (SsReturn o')
-  | SsRequire e m => let* e' := ie e in Some (SsRequire e' m)
+  | SsRequire e m => let* e' := ie e in let* m' := inline_o n ds m in Some (SsRequire e' m')
   | SsAssert e => let* e' := ie e in Some (SsAssert e')
   | SsDelete lv => let* lv' := ie lv in Some (SsDelete lv')
   | SsPush lv o => let* lv' := ie lv in let* o' := inline_o n ds o in Some (SsPush lv' o')
@@ -1973,7 +2054,7 @@ Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : op
       let* e0' := ie e0 in let* ev' := inline_o n ds ev in let* a := map_opt ie args in
       let* b := map_opt (inline_s n ds) body in
       let* ce := match cerr with
-                 | Some bb => let* bb' := map_opt (inline_s n ds) bb in Some (Some bb')
+                 | Some (x, bb) => let* bb' := map_opt (inline_s n ds) bb in Some (Some (x, bb'))
                  | None => Some None
                  end in
       let* cp := match cpanic with
@@ -1995,8 +2076,9 @@ Definition inline_f (n : nat) (ds : list (ident * (sty * sexpr))) (f : sfun_decl
 Definition const_getter (v : svar_decl) : list sfun_decl :=
   match sv_kind v, sv_vis v with
   | VkConst, Public =>
-      [mkSFun (sv_name v) [] [(""%string, sv_type v)] External Pure
-              [SsReturn (Some (SxName (sv_name v)))] []]
+      [mkSFun (sv_name v) []
+              [(""%string, match sv_type v with SyString => SyMem SyString | t => t end)]
+              External Pure [SsReturn (Some (SxName (sv_name v)))] []]
   | _, _ => []
   end.
 
@@ -2039,7 +2121,8 @@ Definition nat_str (n : nat) : string := nat_str_aux (S n) n EmptyString.
 Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
   match e with
   | SxName x => SxName (r x)
-  | SxBool _ | SxNum _ | SxHex _ _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _ => e
+  | SxBool _ | SxNum _ | SxHex _ _ | SxEnv _ | SxMin _ | SxMax _ | SxEnumVal _ _
+  | SxStr _ => e
   | SxUn op e1 => SxUn op (rn_e r e1)
   | SxBin op e1 e2 => SxBin op (rn_e r e1) (rn_e r e2)
   | SxAnd e1 e2 => SxAnd (rn_e r e1) (rn_e r e2)
@@ -2071,9 +2154,10 @@ Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
   | SsUnchecked ss => SsUnchecked (map (rn_s r) ss)
   | SsIf e s1 s2 => SsIf (rn_e r e) (rn_s r s1) (rn_s r s2)
   | SsWhile e s1 => SsWhile (rn_e r e) (rn_s r s1)
-  | SsBreak | SsContinue | SsRevert _ | SsPlaceholder => s
+  | SsBreak | SsContinue | SsPlaceholder => s
+  | SsRevert m => SsRevert (option_map (rn_e r) m)
   | SsReturn o => SsReturn (option_map (rn_e r) o)
-  | SsRequire e m => SsRequire (rn_e r e) m
+  | SsRequire e m => SsRequire (rn_e r e) (option_map (rn_e r) m)
   | SsAssert e => SsAssert (rn_e r e)
   | SsDelete lv => SsDelete (rn_e r lv)
   | SsPush lv o => SsPush (rn_e r lv) (option_map (rn_e r) o)
@@ -2091,7 +2175,7 @@ Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
   | SsTry e0 f ev args rets body cerr cpanic call =>
       SsTry (rn_e r e0) f (option_map (rn_e r) ev) (map (rn_e r) args)
         (map (fun p => (option_map r (fst p), snd p)) rets) (map (rn_s r) body)
-        (option_map (map (rn_s r)) cerr)
+        (option_map (fun p => (option_map r (fst p), map (rn_s r) (snd p))) cerr)
         (option_map (fun p => (option_map r (fst p), map (rn_s r) (snd p))) cpanic)
         (option_map (map (rn_s r)) call)
   end.
@@ -2164,7 +2248,7 @@ Definition prep (c : scontract) : option scontract :=
     [type/constant-keccak-runtime]). *)
 Fixpoint const_expr (c : scontract) (e : sexpr) : bool :=
   match e with
-  | SxBool _ | SxNum _ | SxHex _ _ | SxMin _ | SxMax _ | SxEnumVal _ _ => true
+  | SxBool _ | SxNum _ | SxHex _ _ | SxMin _ | SxMax _ | SxEnumVal _ _ | SxStr _ => true
   | SxName x => existsb (fun v => is_const v && String.eqb (sv_name v) x) (sc_vars c)
   | SxUn _ e1 | SxConv _ e1 => const_expr c e1
   | SxBin _ e1 e2 | SxAnd e1 e2 | SxOr e1 e2 | SxIndex e1 e2 =>
@@ -2295,12 +2379,12 @@ Proof.
     destruct (elab_min t') eqn:E; [|discriminate]. some_inv. econstructor; eauto.
   - destruct (resolve D t) as [t'|] eqn:Er; [|discriminate].
     destruct (elab_max t') eqn:E; [|discriminate]. some_inv. econstructor; eauto.
-  - destruct (elab_exp D C u G e) as [[[z h|t e1'] mu]|] eqn:E1; try discriminate.
+  - destruct (elab_exp D C u G e) as [[[z h|t e1'|s0] mu]|] eqn:E1; try discriminate.
     destruct (struct_name t) as [s0|] eqn:Es; [|discriminate].
     destruct (field_of D s0 fl) as [i|] eqn:Ef; [|discriminate].
     destruct (field_ty t i) as [ft|] eqn:En; [|discriminate]. some_inv. econstructor; eauto.
   - destruct (elab_enum D en v) eqn:E; [|discriminate]. some_inv. now constructor.
-  - destruct (elab_exp D C u G e) as [[[z h|t e1'] mu]|] eqn:E1; try discriminate.
+  - destruct (elab_exp D C u G e) as [[[z h|t e1'|s0] mu]|] eqn:E1; try discriminate.
     destruct (elem_ty t) as [et|] eqn:Ee; [some_inv; econstructor; eauto|].
     unfold elab_field in H. destruct (struct_name t) as [s|] eqn:Es; [|discriminate].
     destruct (field_of D s "length"%string) as [i|] eqn:Ei; [|discriminate].
@@ -2312,7 +2396,7 @@ Proof.
       destruct (elab_args (elab_exp D C u G) args (map snd (fd_params fd))) as [[args' mu]|]
         eqn:Ea; [|discriminate].
       some_inv. econstructor; eauto using elab_args_sound.
-    + destruct (resolve D (SyNamed f)) as [[| | | | | | | | |s fs| | |]|] eqn:Er; try discriminate.
+    + destruct (resolve D (SyNamed f)) as [[| | | | | | | | | |s fs| | |]|] eqn:Er; try discriminate.
       destruct (String.eqb_spec s f) as [->|]; [|discriminate].
       destruct (mem_ok (TStruct f fs)) eqn:Hm; [|discriminate]. simpl in H.
       destruct (elab_args (elab_exp D C u G) args (map mem_of fs)) as [[args' mu]|]
@@ -2332,14 +2416,14 @@ Proof.
     some_inv. econstructor; eauto.
   - destruct (elab_exp D C u G e) as [[r0 mu0]|] eqn:E1; [|discriminate].
     destruct (coerce r0 TAddress) as [e0|] eqn:Ec; [some_inv; econstructor; eauto|].
-    destruct r0 as [z h|t e1']; [discriminate|].
+    destruct r0 as [z h|t e1'|s0]; [discriminate| |discriminate].
     unfold elab_field in H. destruct (struct_name t) as [s|] eqn:Es; [|discriminate].
     destruct (field_of D s "balance"%string) as [i|] eqn:Ei; [|discriminate].
     destruct (field_ty t i) as [ft|] eqn:Ef; [|discriminate].
     some_inv. eapply EL_BalanceField; eauto.
   - some_inv. constructor.
-  - destruct (elab_exp D C u G e) as [[[z h|t0 e0'] mu0]|] eqn:E0; try discriminate.
-    destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+  - destruct (elab_exp D C u G e) as [[[z h|t0 e0'|s0] mu0]|] eqn:E0; try discriminate.
+    destruct t0 as [| | | | | | |d| | | | | |]; try discriminate.
     destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
     destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
     destruct (elab_args (elab_exp D C u G) args ps) as [[args' mua]|] eqn:Ea; [|discriminate].
@@ -2355,6 +2439,7 @@ Proof.
   - destruct (elab_kargs (elab_exp D C u G) p args) as [[[ts args'] mu]|] eqn:Ea;
       [|discriminate].
     some_inv. constructor. apply elab_kargs_sound; [exact IHargs | exact Ea].
+  - some_inv. constructor.
 Qed.
 
 Theorem elab_exp_complete : forall D C u G,
@@ -2401,6 +2486,17 @@ Proof.
   - intros (r & mu & H1 & H2). apply elab_exp_correct in H1. now rewrite H1.
 Qed.
 
+Lemma elab_msg_correct : forall D C u G m m',
+  elab_msg D C u G m = Some m' <-> elab_msg_rel D C u G m m'.
+Proof.
+  intros D C u G [e|] [e'|]; unfold elab_msg, elab_msg_rel.
+  - rewrite <- elab_to_correct.
+    destruct (elab_to D C u G e TString) as [e1|]; split; intro H; try discriminate; congruence.
+  - destruct (elab_to D C u G e TString); split; intro H; try discriminate; contradiction.
+  - split; intro H; [discriminate | contradiction].
+  - split; auto.
+Qed.
+
 Lemma elab_store_correct : forall D C u G e t e',
   elab_store D C u G e t = Some e' <-> elab_store_rel D C u G e t e'.
 Proof.
@@ -2429,7 +2525,7 @@ Lemma elab_assign_sound : forall D C u G lv e s,
                       elab_store_rel D C u G e t e'.
 Proof.
   unfold elab_assign. intros D C u G lv e s H.
-  destruct (elab_exp D C u G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+  destruct (elab_exp D C u G lv) as [[[z h|t lv'|s_] mu]|] eqn:E; try discriminate.
   destruct (elab_store D C u G e t) as [e'|] eqn:E2; [|discriminate]. some_inv.
   exists t, lv', mu, e'. split; [reflexivity|]. split.
   - now apply elab_exp_sound.
@@ -2442,7 +2538,7 @@ Lemma elab_opassign_sound : forall D C u G op lv e s,
                       elab_to_rel D C u G (SxBin op lv e) t (EBin op' t' m l e2).
 Proof.
   unfold elab_opassign. intros D C u G op lv e s H.
-  destruct (elab_exp D C u G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+  destruct (elab_exp D C u G lv) as [[[z h|t lv'|s_] mu]|] eqn:E; try discriminate.
   destruct (elab_to D C u G (SxBin op lv e) t) as [e'|] eqn:E2; [|discriminate].
   destruct e'; try discriminate. some_inv.
   match goal with
@@ -2464,13 +2560,18 @@ Lemma seq_popt : forall D C k G (o : option (option ident * list sstmt)),
   elab_seq (elab_stmt D C) k (spbind G o) (spbody o).
 Proof. intros D C k G [[x b]|]; reflexivity. Qed.
 
+Lemma seq_eopt : forall D C k G (o : option (option ident * list sstmt)),
+  match o with Some (_, b) => elab_seq (elab_stmt D C) k (sebind G o) b | None => Some ([], G) end =
+  elab_seq (elab_stmt D C) k (sebind G o) (spbody o).
+Proof. intros D C k G [[x b]|]; reflexivity. Qed.
+
 Lemma elab_ext_s_sound : forall D C k G e0 f ev args s' G',
   elab_ext_s D C (k_unck k) G e0 f ev args = Some (s', G') ->
   elab_s D C k G (SsExt e0 f ev args) s' G' /\ G' = G.
 Proof.
   intros D C k G e0 f ev args s' G' H. unfold elab_ext_s in H.
-  destruct (elab_exp D C (k_unck k) G e0) as [[[z h|t0 e0'] mu0]|] eqn:E0; try discriminate.
-  destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+  destruct (elab_exp D C (k_unck k) G e0) as [[[z h|t0 e0'|s_] mu0]|] eqn:E0; try discriminate.
+  destruct t0 as [| | | | | | |d| | | | | |]; try discriminate.
   destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
   destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
   destruct (elab_args (elab_exp D C (k_unck k) G) args ps) as [[args' mua]|] eqn:Ea;
@@ -2524,15 +2625,17 @@ Proof.
       destruct (elab_to D C (k_unck k) G e t) eqn:E; [|discriminate]. some_inv.
       econstructor; eauto. now apply elab_to_correct.
     + some_inv. constructor.
+  - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate].
+    destruct (elab_msg D C (k_unck k) G m) as [m'|] eqn:Em; [|discriminate]. some_inv.
+    constructor; [now apply elab_to_correct | now apply elab_msg_correct].
+  - destruct (elab_msg D C (k_unck k) G m) as [m'|] eqn:Em; [|discriminate]. some_inv.
+    constructor. now apply elab_msg_correct.
   - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate]. some_inv.
     constructor. now apply elab_to_correct.
-  - some_inv. constructor.
-  - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate]. some_inv.
-    constructor. now apply elab_to_correct.
-  - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+  - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'|s_] mu]|] eqn:E; try discriminate.
     some_inv. econstructor. apply elab_exp_sound. exact E.
   - destruct e as [e|];
-      destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+      destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'|s_] mu]|] eqn:E; try discriminate.
     + destruct (elem_ty t) as [et|] eqn:Ee.
       * destruct (elab_store D C (k_unck k) G e et) eqn:E2; [|discriminate]. some_inv.
         eapply ES_Push; [apply elab_exp_sound; exact E | exact Ee | now apply elab_store_correct].
@@ -2545,7 +2648,7 @@ Proof.
         destruct (elab_ext_s_sound D C k G lv "push"%string None [] s' G' H) as [Hs ->].
         eapply ES_Push0Ext; [apply elab_exp_sound; exact E | exact Hs].
       * some_inv. eapply ES_Push0; [apply elab_exp_sound; exact E | exact Ec].
-  - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'] mu]|] eqn:E; try discriminate.
+  - destruct (elab_exp D C (k_unck k) G lv) as [[[z h|t lv'|s_] mu]|] eqn:E; try discriminate.
     destruct (is_cty t) eqn:Ec.
     + destruct t; simpl in Ec; try discriminate.
       destruct (elab_ext_s_sound D C k G lv "pop"%string None [] s' G' H) as [Hs ->].
@@ -2585,9 +2688,9 @@ Proof.
       destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec1; [|discriminate].
       apply elab_exp_sound in E1. some_inv. eapply ES_LowV; eauto.
     + some_inv. eapply ES_Low; eauto.
-  - rewrite !seq_opt, seq_popt in H.
-    destruct (elab_exp D C (k_unck k) G e0) as [[[z h|t0 e0'] mu0]|] eqn:E0; try discriminate.
-    destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+  - rewrite !seq_opt, seq_popt, seq_eopt in H.
+    destruct (elab_exp D C (k_unck k) G e0) as [[[z h|t0 e0'|s_] mu0]|] eqn:E0; try discriminate.
+    destruct t0 as [| | | | | | |d| | | | | |]; try discriminate.
     destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
     destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
     destruct (try_rets_ok D rets rs) eqn:Ert; [|discriminate]. simpl in H.
@@ -2625,7 +2728,8 @@ Proof.
     destruct Hev as [ev' Hev]. rewrite Hev in H.
     destruct (elab_seq (elab_stmt D C) k (tenv_opt G (map fst rets) rs) body) as [[body' G1]|] eqn:Eb;
       [|discriminate].
-    destruct (elab_seq (elab_stmt D C) k G (sopt_body cerr)) as [[be Ge]|] eqn:Ee; [|discriminate].
+    destruct (elab_seq (elab_stmt D C) k (sebind G cerr) (spbody cerr)) as [[be Ge]|] eqn:Ee;
+      [|discriminate].
     destruct (elab_seq (elab_stmt D C) k (spbind G cpanic) (spbody cpanic)) as [[bp Gp]|] eqn:Ep;
       [|discriminate].
     destruct (elab_seq (elab_stmt D C) k G (sopt_body call)) as [[ba Ga]|] eqn:Eca;
@@ -2633,8 +2737,9 @@ Proof.
     injection H as <- <-.
     assert (Hb : elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1)
       by (eapply elab_seq_sound; eauto).
-    assert (Hbe : elab_ss D C k G (sopt_body cerr) be Ge).
-    { eapply elab_seq_sound; [|exact Ee]. destruct cerr as [b|]; simpl; [apply H0; reflexivity | constructor]. }
+    assert (Hbe : elab_ss D C k (sebind G cerr) (spbody cerr) be Ge).
+    { eapply elab_seq_sound; [|exact Ee]. destruct cerr as [[x b]|]; simpl;
+        [apply (H0 x b); reflexivity | constructor]. }
     assert (Hbp : elab_ss D C k (spbind G cpanic) (spbody cpanic) bp Gp).
     { eapply elab_seq_sound; [|exact Ep]. destruct cpanic as [[x b]|]; simpl;
         [apply (H1 x b); reflexivity | constructor]. }
@@ -2656,11 +2761,12 @@ Theorem elab_stmt_complete : forall D C,
 Proof.
   intros D C. apply elab_s_mutind; intros; simpl; try unfold elab_assign; try unfold elab_opassign;
     try unfold elab_ext_s;
-    repeat rewrite seq_opt; rewrite ?seq_popt;
+    repeat rewrite seq_opt; rewrite ?seq_popt; rewrite ?seq_eopt;
     repeat match goal with
     | H : elab_stmt _ _ _ _ (SsExt _ _ _ _) = _ |- _ => simpl in H; unfold elab_ext_s in H; revert H
     | H : elab_to_rel _ _ _ _ _ _ _ |- _ => apply elab_to_correct in H; rewrite H; clear H
     | H : elab_store_rel _ _ _ _ _ _ _ |- _ => apply elab_store_correct in H; rewrite H; clear H
+    | H : elab_msg_rel _ _ _ _ _ _ |- _ => apply elab_msg_correct in H; rewrite H; clear H
     | H : elab_as _ _ _ _ _ _ _ _ |- _ => apply elab_args_correct in H; rewrite H; clear H
     | H : elab_e _ _ _ _ _ _ _ |- _ => apply elab_exp_correct in H
     | H : _ = Some _ |- _ => rewrite H; clear H
@@ -2796,9 +2902,47 @@ Qed.
 
 Definition typed_res (C : contract) (u : bool) (G : tenv) (r : eres) (mu : mut) : Prop :=
   match r with
-  | RLit _ _ => mu = MPure
+  | RLit _ _ | RStr _ => mu = MPure
   | RExp t e => has_type C u G e t mu
   end.
+
+(** Os bytes de uma string, em base 256, ficam entre [acc · 256^n] e
+    [(acc + 1) · 256^n], com [n] o comprimento. *)
+Lemma str_key_go_bound : forall s acc, 0 <= acc ->
+  acc * 256 ^ str_len s <= str_key_go s acc < (acc + 1) * 256 ^ str_len s.
+Proof.
+  unfold str_len. induction s as [|c s IH]; intros acc Ha.
+  - simpl. lia.
+  - cbn [str_key_go String.length]. pose proof (Ascii.N_ascii_bounded c) as Hc.
+    assert (Hn : 0 <= Z.of_N (Ascii.N_of_ascii c) < 256) by lia.
+    rewrite Nat2Z.inj_succ, Z.pow_succ_r by lia.
+    specialize (IH (acc * 256 + Z.of_N (Ascii.N_of_ascii c)) ltac:(lia)).
+    assert (Hp : 0 < 256 ^ Z.of_nat (String.length s)) by (apply Z.pow_pos_nonneg; lia).
+    nia.
+Qed.
+
+Lemma str_word_fits : forall s m, str_len s <= m ->
+  fits_uint (8 * m) (str_word s m) = true.
+Proof.
+  intros s m Hl. unfold str_word. apply fits_uint_spec.
+  pose proof (str_key_go_bound s 0 ltac:(lia)) as [H1 H2].
+  assert (HL : 0 <= str_len s) by (unfold str_len; lia).
+  assert (E : 2 ^ (8 * m) = 256 ^ str_len s * 2 ^ (8 * (m - str_len s))).
+  { replace (8 * m) with (8 * str_len s + 8 * (m - str_len s)) by lia.
+    rewrite Z.pow_add_r by lia. f_equal. rewrite Z.pow_mul_r by lia. reflexivity. }
+  assert (Hp : 0 < 2 ^ (8 * (m - str_len s))) by (apply Z.pow_pos_nonneg; lia).
+  rewrite E. nia.
+Qed.
+
+Lemma str_lit_typed : forall C u G s t e,
+  str_lit s t = Some e -> has_type C u G e t MPure.
+Proof.
+  intros C u G s t e1 H. destruct t; simpl in H; try discriminate.
+  - destruct (wf_vty (TBytes m) && (str_len s <=? m)) eqn:Hc; [|discriminate].
+    apply andb_true_iff in Hc as [Hw Hl]. apply Z.leb_le in Hl. injection H as <-.
+    constructor; [exact Hw|]. simpl. now apply str_word_fits.
+  - destruct (utf8_ok s); [|discriminate]. injection H as <-. constructor; reflexivity.
+Qed.
 
 Lemma widths_valid : forall n, In n widths -> valid_width n = true.
 Proof.
@@ -2819,9 +2963,11 @@ Proof.
 Qed.
 
 
-Lemma convi_conv_ok : forall t1 t2,
+Lemma convi_conv_ok : forall t1 t2, t1 <> t2 ->
   wf_vty t1 = true -> convi_ty t1 t2 = true -> conv_ok t1 t2 = true.
-Proof. intros [] [] Hw H; simpl in *; try reflexivity; try discriminate; exact H. Qed.
+Proof.
+  intros [] [] Hne Hw H; simpl in *; try reflexivity; try discriminate; try exact H; congruence.
+Qed.
 
 Lemma convi_lit_vt : forall z h t,
   wf_vty t = true -> convi_lit z h t = true -> vtype_ok t (VInt z) = true.
@@ -2835,7 +2981,7 @@ Qed.
 Lemma coerce_typed : forall C u G r mu t e,
   typed_res C u G r mu -> coerce r t = Some e -> has_type C u G e t mu.
 Proof.
-  unfold coerce. intros C u G r mu t e Hr H. destruct r as [z h|t1 e1]; simpl in Hr.
+  unfold coerce. intros C u G r mu t e Hr H. destruct r as [z h|t1 e1|s]; simpl in Hr.
   - destruct (wf_vty t && convi_lit z h t) eqn:Hc; [|discriminate].
     apply andb_true_iff in Hc as [Hw Hc]. some_inv.
     constructor; auto. eapply convi_lit_vt; eauto.
@@ -2843,6 +2989,7 @@ Proof.
     destruct (convi_ty t1 t && wf_vty t1 && wf_vty t) eqn:Hc; [|discriminate].
     apply andb_true_iff in Hc as [Hc Hw]. apply andb_true_iff in Hc as [Hc Hw1]. some_inv.
     constructor; auto. now apply convi_conv_ok.
+  - subst mu. eapply str_lit_typed; eauto.
 Qed.
 
 Lemma ty_not_mem_self : forall t, t <> TMem t.
@@ -2851,7 +2998,7 @@ Proof. induction t; intro H; try discriminate. injection H as H. auto. Qed.
 Lemma coerce_pass_typed : forall C u G r mu t e,
   typed_res C u G r mu -> coerce_pass r t = Some e -> has_type C u G e t mu.
 Proof.
-  intros C u G r mu t e Hr H. destruct r as [z h|t1 e1].
+  intros C u G r mu t e Hr H. destruct r as [z h|t1 e1|s].
   - exact (coerce_typed C u G (RLit z h) mu t e Hr H).
   - simpl in Hr. unfold coerce_pass in *.
     destruct (ty_eqb_spec (TMem t1) t) as [<-|Hne]; simpl in H.
@@ -2863,27 +3010,30 @@ Proof.
         unfold convi_ty in Hc. destruct t1; simpl in Hc; try discriminate;
           apply (reflect_iff _ _ (ty_eqb_spec _ _)) in Hc; discriminate.
     + exact (coerce_typed C u G (RExp t1 e1) mu t e Hr H).
+  - exact (coerce_typed C u G (RStr s) mu t e Hr H).
 Qed.
 
 Lemma elab_un_typed : forall C u G op r mu r',
   typed_res C u G r mu -> elab_un u op r = Some r' -> typed_res C u G r' mu.
 Proof.
-  intros C u G op [z h|t e] mu r' Hr H; simpl in *.
+  intros C u G op [z h|t e|s] mu r' Hr H; simpl in *.
   - destruct (lit_un op z); [|discriminate]. now some_inv.
   - destruct (unop_ty op t) as [tr|] eqn:Eu; [|discriminate].
     destruct (wf_vty t) eqn:Hw; [|discriminate]. some_inv. simpl. now constructor.
+  - discriminate.
 Qed.
 
 Lemma exp_operand_typed : forall C u G r mu t2 e2,
   typed_res C u G r mu -> exp_operand r = Some (t2, e2) ->
   has_type C u G e2 t2 mu /\ wf_vty t2 = true.
 Proof.
-  intros C u G [z h|t e] mu t2 e2 Hr H; simpl in *.
+  intros C u G [z h|t e|s] mu t2 e2 Hr H; simpl in *.
   - destruct (0 <=? z); [|discriminate].
     destruct (mob_lit z) as [t|] eqn:Em; [|discriminate]. some_inv.
     apply mob_lit_ok in Em as (Hw & Hf & _). split; auto.
     constructor; auto. now apply fits_vt.
   - destruct (wf_vty t) eqn:Hw; [|discriminate]. now some_inv.
+  - discriminate.
 Qed.
 
 Lemma elab_common_typed : forall C u G op r1 r2 mu1 mu2 r,
@@ -2918,7 +3068,7 @@ Lemma elab_bin_typed : forall C u G op r1 r2 mu1 mu2 r,
   elab_bin u op r1 r2 = Some r -> typed_res C u G r (mut_join mu1 mu2).
 Proof.
   intros C u G op r1 r2 mu1 mu2 r H1 H2 H. unfold elab_bin in H.
-  destruct r1 as [z1 h1|t1 e1], r2 as [z2 h2|t2 e2];
+  destruct r1 as [z1 h1|t1 e1|s1], r2 as [z2 h2|t2 e2|s2];
     try (destruct (is_base_op op); eauto using elab_based_typed, elab_common_typed; fail).
   destruct (is_cmp op); eauto using elab_common_typed.
   destruct (lit_fold op z1 z2); [|discriminate]. some_inv. simpl in *. now subst.
@@ -2933,7 +3083,7 @@ Proof.
   destruct (mob (cty_of r1)) as [m1|]; [|discriminate].
   destruct (mob (cty_of r2)) as [m2|]; [|discriminate].
   destruct (ct (CT m1) (CT m2)) as [t|]; [|discriminate].
-  destruct (wf_vty t) eqn:Hw; [|discriminate]. simpl in H.
+  destruct (wf_wty t) eqn:Hw; [|discriminate]. simpl in H.
   destruct (coerce r1 t) as [e1|] eqn:E1; [|discriminate].
   destruct (coerce r2 t) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
   constructor; eauto using coerce_typed.
@@ -2943,7 +3093,7 @@ Lemma elab_index_typed : forall C u G r1 r2 mu1 mu2 r mu,
   typed_res C u G r1 mu1 -> typed_res C u G r2 mu2 ->
   elab_index r1 r2 (mut_join mu1 mu2) = Some (r, mu) -> typed_res C u G r mu.
 Proof.
-  intros C u G [z h|[|n|n|m| | |cd|kt vt|en nn|sn fs|ta an|dt|mt] e1] r2 mu1 mu2 r mu H1 H2 H;
+  intros C u G [z h|[|n|n|m| | | |cd|kt vt|en nn|sn fs|ta an|dt|mt] e1|s1] r2 mu1 mu2 r mu H1 H2 H;
     simpl in *; try discriminate.
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
     destruct (wf_vty (TBytes m) && lit_index_ok m e2) eqn:Ec; [|discriminate].
@@ -2952,14 +3102,14 @@ Proof.
   - destruct (coerce r2 kt) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
     econstructor; eauto using coerce_typed.
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
-    destruct (match r2 with RLit z _ => z <? an | RExp _ _ => true end); [|discriminate].
+    destruct (match r2 with RLit z _ => z <? an | _ => true end); [|discriminate].
     some_inv. simpl. eapply (T_ArrIdx _ _ _ _ _ (TArray ta an));
       [reflexivity | exact H1 | eauto using coerce_typed].
   - destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
     eapply (T_ArrIdx _ _ _ _ _ (TDArray dt)); [reflexivity | exact H1 | eauto using coerce_typed].
-  - destruct mt as [| | | | | | | | |sn fs|ta an|dt|mt']; try discriminate.
+  - destruct mt as [| | | | | | | | | |sn fs|ta an|dt|mt']; try discriminate.
     + destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate].
-      destruct (match r2 with RLit z _ => z <? an | RExp _ _ => true end); [|discriminate].
+      destruct (match r2 with RLit z _ => z <? an | _ => true end); [|discriminate].
       some_inv. simpl. eapply (T_ArrIdx _ _ _ _ _ (TMem (TArray ta an)));
         [reflexivity | exact H1 | eauto using coerce_typed].
     + destruct (coerce r2 (TUint 256)) as [e2|] eqn:E2; [|discriminate]. some_inv. simpl.
@@ -2972,7 +3122,7 @@ Lemma elab_conv_typed : forall C u G t r mu r',
 Proof.
   unfold elab_conv. intros C u G t r mu r' Hr H.
   destruct (wf_vty t && negb (ty_eqb t TAddrPay)) eqn:Hw0; [|discriminate].
-  apply andb_true_iff in Hw0 as [Hw _]. destruct r as [z h|t1 e]; simpl in Hr.
+  apply andb_true_iff in Hw0 as [Hw _]. destruct r as [z h|t1 e|s]; simpl in Hr.
   - match type of H with (if ?c then _ else _) = _ => destruct c eqn:Hc end;
       [|discriminate].
     some_inv. simpl. constructor; auto.
@@ -2983,6 +3133,9 @@ Proof.
     + destruct t; try discriminate. exact Hc.
   - destruct (conv_ok t1 t && wf_vty t1) eqn:Hc; [|discriminate].
     apply andb_true_iff in Hc as [Hc Hw1]. some_inv. simpl. now constructor.
+  - destruct t; try discriminate. cbv beta iota in H.
+    destruct (str_lit s (TBytes m)) as [e1|] eqn:Es; [|discriminate].
+    injection H as <-. simpl. subst mu. eapply str_lit_typed; eauto.
 Qed.
 
 Lemma minmax_fits : forall t, is_int t = true -> wf_ty t = true ->
@@ -3046,7 +3199,7 @@ Qed.
 Lemma elab_payable_typed : forall C u G r mu r',
   typed_res C u G r mu -> elab_payable r = Some r' -> typed_res C u G r' mu.
 Proof.
-  intros C u G [z h|t e] mu r' Hr H; simpl in *.
+  intros C u G [z h|t e|s] mu r' Hr H; simpl in *; [| |discriminate].
   - destruct (z =? 0); [|discriminate]. injection H as <-. subst. simpl.
     apply T_Lit; reflexivity.
   - destruct t; try discriminate; injection H as <-; simpl; [|exact Hr].
@@ -3054,26 +3207,30 @@ Proof.
 Qed.
 
 Lemma karg_typed : forall C u G p r mu t e,
-  typed_res C u G r mu -> karg p r = Some (t, e) -> has_type C u G e t mu /\ wf_vty t = true.
+  typed_res C u G r mu -> karg p r = Some (t, e) -> has_type C u G e t mu /\ wf_wty t = true.
 Proof.
-  intros C u G p [z h|t0 e0] mu t e Hr H; unfold karg in H.
+  intros C u G p [z h|t0 e0|s] mu t e Hr H; unfold karg in H.
   - destruct p; [discriminate|].
-    destruct (mob_lit z) as [t1|]; [|discriminate].
+    destruct (mob_lit z) as [t1|] eqn:Em; [|discriminate].
     destruct (coerce (RLit z h) t1) as [e1|] eqn:Ec; [|discriminate]. injection H as <- <-.
     split; [eapply coerce_typed; eauto|].
-    unfold coerce in Ec. destruct (wf_vty t1); [reflexivity | simpl in Ec; discriminate].
-  - destruct (wf_vty t0) eqn:Hw; [|discriminate]. injection H as <- <-.
+    apply mob_lit_ok in Em as (Hw & _ & _). unfold wf_wty. unfold wf_vty in Hw.
+    apply andb_true_iff in Hw as [Hv Hw]. rewrite Hw, andb_true_r. unfold is_word. rewrite Hv.
+    destruct (z <? 0); destruct t1; try discriminate; reflexivity.
+  - destruct (wf_wty t0) eqn:Hw; [|discriminate]. injection H as <- <-.
     split; [exact Hr | exact Hw].
+  - discriminate.
 Qed.
 
 Theorem elab_typed_mut : forall D C u G,
   (forall e r mu, elab_e D C u G e r mu -> typed_res C u G r mu) /\
   (forall es ts es' mu, elab_as D C u G es ts es' mu -> args_typed C u G es' ts mu) /\
   (forall p es ts es' mu, elab_ks D C u G p es ts es' mu ->
-     args_typed C u G es' ts mu /\ forallb wf_vty ts = true).
+     args_typed C u G es' ts mu /\ forallb wf_wty ts = true).
 Proof.
   intros D C u G. apply elab_mutind; intros; simpl.
   - now constructor.
+  - reflexivity.
   - reflexivity.
   - reflexivity.
   - now constructor.

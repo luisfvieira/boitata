@@ -17,6 +17,7 @@ module SolPbt.PBT.Gen
   ) where
 
 import Data.List (nub)
+import SolPbt.Core.Utf8 (encodeUtf8)
 import SolPbt.Core.World
 import SolPbt.PBT.Call
 import Test.QuickCheck (Gen, arbitrary, choose, elements, frequency, vectorOf)
@@ -29,14 +30,26 @@ data GenEnv = GenEnv
   , envSends :: [SendTarget]   -- ^ contratos com @receive@ ou @fallback@
   , envBlockSteps :: Bool      -- ^ gerar mudanças do bloco
   , envWeiCap :: Integer       -- ^ o maior saldo de um ator no mundo inicial
+  , envStrings :: [String]     -- ^ dicionário: strings vistas no estado e nas chamadas (bytes)
   }
 
--- | Acrescenta ao dicionário os inteiros usados num passo.
+-- | Acrescenta aos dicionários os inteiros e as strings usados num passo.
 remember :: Step -> GenEnv -> GenEnv
-remember s env = env {envUints = take dictionarySize (nub (new <> envUints env))}
+remember s env =
+  env { envUints = take dictionarySize (nub (new <> envUints env))
+      , envStrings = take dictionarySize (nub (strs <> envStrings env)) }
   where
-    new = case s of
-      StepCall c -> concat (zipWith scalars (entryParams (entrySig (callEntry c))) (callArgs c))
+    args = case s of
+      StepCall c -> zip (entryParams (entrySig (callEntry c))) (callArgs c)
+      _ -> []
+    new = concatMap (uncurry scalars) args
+    strs = concatMap (uncurry strings) args
+    strings t d = case (t, d) of
+      (TMem t', _) -> strings t' d
+      (TStruct _ fs, DTup ds) -> concat (zipWith strings fs ds)
+      (TArray et _, DArr ds) -> concatMap (strings et) ds
+      (TDArray et, DArr ds) -> concatMap (strings et) ds
+      (TString, DVal (VStr x)) | not (null x) -> [x]
       _ -> []
     scalars t d = case (t, d) of
       (TMem t', _) -> scalars t' d
@@ -129,6 +142,7 @@ genValue env TAddrPay = genValue env TAddress
 genValue env (TContract _) = genValue env TAddress
 genValue _ (TEnum _ n) =
   DVal . VInt <$> frequency [(1, elements [0, n - 1]), (2, choose (0, n - 1))]
+genValue env TString = DVal . VStr <$> genString env
 genValue env (TMem t) = genValue env t
 genValue env (TStruct _ fs) = DTup <$> traverse (genValue env) fs
 genValue env (TArray et n) = DArr <$> vectorOf (fromInteger n) (genValue env et)
@@ -136,6 +150,21 @@ genValue env (TDArray et) = do
   k <- frequency [(1, pure 0), (6, choose (1, 4)), (2, choose (5, 10))]
   DArr <$> vectorOf k (genValue env et)
 genValue _ (TMapping _ _) = pure (DVal (VInt 0))
+
+-- | Uma @string@ (os bytes, ADR 0031): vazia, ASCII curto, ASCII mais longo
+-- que uma palavra (32 bytes), texto UTF-8 com acentos, bytes quaisquer (às
+-- vezes UTF-8 inválido, que a ABI aceita) ou uma do dicionário.
+genString :: GenEnv -> Gen String
+genString env = frequency $
+  [ (2, pure "")
+  , (5, choose (1, 8) >>= \k -> vectorOf k (elements asciiChars))
+  , (1, choose (30, 70) >>= \k -> vectorOf k (elements asciiChars))
+  , (1, encodeUtf8 <$> elements ["é", "ação", "€", "日本", "😀"])
+  , (1, choose (1, 6) >>= \k -> vectorOf k (toEnum <$> choose (0, 255)))
+  ]
+  <> [(4, elements (envStrings env)) | not (null (envStrings env))]
+  where
+    asciiChars = ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9'] <> " _-"
 
 -- | Inteiro de @n@ bits: bordas, pequenos, vizinhos do dicionário ou
 -- uniformes no intervalo todo.

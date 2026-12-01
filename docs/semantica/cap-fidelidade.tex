@@ -111,7 +111,15 @@ nomeado carrega a sua definição. Com o 8b, a F3b cobre o MiniSol da Parte~II, 
 seção~\ref{sec:cobertura}. A F11a acrescentou \texttt{keccak256} sobre a codificação ABI de
 tipos valor, com o Keccak-256 executável em \texttt{coq/Keccak.v} (ADR~0026). A atribuição
 composta tem forma própria no núcleo (\texttt{SOpAssign}, S-AtrOp), que avalia o lado direito
-antes do lugar, como os dois geradores (ADR~0027).
+antes do lugar, como os dois geradores (ADR~0027). A F13a acrescentou \texttt{string} (ADR~0031).
+Na forma anotada, \texttt{string} é um tipo valor imutável (\texttt{TString}, valores
+\texttt{VStr} com a sequência de bytes): uma local \texttt{string memory} e uma variável de estado
+\texttt{string} têm o mesmo tipo, e ler uma string em storage dá o próprio valor. Isso coincide
+com $\mathsf{carrega}$ seguido de $\mathsf{passa}$, porque não há ponteiros \texttt{string storage}
+(\rref{R-STRING-STORAGE}) e nada altera uma string depois de criada. As mensagens de
+\texttt{require} e \texttt{revert} são expressões, e a cláusula \texttt{catch Error(string memory
+$x$)} liga a mensagem. Uma chave de mapeamento \texttt{string} é codificada por uma função
+injetiva dos bytes.
 
 \begin{center}
 \small

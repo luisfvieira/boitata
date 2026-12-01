@@ -48,6 +48,7 @@ module SolPbt.Core.Examples
   , bankSource
     -- ** keccak256 (F11a)
   , coinFlipSource
+  , profilesSource
   ) where
 
 import SolPbt.Core.Build
@@ -676,6 +677,57 @@ coinFlipSource = withModifiers
     ]))
   where
     b32 = bytesN 32
+
+-- | @examples/Profiles.sol@ (F13a, ADR 0031), sem o contrato de teste:
+-- @Profiles@ e @Prober@, que chama @Profiles.fail@ dentro de um @try@. Crie o
+-- mundo com 'SolPbt.Core.World.newWorldFromSource'.
+profilesSource :: Sprogram
+profilesSource =
+  [ withEvents [event "Registered" [(addressT, True), (stringT, True), (stringT, False)]]
+      [customError "NameTaken" [stringT, addressT]]
+    $ contractT "Profiles"
+      [struct "Profile" [("name", stringT), ("bio", stringT), ("updates", uintN 32)]] []
+      [ constant Public stringT "VERSION" (litStr "profiles-1")
+      , stateVar Public stringT "lastName" Nothing
+      , stateVar Public (mapping addressT (named "Profile")) "profiles" Nothing
+      , stateVar Public (mapping stringT addressT) "ownerOf" Nothing
+      , stateVar Public (dynArray stringT) "names" Nothing
+      ]
+      [ fun "register" [("name", str), ("bio", str)] [] Public Nonpayable
+          [ decl addressT "current" (st "ownerOf" ! var "name")
+          , ifThen (ne (var "current") addressZero) [revertE "NameTaken" [var "name", var "current"]]
+          , st "ownerOf" ! field mine "name" =: addressZero
+          , mine =: structE "Profile" [var "name", var "bio", add (field mine "updates") (lit 1)]
+          , st "ownerOf" ! var "name" =: sender
+          , push (st "names") (var "name")
+          , st "lastName" =: var "name"
+          , emit "Registered" [sender, var "name", var "bio"]
+          ]
+      , fun "clear" [] [] Public Nonpayable
+          [ st "ownerOf" ! field mine "name" =: addressZero
+          , delete mine
+          ]
+      , fun "nameOf" [("who", addressT)] [("", str)] Public View
+          [ret (field (st "profiles" ! var "who") "name")]
+      , fun "count" [] [("", uint256)] Public View [ret (lengthE (st "names"))]
+      , fun "check" [("who", addressT), ("reason", str)] [] Public View
+          [requireMsgE (eq (st "ownerOf" ! field (st "profiles" ! var "who") "name") (var "who"))
+             (var "reason")]
+      , fun "fail" [("reason", str)] [] Public Pure [revertMsgE (var "reason")]
+      ]
+      Nothing
+  , contract "Prober"
+      [ stateVar Public (named "Profiles") "target" Nothing
+      , stateVar Public stringT "lastError" Nothing ]
+      [ fun "probe" [("reason", str)] [] Public Nonpayable
+          [ tryCall (st "target") "fail" Nothing [var "reason"] [] [st "lastError" =: litStr ""]
+              noCatch {catchError = Just (Just "why", [st "lastError" =: var "why"])} ]
+      ]
+      (Just (ctor [("t", named "Profiles")] [st "target" =: var "t"]))
+  ]
+  where
+    str = memory stringT
+    mine = st "profiles" ! sender
 
 -- | @examples/Vault.sol@ (ADR 0018): a interface @IReceiver@, o cofre e dois
 -- clientes, @Saver@ e @Attacker@. É um programa com vários contratos e uma

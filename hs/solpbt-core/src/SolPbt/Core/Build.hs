@@ -18,6 +18,7 @@ module SolPbt.Core.Build
   , boolT
   , addressT
   , addressPayable
+  , stringT
   , mapping
   , arrayOf
   , dynArray
@@ -27,6 +28,7 @@ module SolPbt.Core.Build
   , lit
   , hex
   , litBool
+  , litStr
   , addressZero
   , var
   , st
@@ -91,7 +93,9 @@ module SolPbt.Core.Build
   , ret0
   , require
   , requireMsg
+  , requireMsgE
   , revertMsg
+  , revertMsgE
   , revert0
   , emit
   , revertE
@@ -149,6 +153,11 @@ addressT = SyAddress
 addressPayable :: Sty
 addressPayable = SyAddrPay
 
+-- | @string@ (ADR 0031): numa local, num parâmetro ou num retorno, use
+-- @memory stringT@ (@string memory@).
+stringT :: Sty
+stringT = SyString
+
 -- | @uintN@, @intN@ e @bytesM@.
 uintN, intN, bytesN :: Integer -> Sty
 uintN = SyUint
@@ -177,6 +186,11 @@ memory = SyMem
 -- | Literal decimal.
 lit :: Integer -> Sexpr
 lit = SxNum
+
+-- | Um literal de string: os bytes (um 'Char' por byte; texto ASCII como
+-- está).
+litStr :: String -> Sexpr
+litStr = SxStr
 
 -- | Literal hexadecimal com o número de dígitos dado: @hex 4 0x1234@ é
 -- @0x1234@ (o número de dígitos decide se ele converte para @bytesM@).
@@ -343,17 +357,25 @@ ret0 :: Sstmt
 ret0 = SsReturn Nothing
 
 require :: Sexpr -> Sstmt
-require c = SsRequire c MNone
+require c = SsRequire c Nothing
 
+-- | @require(c, "m")@; a mensagem é a sequência de bytes (um 'Char' por byte).
 requireMsg :: Sexpr -> String -> Sstmt
-requireMsg c m = SsRequire c (MStr m)
+requireMsg c m = SsRequire c (Just (SxStr m))
 
 revertMsg :: String -> Sstmt
-revertMsg = SsRevert . MStr
+revertMsg = SsRevert . Just . SxStr
+
+-- | @require(c, m)@ e @revert(m)@ com uma mensagem @string@ qualquer.
+requireMsgE :: Sexpr -> Sexpr -> Sstmt
+requireMsgE c m = SsRequire c (Just m)
+
+revertMsgE :: Sexpr -> Sstmt
+revertMsgE = SsRevert . Just
 
 -- | @revert()@, sem dados.
 revert0 :: Sstmt
-revert0 = SsRevert MNone
+revert0 = SsRevert Nothing
 
 -- | @emit E(args)@.
 emit :: String -> [Sexpr] -> Sstmt
@@ -389,10 +411,10 @@ pop = SsPop
 lowCall :: Ltarget -> Sexpr -> Maybe Sexpr -> Sstmt
 lowCall = SsLow
 
--- | As cláusulas de um @try@: @catch Error(string memory)@, @catch Panic(uint256
--- x)@ (nome opcional) e @catch@.
+-- | As cláusulas de um @try@: @catch Error(string memory x)@ e @catch Panic(uint256
+-- x)@ (nomes opcionais) e @catch@.
 data Catch = Catch
-  { catchError :: Maybe [Sstmt]
+  { catchError :: Maybe (Maybe String, [Sstmt])
   , catchPanic :: Maybe (Maybe String, [Sstmt])
   , catchAll :: Maybe [Sstmt]
   }

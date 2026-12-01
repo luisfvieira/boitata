@@ -212,13 +212,14 @@ ret0 :: Stmt
 ret0 = SReturn Nothing
 
 require :: Expr -> Stmt
-require c = SRequire c MNone
+require c = SRequire c Nothing
 
+-- | @require(c, "m")@; a mensagem é a sequência de bytes (um 'Char' por byte).
 requireMsg :: Expr -> String -> Stmt
-requireMsg c m = SRequire c (MStr m)
+requireMsg c m = SRequire c (Just (ELit TString (VStr m)))
 
 revertMsg :: String -> Stmt
-revertMsg = SRevert . MStr
+revertMsg m = SRevert (Just (ELit TString (VStr m)))
 
 assert :: Expr -> Stmt
 assert = SAssert

@@ -61,6 +61,7 @@ isRef (Ctx ss) = \case
   SyMapping _ _ -> True
   SyArray _ _ -> True
   SyDArray _ -> True
+  SyString -> True
   SyNamed x -> x `Set.member` ss
   _ -> False
 
@@ -79,6 +80,7 @@ prettyType = \case
   SyArray t n -> prettyType t <> brackets (pretty n)
   SyDArray t -> prettyType t <> "[]"
   SyMem t -> prettyType t <+> "memory"
+  SyString -> "string"
 
 -- | Tipo com a localização de uma local, de um parâmetro ou de um retorno.
 located :: Ctx -> Sty -> Doc ann
@@ -229,6 +231,7 @@ exprBody = \case
   SxExt e0 f ev args -> extCall e0 f ev args
   SxKeccak p args ->
     "keccak256" <> parens ("abi." <> (if p then "encodePacked" else "encode") <> args' args)
+  SxStr s -> strLit s
   where
     pad n s = replicate (n - length s) '0' <> s
 
@@ -339,13 +342,11 @@ stmt c cl = \case
     "try" <+> extCall e0 f ev args
       <> (if null rets then mempty else " returns" <+> tupled' (map tryRet rets))
       <+> block c ss
-      <> maybe mempty (\b -> " catch Error(string memory)" <+> block c b) cerr
+      <> maybe mempty (\(x, b) -> " catch Error(string memory" <> maybe mempty named x <> ")" <+> block c b) cerr
       <> maybe mempty (\(x, b) -> " catch Panic(uint256" <> maybe mempty named x <> ")" <+> block c b) cpanic
       <> maybe mempty (\b -> " catch" <+> block c b) call
   where
-    msg = \case
-      MNone -> []
-      MStr s -> [strLit s]
+    msg = maybe [] (pure . expr 0)
     tryRet (x, t) = located c t <> maybe mempty named x
 
 -- * Declarações

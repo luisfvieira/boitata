@@ -36,6 +36,7 @@ library
     SolPbt.EDSL.Examples.FeeVault
     SolPbt.EDSL.Examples.Timelock
     SolPbt.EDSL.Examples.CoinFlip
+    SolPbt.EDSL.Examples.Profiles
     SolPbt.EDSL.Examples.Crowdfund
     SolPbt.EDSL.Examples.Vault
     SolPbt.EDSL.Examples.Bank

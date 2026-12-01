@@ -314,6 +314,7 @@ genEnv cfg c p = GenEnv (campaignActors c) (campaignTargets c)
   (nub (cfgDictionary cfg <> storageInts (campaignWorld c) (campaignTargets c)))
   (pSends p) (cfgBlockSteps cfg)
   (maximum (0 : [etherBalance a (campaignWorld c) | a <- campaignActors c]))
+  (storageStrings (campaignWorld c) (campaignTargets c))
 
 -- | Uma sequência aleatória de @n@ passos a partir do mundo inicial da
 -- campanha, com os mesmos geradores das campanhas, mas sem conferir
@@ -398,6 +399,18 @@ storageInts w targets = nub
     valuesOf a s (TMapping _ _) =
       concat [[k, v] | Just es <- [mappingEntries a s [] w], (k, DVal (VInt v)) <- es]
     valuesOf a s _ = [z | Just (DVal (VInt z)) <- [readVar a s [] w]]
+
+-- | Strings do estado inicial dos alvos (variáveis @string@), para o
+-- dicionário dos geradores (ADR 0031).
+storageStrings :: World -> [Address] -> [String]
+storageStrings w targets = nub
+  [ x
+  | a <- targets
+  , Just n <- [codeAt a w]
+  , Just ct <- [findContract n w]
+  , (s, TString) <- stateVariables ct
+  , Just (DVal (VStr x)) <- [readVar a s [] w]
+  , not (null x) ]
 
 -- * Relatório
 

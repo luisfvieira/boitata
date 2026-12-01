@@ -29,6 +29,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import SolPbt.Core.Interp
+import SolPbt.Core.Utf8 (decodeUtf8)
 import SolPbt.Syntax.Cst (Diagnostic (..), Kind (..), Pos (..), renderDiagnostic)
 import SolPbt.Syntax.Lower (lowerProgram)
 import SolPbt.Syntax.Parser (parseCst)
@@ -63,16 +64,34 @@ typeError p = Diagnostic Nothing KType code (T.intercalate " " ("the program is 
                     | m `elem` ["push", "pop"] ->
                         [(Just "R-PUSH", "`push` and `pop` are statements, and the value of `push()` is not used")]
       SxKeccak packed as ->
-        [ (Just "R-KECCAK-VALUE", "the arguments of `abi.encode` and `abi.encodePacked` in `keccak256` have value types; structs and arrays are not accepted")
-        | any (refArg p) as ]
+        [ (Just "R-KECCAK-VALUE", "the arguments of `abi.encode` and `abi.encodePacked` in `keccak256` have value types; structs, arrays and strings are not accepted")
+        | any (\a -> refArg p a || stringArg p a) as ]
           <> [ (Nothing, "a literal in `abi.encodePacked` has no type; convert it, as in `uint256(1)`")
              | packed, any literalExpr as ]
           <> [ (Nothing, "a literal in `abi.encode` must fit in 256 bits")
              | not packed, any (\case SxNum z -> z >= 2 ^ (256 :: Int); _ -> False) as ]
+      SxCond _ a b | stringArg p a || stringArg p b ->
+        [(Just "R-TERNARY-REF", "the branches of `?:` have value types; strings are not accepted")]
+      SxBin op a b | op `elem` [BEq, BNe], stringArg p a || stringArg p b ->
+        [(Nothing, "strings are not compared with `==` or `!=` (R-STRING)")]
+      SxStr x | invalidUtf8 x ->
+        [(Nothing, "a string literal converts to `string` only if its bytes are valid UTF-8")]
       _ -> []
     stmtHint = \case
       SsExt _ m _ _ | m `elem` ["send", "transfer"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
       _ -> []
+
+-- | Uma expressão @string@, pelo que se vê na forma concreta: um literal ou
+-- um nome declarado em algum lugar do programa como @string@.
+stringArg :: Sprogram -> Sexpr -> Bool
+stringArg p = \case
+  SxStr _ -> True
+  SxName x -> x `elem` [y | c <- p, (y, t) <- declsOf c, t `elem` [SyString, SyMem SyString]]
+  _ -> False
+
+-- | Bytes que não formam UTF-8 válido.
+invalidUtf8 :: String -> Bool
+invalidUtf8 = maybe True (const False) . decodeUtf8
 
 -- | Uma expressão só de literais e operadores (sem tipo em @abi.encodePacked@).
 literalExpr :: Sexpr -> Bool
@@ -100,13 +119,16 @@ refArg p = \case
       SyMem _ -> True
       SyNamed n -> n `elem` structs
       _ -> False
-    refNames = [x | (x, t) <- concatMap decls p, refTy t]
-    decls c@(MkSContract _ _ _ vars funs ctor _ _ mods _ recv fb) =
-      [(x, t) | MkSVar x t _ _ _ <- vars]
-        <> concat [ps <> rs | MkSFun _ ps rs _ _ _ _ <- funs <> maybe [] pure recv <> maybe [] pure fb]
-        <> maybe [] (\(MkSCtor ps _ _ _) -> ps) ctor
-        <> concat [ps | MkSMod _ ps _ <- mods]
-        <> [(x, t) | SsDecl t x _ <- progStmts c]
+    refNames = [x | (x, t) <- concatMap declsOf p, refTy t]
+
+-- | Os nomes declarados num contrato, com os tipos.
+declsOf :: Scontract -> [(String, Sty)]
+declsOf c@(MkSContract _ _ _ vars funs ctor _ _ mods _ recv fb) =
+  [(x, t) | MkSVar x t _ _ _ <- vars]
+    <> concat [ps <> rs | MkSFun _ ps rs _ _ _ _ <- funs <> maybe [] pure recv <> maybe [] pure fb]
+    <> maybe [] (\(MkSCtor ps _ _ _) -> ps) ctor
+    <> concat [ps | MkSMod _ ps _ <- mods]
+    <> [(x, t) | SsDecl t x _ <- progStmts c]
 
 -- * Travessias
 
@@ -136,7 +158,7 @@ subStmts s = s : concatMap subStmts (children s)
       SsWhile _ b -> [b]
       SsMod _ _ ss -> ss
       SsPlace ss -> ss
-      SsTry _ _ _ _ _ body cerr cpanic call -> body <> concat cerr <> maybe [] snd cpanic <> concat call
+      SsTry _ _ _ _ _ body cerr cpanic call -> body <> maybe [] snd cerr <> maybe [] snd cpanic <> concat call
       _ -> []
 
 -- | As expressões que aparecem diretamente num comando.
@@ -149,7 +171,8 @@ stmtExprs = \case
   SsIf c _ _ -> [c]
   SsWhile c _ -> [c]
   SsReturn e -> maybe [] pure e
-  SsRequire e _ -> [e]
+  SsRequire e m -> e : maybe [] pure m
+  SsRevert m -> maybe [] pure m
   SsAssert e -> [e]
   SsDelete e -> [e]
   SsPush a e -> a : maybe [] pure e
@@ -217,7 +240,8 @@ canonical = map contract
       SsIf c a b -> SsIf (ex c) (st a) (st b)
       SsWhile c b -> SsWhile (ex c) (st b)
       SsReturn e -> SsReturn (fmap ex e)
-      SsRequire e m -> SsRequire (ex e) m
+      SsRequire e m -> SsRequire (ex e) (fmap ex m)
+      SsRevert m -> SsRevert (fmap ex m)
       SsAssert e -> SsAssert (ex e)
       SsDelete e -> SsDelete (ex e)
       SsPush a e -> SsPush (ex a) (fmap ex e)
@@ -233,7 +257,7 @@ canonical = map contract
       SsExt a f v as -> SsExt (ex a) f (fmap ex v) (map ex as)
       SsLow k a v -> SsLow k (ex a) (fmap ex v)
       SsTry a f v as rs body cerr cpanic call ->
-        SsTry (ex a) f (fmap ex v) (map ex as) rs (map st body) (map st <$> cerr)
+        SsTry (ex a) f (fmap ex v) (map ex as) rs (map st body) (fmap (map st) <$> cerr)
           (fmap (map st) <$> cpanic) (map st <$> call)
       s -> s
     ex = \case

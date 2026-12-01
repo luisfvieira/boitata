@@ -275,8 +275,10 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     has_type C u G e1 (TBytes m) mu1 ->
     has_type C u G e2 (TUint 256) mu2 ->
     has_type C u G (EByteAt m e1 e2) (TBytes 1) (mut_join mu1 mu2)
+(** Os ramos têm um tipo valor do Solidity (R-TERNARY-REF), o que exclui
+    [string]. *)
 | T_Cond : forall e0 e1 e2 t mu0 mu1 mu2,
-    wf_vty t = true ->
+    wf_wty t = true ->
     has_type C u G e0 TBool mu0 ->
     has_type C u G e1 t mu1 ->
     has_type C u G e2 t mu2 ->
@@ -343,10 +345,10 @@ Inductive has_type (C : contract) (u : bool) (G : tenv) : expr -> ty -> mut -> P
     rs = [t] ->
     has_type C u G (EExt e0 f ps rs m ev args) t (mut_join mu (mut_of m))
 
-(** T-Keccak (ADR 0026): os argumentos são de tipo valor, e o resultado é
-    [bytes32]; calcular o hash é [pure]. *)
+(** T-Keccak (ADR 0026): os argumentos são de tipo valor (sem [string],
+    R-KECCAK-VALUE), e o resultado é [bytes32]; calcular o hash é [pure]. *)
 | T_Keccak : forall p ts args mu,
-    forallb wf_vty ts = true ->
+    forallb wf_wty ts = true ->
     args_typed C u G args ts mu ->
     has_type C u G (EKeccak p ts args) (TBytes 32) mu
 with args_typed (C : contract) (u : bool) (G : tenv)
@@ -479,6 +481,13 @@ Definition pbody (o : option (option ident * list stmt)) : list stmt :=
 Definition pbind (G : tenv) (o : option (option ident * list stmt)) : tenv :=
   match o with Some (Some x, _) => SMap.set G x (TUint 256) | _ => G end.
 
+(** A cláusula [Error] liga a mensagem a [string] (ADR 0031). *)
+Definition ebind (G : tenv) (o : option (option ident * list stmt)) : tenv :=
+  match o with Some (Some x, _) => SMap.set G x TString | _ => G end.
+
+(** Os tipos de uma mensagem de [require] ou [revert]: [string]. *)
+Definition msg_tys (m : option expr) : list ty := map (fun _ => TString) (msg_args m).
+
 Definition pfresh (P : program) (C : contract) (G : tenv) (o : option (option ident * list stmt))
     : Prop :=
   match o with Some (Some x, _) => fresh P C G x | _ => True end.
@@ -547,12 +556,18 @@ Inductive wt_stmt (P : program) (C : contract)
     has_type C (k_unck k) G e t mu ->
     effects_ok C e = true ->
     wt_stmt P C k G (SReturn (Some e)) G mu
-| W_Require : forall k G e m mu,
+(** S-Req e S-Rev com mensagem (M-Msg): a condição e a mensagem formam um
+    grupo (R-EFFECTS). *)
+| W_Require : forall k G e m mu mu',
     has_type C (k_unck k) G e TBool mu ->
-    effects_ok C e = true ->
-    wt_stmt P C k G (SRequire e m) G mu
-| W_Revert : forall k G m,
-    wt_stmt P C k G (SRevert m) G MPure
+    args_typed C (k_unck k) G (msg_args m) (msg_tys m) mu' ->
+    group_ok C (e :: msg_args m) = true ->
+    forallb (effects_ok C) (e :: msg_args m) = true ->
+    wt_stmt P C k G (SRequire e m) G (mut_join mu mu')
+| W_Revert : forall k G m mu,
+    args_typed C (k_unck k) G (msg_args m) (msg_tys m) mu ->
+    forallb (effects_ok C) (msg_args m) = true ->
+    wt_stmt P C k G (SRevert m) G mu
 | W_Assert : forall k G e mu,
     has_type C (k_unck k) G e TBool mu ->
     effects_ok C e = true ->
@@ -640,8 +655,9 @@ Inductive wt_stmt (P : program) (C : contract)
     wt_stmt P C k G (SLow kt ea ev) G' (mut_join mu MMut)
 (** S-Try: a chamada como em T-Ext; os nomes de [returns] (todos ou nenhum)
     são frescos e distintos, com os tipos dos retornos; cada cláusula é
-    tipada no ambiente do [try], a de [Panic] com o seu nome ligado a
-    [uint256]; há ao menos uma cláusula. *)
+    tipada no ambiente do [try], a de [Error] com o seu nome ligado a
+    [string] e a de [Panic] com o seu nome ligado a [uint256]; há ao menos
+    uma cláusula. *)
 | W_Try : forall k G e0 d f ps rs m ev args rets body cerr cpanic call mu0 G1 mu1 Ge mue Gp mup
     Ga mua,
     args_typed C (k_unck k) G (e0 :: value_expr ev :: args) (TContract d :: TUint 256 :: ps) mu0 ->
@@ -653,7 +669,8 @@ Inductive wt_stmt (P : program) (C : contract)
     NoDup (somes rets) ->
     Forall (fresh P C G) (somes rets) ->
     wt_stmts P C k (tenv_opt G rets rs) body G1 mu1 ->
-    wt_stmts P C k G (opt_body cerr) Ge mue ->
+    pfresh P C G cerr ->
+    wt_stmts P C k (ebind G cerr) (pbody cerr) Ge mue ->
     pfresh P C G cpanic ->
     wt_stmts P C k (pbind G cpanic) (pbody cpanic) Gp mup ->
     wt_stmts P C k G (opt_body call) Ga mua ->
@@ -732,8 +749,10 @@ Fixpoint s_uses_value (s : stmt) : bool :=
   | SBlock ss | SUnchecked ss | SPlace ss => existsb s_uses_value ss
   | SIf e s1 s2 => e_uses_value e || s_uses_value s1 || s_uses_value s2
   | SWhile e s1 => e_uses_value e || s_uses_value s1
-  | SBreak | SContinue | SRevert _ => false
-  | SRequire e _ | SAssert e => e_uses_value e
+  | SBreak | SContinue => false
+  | SRevert m => o_uses_value m
+  | SRequire e m => e_uses_value e || o_uses_value m
+  | SAssert e => e_uses_value e
   | SDelete lv | SPop lv => e_uses_value lv
   | SPush lv o => e_uses_value lv || o_uses_value o
   | SRequireErr e _ args => e_uses_value e || existsb e_uses_value args
@@ -744,7 +763,7 @@ Fixpoint s_uses_value (s : stmt) : bool :=
   | STry e0 _ _ _ _ ev args _ body cerr cpanic call =>
       e_uses_value e0 || o_uses_value ev || existsb e_uses_value args
       || existsb s_uses_value body
-      || match cerr with Some b => existsb s_uses_value b | None => false end
+      || match cerr with Some (_, b) => existsb s_uses_value b | None => false end
       || match cpanic with Some (_, b) => existsb s_uses_value b | None => false end
       || match call with Some b => existsb s_uses_value b | None => false end
   end.
@@ -797,7 +816,7 @@ Definition wt_var (C : contract) (vd : var_decl) : Prop :=
   wf_ty (vd_type vd) = true /\
   ext_only (vd_vis vd) = false /\
   getter_ok vd = true /\
-  (vd_immut vd = true -> is_value_type (vd_type vd) = true) /\
+  (vd_immut vd = true -> is_word (vd_type vd) = true) /\
   match vd_init vd with
   | None => True
   | Some e =>

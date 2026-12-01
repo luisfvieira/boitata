@@ -15,6 +15,7 @@ module SolPbt.PBT.Shrink
   , sequenceCost
   ) where
 
+import Data.List (nub)
 import SolPbt.Core.World
 import SolPbt.PBT.Call
 import Test.QuickCheck (shrinkIntegral)
@@ -76,6 +77,7 @@ shrinkValue actors TAddress (DVal (VInt a)) = map (DVal . VInt) (earlierActors a
 shrinkValue actors TAddrPay d = shrinkValue actors TAddress d
 shrinkValue actors (TContract _) d = shrinkValue actors TAddress d
 shrinkValue _ TBool (DVal (VBool True)) = [DVal (VBool False)]
+shrinkValue _ TString (DVal (VStr x)) = map (DVal . VStr) (shrinkString x)
 shrinkValue actors (TDArray et) (DArr ds) =
   [DArr [] | length ds > 1]
   <> [DArr (take i ds <> drop (i + 1) ds) | i <- [0 .. length ds - 1]]
@@ -83,6 +85,15 @@ shrinkValue actors (TDArray et) (DArr ds) =
 shrinkValue actors (TArray et _) (DArr ds) = map DArr (pointwise actors (repeat et) ds)
 shrinkValue actors (TStruct _ fs) (DTup ds) = map DTup (pointwise actors fs ds)
 shrinkValue _ _ _ = []
+
+-- | Uma string: a vazia, metade, um byte a menos (cada posição) e cada byte
+-- trocado por @a@.
+shrinkString :: String -> [String]
+shrinkString [] = []
+shrinkString x =
+  nub $ [""] <> [take (length x `div` 2) x | length x > 2]
+    <> [take i x <> drop (i + 1) x | i <- [0 .. length x - 1]]
+    <> [take i x <> "a" <> drop (i + 1) x | (i, ch) <- zip [0 ..] x, ch /= 'a']
 
 -- | Cada componente reduzido, um de cada vez.
 pointwise :: [Address] -> [Ty] -> [Dval] -> [[Dval]]

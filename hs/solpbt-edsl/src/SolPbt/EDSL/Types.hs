@@ -12,6 +12,12 @@
 -- valores de tipos Solidity ('ValueType'). Os tipos referência ('Mapping',
 -- 'Array', 'DArray', 'Struct') não têm valores Haskell; 'Mem' marca a
 -- memória.
+--
+-- 'Str' é a @string@ (F13a, ADR 0031). Como na forma anotada, ela se comporta
+-- como um tipo valor imutável: uma local, um parâmetro ou um retorno 'Str' é
+-- @string memory@, e não há ponteiro @string storage@ (R-STRING-STORAGE). Ela
+-- não se compara ('WordType'), não é ramo do condicional (R-TERNARY-REF), não
+-- entra em @keccak256@ (R-KECCAK-VALUE) e não é @immutable@.
 module SolPbt.EDSL.Types
   ( -- * Tipos valor
     UInt (..)
@@ -21,6 +27,7 @@ module SolPbt.EDSL.Types
   , AddressPayable (..)
   , EnumOf (..)
   , Contract (..)
+  , Str (..)
   , UInt8
   , UInt16
   , UInt32
@@ -64,6 +71,7 @@ module SolPbt.EDSL.Types
   , tyInfoError
     -- * Propriedades dos tipos
   , IsValue
+  , WordType
   , IsMem
   , HasMap
   , HasStructArray
@@ -166,6 +174,7 @@ import Data.Typeable (Typeable, tyConName, typeRep, typeRepTyCon)
 import GHC.TypeLits
 import SolPbt.Core.Interp (Dval (..), Mutability (..), Senum_decl (..), Sexpr (..), Sstruct_decl (..),
                            Sty (..), Unop (..), Value (..), Visibility (..))
+import SolPbt.Core.Utf8 (decodeUtf8, encodeUtf8)
 
 -- * Tipos valor
 
@@ -195,6 +204,11 @@ newtype EnumOf (e :: Type) = EnumOf e
 -- | Um endereço com o tipo do contrato (ou interface) @d@: o tipo Haskell que
 -- marca o contrato na EDSL, cujo nome é o nome do contrato.
 newtype Contract (d :: Type) = ContractAt Integer
+  deriving (Eq, Ord, Show)
+
+-- | @string@: o texto (pontos de código), codificado em UTF-8 na forma
+-- concreta.
+newtype Str = Str String
   deriving (Eq, Ord, Show)
 
 type UInt8 = UInt 8
@@ -294,6 +308,10 @@ tyInfoError e = mempty { tiErrors = [e] }
 -- structs recursivas).
 class SolType t where
   solTy :: Proxy t -> Sty
+  -- | O tipo numa local, num parâmetro ou num retorno: 'solTy', exceto
+  -- @string memory@ para 'Str'.
+  solLocTy :: Proxy t -> Sty
+  solLocTy = solTy
   tyDecls :: Proxy t -> [String] -> TyInfo
   tyDecls _ _ = mempty
 
@@ -318,14 +336,17 @@ class SolType t => ValueType t where
 -- | Listas de tipos Solidity.
 class SolTypes (ts :: [Type]) where
   solTys :: Proxy ts -> [Sty]
+  solLocTys :: Proxy ts -> [Sty]
   tysDecls :: Proxy ts -> [String] -> TyInfo
 
 instance SolTypes '[] where
   solTys _ = []
+  solLocTys _ = []
   tysDecls _ _ = mempty
 
 instance (SolType t, SolTypes ts) => SolTypes (t ': ts) where
   solTys _ = solTy (Proxy @t) : solTys (Proxy @ts)
+  solLocTys _ = solLocTy (Proxy @t) : solLocTys (Proxy @ts)
   tysDecls _ st = tyDecls (Proxy @t) st <> tysDecls (Proxy @ts) st
 
 class KnownFields (fs :: [FieldK]) where
@@ -480,6 +501,18 @@ instance Typeable d => ValueType (Contract d) where
   fromDval (DVal (VInt z)) | 0 <= z && z < addrBound = Just (ContractAt z)
   fromDval _ = Nothing
 
+instance SolType Str where
+  solTy _ = SyString
+  solLocTy _ = SyMem SyString
+
+-- | Um literal de string, já em UTF-8 (cada 'Char' da forma concreta é um
+-- byte).
+instance ValueType Str where
+  litPlain (Str x) = SxStr (encodeUtf8 x)
+  toDval (Str x) = DVal (VStr (encodeUtf8 x))
+  fromDval (DVal (VStr b)) = Str <$> decodeUtf8 b
+  fromDval _ = Nothing
+
 instance (ValidKey k, ValueType k, SolType v, NotMem v) => SolType (Mapping k v) where
   solTy _ = SyMapping (solTy (Proxy @k)) (solTy (Proxy @v))
   tyDecls _ st = tyDecls (Proxy @k) st <> tyDecls (Proxy @v) st
@@ -522,7 +555,17 @@ type family IsValue (t :: Type) :: Bool where
   IsValue AddressPayable = 'True
   IsValue (EnumOf _) = 'True
   IsValue (Contract _) = 'True
+  IsValue Str = 'True
   IsValue _ = 'False
+
+-- | Os tipos valor do Solidity: os da EDSL, exceto 'Str' ([is_word]). São os
+-- que @==@, o condicional (R-TERNARY-REF), @keccak256@ (R-KECCAK-VALUE) e
+-- @immutable@ aceitam.
+type family WordType (t :: Type) :: Constraint where
+  WordType Str =
+    TypeError ('Text "string não se compara, não é ramo do condicional, não entra em keccak256"
+               ':$$: 'Text "e não é immutable (R-STRING, R-TERNARY-REF, R-KECCAK-VALUE)")
+  WordType _ = ()
 
 type family IsMem (t :: Type) :: Bool where
   IsMem (Mem _) = 'True

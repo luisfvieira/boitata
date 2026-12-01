@@ -43,8 +43,10 @@ module SolPbt.EDSL.Code
   , ret
   , ret_
   , require
+  , requireS
   , require_
   , revert
+  , revertS
   , revert_
   , assert
     -- * Eventos e erros
@@ -66,6 +68,7 @@ module SolPbt.EDSL.Code
   , lowCallInto
   , Catches
   , catchError
+  , catchErrorAs
   , catchPanic
   , catchPanic_
   , catchAll
@@ -91,7 +94,8 @@ import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.Type.Bool (If, Not, type (||))
 import GHC.TypeLits (ErrorMessage (..), TypeError)
-import SolPbt.Core.Interp (Binop (..), Ltarget (..), Rmsg (..), Sexpr (..), Sstmt (..), Sty)
+import SolPbt.Core.Interp (Binop (..), Ltarget (..), Sexpr (..), Sstmt (..), Sty)
+import SolPbt.Core.Utf8 (encodeUtf8)
 import SolPbt.EDSL.Exp hiding ((+), (-), (*), (/), (%), (**), (==), (/=), (<), (<=), (>), (>=), (&&), (||), not)
 import SolPbt.EDSL.Types
 
@@ -165,7 +169,7 @@ erase :: Exp ctr e l t -> Code s Sexpr
 erase = liftEr . eraseP
 
 ty :: forall t s. SolType t => Code s Sty
-ty = liftEr (erTy (Proxy @t))
+ty = liftEr (erLocTy (Proxy @t))
 
 -- * Locais
 
@@ -328,17 +332,30 @@ ret e = erase e >>= emitStmt . SsReturn . Just
 ret_ :: Return0Ok (RetS s) => Code s ()
 ret_ = emitStmt (SsReturn Nothing)
 
+-- | @require(c, "m")@, com a mensagem literal.
 require :: EffOk e s => Exp (CtrS s) e l Bool -> String -> Code s ()
-require c m = erase c >>= \sc -> emitStmt (SsRequire sc (MStr m))
+require c m = erase c >>= \sc -> emitStmt (SsRequire sc (Just (SxStr (encodeUtf8 m))))
+
+-- | @require(c, m)@, com uma mensagem @string@ qualquer (ADR 0031): a
+-- condição e a mensagem formam um grupo, sem efeitos por construção.
+requireS :: (EffOk e s, EffOk e' s) => Exp (CtrS s) e l Bool -> Exp (CtrS s) e' l' Str -> Code s ()
+requireS c m = do
+  sc <- erase c
+  sm <- erase m
+  emitStmt (SsRequire sc (Just sm))
 
 require_ :: EffOk e s => Exp (CtrS s) e l Bool -> Code s ()
-require_ c = erase c >>= \sc -> emitStmt (SsRequire sc MNone)
+require_ c = erase c >>= \sc -> emitStmt (SsRequire sc Nothing)
 
 revert :: String -> Code s ()
-revert m = emitStmt (SsRevert (MStr m))
+revert m = emitStmt (SsRevert (Just (SxStr (encodeUtf8 m))))
+
+-- | @revert(m)@, com uma mensagem @string@ qualquer.
+revertS :: EffOk e s => Exp (CtrS s) e l Str -> Code s ()
+revertS m = erase m >>= emitStmt . SsRevert . Just
 
 revert_ :: Code s ()
-revert_ = emitStmt (SsRevert MNone)
+revert_ = emitStmt (SsRevert Nothing)
 
 assert :: EffOk e s => Exp (CtrS s) e l Bool -> Code s ()
 assert c = erase c >>= emitStmt . SsAssert
@@ -488,17 +505,20 @@ lowCallInto okVar target v = do
 -- | As cláusulas de um @try@: ao menos uma (não há 'Monoid'), cada uma no
 -- máximo uma vez.
 data Catches s = Catches
-  [Code s ()]
+  [Either (Code s ()) (Exp (CtrS s) PureE 'LLocal Str -> Code s ())]
   [Either (Code s ()) (Exp (CtrS s) PureE 'LLocal (UInt 256) -> Code s ())]
   [Code s ()]
 
 instance Semigroup (Catches s) where
   Catches a b c <> Catches a' b' c' = Catches (a <> a') (b <> b') (c <> c')
 
--- | @catch Error(string memory) { ... }@ (a mensagem não é ligada: o MiniSol
--- não tem strings).
+-- | @catch Error(string memory) { ... }@, sem ligar a mensagem.
 catchError :: Code s () -> Catches s
-catchError b = Catches [b] [] []
+catchError b = Catches [Left b] [] []
+
+-- | @catch Error(string memory reason) { ... }@ (ADR 0031).
+catchErrorAs :: (Exp (CtrS s) PureE 'LLocal Str -> Code s ()) -> Catches s
+catchErrorAs f = Catches [Right f] [] []
 
 -- | @catch Panic(uint256 code) { ... }@
 catchPanic :: (Exp (CtrS s) PureE 'LLocal (UInt 256) -> Code s ()) -> Catches s
@@ -534,7 +554,12 @@ tryWith target f sv args success (Catches errs panics alls) = do
   (st, as) <- extParts @s @ps target args
   (rets, vars) <- tryBind @rs
   sb <- nested (success vars)
-  ce <- one "Error" errs >>= traverse nested
+  ce <- one "Error" errs >>= traverse (\case
+    Left b -> (Nothing,) <$> nested b
+    Right k -> do
+      x <- freshName "reason"
+      b <- nested (k (EVar x))
+      pure (Just x, b))
   cp <- one "Panic" panics >>= traverse (\case
     Left b -> (Nothing,) <$> nested b
     Right k -> do

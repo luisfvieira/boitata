@@ -102,10 +102,10 @@ parseUnitTests = testGroup "parser: casos pequenos"
       failsWith "x = 01;" KSyntax Nothing
       failsWith "x = 1__0;" KSyntax Nothing
   , testCase "strings: escapes, unicode e concatenação" $ do
-      stmts "require(a, \"x\" 'y');" @?= [SsRequire a (MStr "xy")]
-      stmts "require(a, \"\\x41\\n\\t\\\\\\\"\");" @?= [SsRequire a (MStr "A\n\t\\\"")]
-      stmts "require(a, \"\\u00e9\");" @?= [SsRequire a (MStr "\xc3\xa9")]
-      stmts "require(a, unicode\"é\");" @?= [SsRequire a (MStr "\xc3\xa9")]
+      stmts "require(a, \"x\" 'y');" @?= [SsRequire a (Just (SxStr "xy"))]
+      stmts "require(a, \"\\x41\\n\\t\\\\\\\"\");" @?= [SsRequire a (Just (SxStr "A\n\t\\\""))]
+      stmts "require(a, \"\\u00e9\");" @?= [SsRequire a (Just (SxStr "\xc3\xa9"))]
+      stmts "require(a, unicode\"é\");" @?= [SsRequire a (Just (SxStr "\xc3\xa9"))]
       failsWith "require(a, \"é\");" KSyntax Nothing
       failsWith "require(a, hex\"00\");" KRestriction (Just "R-HEX-STRING")
   , testCase "nomes: ambiente, enums, conversões, structs" $ do
@@ -133,7 +133,7 @@ parseUnitTests = testGroup "parser: casos pequenos"
       stmts "a.push(1); a.push(); a.pop();" @?= [SsPush a (Just (num 1)), SsPush a Nothing, SsPop a]
       stmts "a.push(1, 2);" @?= [SsExt a "push" Nothing [num 1, num 2]]
       stmts "require(a, E2(1)); revert E2(2); revert(); assert(a);"
-        @?= [SsRequireErr a "E2" [num 1], SsRevertErr "E2" [num 2], SsRevert MNone, SsAssert a]
+        @?= [SsRequireErr a "E2" [num 1], SsRevertErr "E2" [num 2], SsRevert Nothing, SsAssert a]
       stmts "(bool ok, ) = a.call{value: 1}(\"\"); (ok, ) = a.call(\"\"); a.call(\"\");"
         @?= [SsLow (LtDecl "ok") a (Just (num 1)), SsLow (LtSet "ok") a Nothing, SsLow LtNone a Nothing]
       stmts "uint256[] memory m = new uint256[](2); S storage p = s;"

@@ -43,6 +43,8 @@ storage e não indicam localização. Variáveis locais e parâmetros de tipo re
 funções \kw{public}/\kw{external} usam apenas \kw{memory} (\kw{calldata} está fora,
 \rref{R-CALLDATA}). Parâmetros \kw{storage} só existem em funções
 \kw{internal}/\kw{private}, e retornos \kw{storage} não existem (\rref{R-STORAGE-RETURN}).
+Uma local, um parâmetro ou um retorno \texttt{string} é sempre \texttt{string memory}
+(\rref{R-STRING-STORAGE}).
 Parâmetros de eventos e erros não indicam localização e são tratados como $\lmem$. Por isso
 não podem ter mapeamentos.
 
@@ -116,8 +118,16 @@ campos de construtores de struct e argumentos de eventos e erros:
 \and
 \inferrule*[right=P-Stor]{ }{\at{\tau}{\lstor} \passa \at{\tau}{\lstor}}
 \and
-\inferrule*[right=P-Str]{\ell \in \{\lstor, \lmem\}}{\tslit{s} \passa \at{\tstring}{\ell}}
+\inferrule*[right=P-Str]{\ell \in \{\lstor, \lmem\} \\ \mathsf{utf8}(s)}{\tslit{s} \passa \at{\tstring}{\ell}}
 \end{mathpar}
+
+\noindent Em P-Str, $\mathsf{utf8}(s)$ diz que os bytes de $s$ são UTF-8 bem formado (tabela 3-7 do
+Unicode: sem formas longas demais, sem \emph{surrogates} e até U+10FFFF). Um escape
+\texttt{\textbackslash x}$NN$ pode produzir outros bytes, e então o literal só converte para
+$\tbytes{M}$ (CI-StrB), como no \texttt{solc} (\texttt{type/string-literal-invalid-utf8}). Um
+literal de string à esquerda de um $\tbytes{M}$ num operador é erro, como os literais
+numéricos (\texttt{type/string-literal-left-bytes}), e o condicional de dois literais de string tem
+tipo $\at{\tstring}{\lmem}$ (\texttt{type/string-ternary-literal-to-bytes}).
 
 \noindent Em P-Mem, uma origem em $\lstor$ é \emph{copiada} e uma origem em $\lmem$ é
 \emph{compartilhada} (a mesma referência). A Parte~II formaliza essa diferença. Os tipos de

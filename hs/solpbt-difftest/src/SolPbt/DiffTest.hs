@@ -135,7 +135,7 @@ exampleCase name origin sp0 n = do
       Nothing -> pure (acc, w)
       Just ct -> attempt (20 :: Int)
         where
-          env = GenEnv caseActors [a | (_, _, _, _, a) <- acc] [] [] False actorFunds
+          env = GenEnv caseActors [a | (_, _, _, _, a) <- acc] [] [] False actorFunds []
           attempt 0 = pure (acc, w)
           attempt k = do
             args <- traverse (genValue env) (constructorParams ct)
