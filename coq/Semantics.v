@@ -421,17 +421,32 @@ with exec_stmt
 | S_ReturnRev : forall F ys rho sg e err sg1,
     eval_expr F rho sg e (XRev err) sg1 ->
     exec_stmt F ys rho sg (SReturn (Some e)) (ORev err) rho sg1
-| S_RequireT : forall F ys rho sg e m sg1,
+(** S-Req: a mensagem é avaliada mesmo quando a condição é verdadeira
+    ([test_requireEvaluatesArguments]). *)
+| S_RequireT : forall F ys rho sg e m sg1 vs sg2 err,
     eval_expr F rho sg e (XOk (VBool true)) sg1 ->
-    exec_stmt F ys rho sg (SRequire e m) ONorm rho sg1
-| S_RequireF : forall F ys rho sg e m sg1,
+    eval_list F rho sg1 (msg_args m) (XOk vs) sg2 ->
+    msg_data vs = Some err ->
+    exec_stmt F ys rho sg (SRequire e m) ONorm rho sg2
+| S_RequireF : forall F ys rho sg e m sg1 vs sg2 err,
     eval_expr F rho sg e (XOk (VBool false)) sg1 ->
-    exec_stmt F ys rho sg (SRequire e m) (ORev (msg_data m)) rho sg1
+    eval_list F rho sg1 (msg_args m) (XOk vs) sg2 ->
+    msg_data vs = Some err ->
+    exec_stmt F ys rho sg (SRequire e m) (ORev err) rho sg2
+| S_RequireMsgRev : forall F ys rho sg e m b sg1 err sg2,
+    eval_expr F rho sg e (XOk (VBool b)) sg1 ->
+    eval_list F rho sg1 (msg_args m) (XRev err) sg2 ->
+    exec_stmt F ys rho sg (SRequire e m) (ORev err) rho sg2
 | S_RequireRev : forall F ys rho sg e m err sg1,
     eval_expr F rho sg e (XRev err) sg1 ->
     exec_stmt F ys rho sg (SRequire e m) (ORev err) rho sg1
-| S_Revert : forall F ys rho sg m,
-    exec_stmt F ys rho sg (SRevert m) (ORev (msg_data m)) rho sg
+| S_Revert : forall F ys rho sg m vs sg1 err,
+    eval_list F rho sg (msg_args m) (XOk vs) sg1 ->
+    msg_data vs = Some err ->
+    exec_stmt F ys rho sg (SRevert m) (ORev err) rho sg1
+| S_RevertMsgRev : forall F ys rho sg m err sg1,
+    eval_list F rho sg (msg_args m) (XRev err) sg1 ->
+    exec_stmt F ys rho sg (SRevert m) (ORev err) rho sg1
 | S_AssertT : forall F ys rho sg e sg1,
     eval_expr F rho sg e (XOk (VBool true)) sg1 ->
     exec_stmt F ys rho sg (SAssert e) ONorm rho sg1

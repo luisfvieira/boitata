@@ -184,7 +184,10 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
                    ret (SDecl t (fresh_name n) (Some i)))
              ; (4, tt <- gen_target G0 u calls ;; v <- e (snd tt) ;;
                    ret (SAssign (fst tt) v))
-             ; (2, c <- e TBool ;; ret (SRequire c (MStr "req")))
+             ; (2, c <- e TBool ;; ret (SRequire c (Some (ELit TString (VStr "req")))))
+             ; (1, c <- e TBool ;; ret (SRequire c None))
+             ; (1, ret (SRevert (Some (ELit TString (VStr "rev")))))
+             ; (1, ret (SDecl TString (fresh_name n) (Some (ELit TString (VStr "s")))))
              ; (1, c <- e TBool ;; ret (SAssert c))
              ; (2, a <- e u8 ;; b <- e TBool ;; ret (SEmit "E" [a; b]))
              ; (1, a <- e u8 ;; ret (SRevertErr "Er" [a]))
@@ -198,7 +201,8 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
                    c <- nested (("p" ++ fresh_name n, TUint 256) :: G0) u (n * 10 + 6) 1 ;;
                    d <- nested G0 u (n * 10 + 7) 1 ;;
                    ret (STry this_e "h" [u8] [u8] View None [a] [Some ("t" ++ fresh_name n)] b
-                          None (Some (Some ("p" ++ fresh_name n), c)) (Some d)))
+                          (Some (Some ("m" ++ fresh_name n), d))
+                          (Some (Some ("p" ++ fresh_name n), c)) (Some d)))
              ; (if calls then 1 else 0, a <- e u8 ;; m <- gen_mut ;;
                    match ext_h m a with
                    | EExt e0 f ps rs m' ev args => ret (SExt e0 f ps rs m' ev args)
@@ -214,6 +218,7 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
              ; (if u then 0 else w, b <- nested G0 true (n * 10 + 4) 2 ;;
                                      ret (SUnchecked b)) ] ;;
       let G1 := match s with
+                | SDecl TString _ _ => G0
                 | SDecl t x _ => (x, t) :: G0
                 | SLow (LtDecl x) _ _ => (x, TBool) :: G0
                 | _ => G0
@@ -231,7 +236,8 @@ Fixpoint mod_safe (s : stmt) : stmt :=
   | SIf e s1 s2 => SIf e (mod_safe s1) (mod_safe s2)
   | SWhile e s1 => SWhile e (mod_safe s1)
   | STry e0 f ps rs m ev args rets b ce cp ca =>
-      STry e0 f ps rs m ev args rets (map mod_safe b) (option_map (map mod_safe) ce)
+      STry e0 f ps rs m ev args rets (map mod_safe b)
+        (option_map (fun p => (fst p, map mod_safe (snd p))) ce)
         (option_map (fun p => (fst p, map mod_safe (snd p))) cp) (option_map (map mod_safe) ca)
   | _ => s
   end.

@@ -424,10 +424,23 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
         match r with
         | (XRev err, sg1) => Ok (ORev err, rho, sg1)
         | (XOk (VBool b), sg1) =>
-            Ok (if b then ONorm else ORev (msg_data m), rho, sg1)
+            let! r2 := eval_l n F rho sg1 (msg_args m) in
+            match r2 with
+            | (XRev err, sg2) => Ok (ORev err, rho, sg2)
+            | (XOk vs, sg2) =>
+                opt! err := msg_data vs in
+                Ok (if b then ONorm else ORev err, rho, sg2)
+            end
         | (XOk _, _) => Stuck
         end
-    | SRevert m => Ok (ORev (msg_data m), rho, sg)
+    | SRevert m =>
+        let! r := eval_l n F rho sg (msg_args m) in
+        match r with
+        | (XRev err, sg1) => Ok (ORev err, rho, sg1)
+        | (XOk vs, sg1) =>
+            opt! err := msg_data vs in
+            Ok (ORev err, rho, sg1)
+        end
     | SEmit ev args =>
         let! r := eval_l n F rho sg args in
         match r with

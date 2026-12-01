@@ -37,6 +37,7 @@ module SolPbt.Core.World
   , bytes
   , address
   , bool
+  , stringV
   , arrayV
   , structV
   , renderValue
@@ -101,6 +102,7 @@ import qualified Data.Sequence as Seq
 import Numeric (showHex)
 import SolPbt.Core.Interp hiding (Result (..))
 import qualified SolPbt.Core.Interp as Interp
+import SolPbt.Core.Utf8 (encodeUtf8, renderStringLit)
 
 type Address = Integer
 
@@ -259,6 +261,10 @@ address = DVal . VInt
 bool :: Bool -> Dval
 bool = DVal . VBool
 
+-- | Uma @string@ com o texto dado (codificado em UTF-8, ADR 0031).
+stringV :: String -> Dval
+stringV = DVal . VStr . encodeUtf8
+
 -- | Um array (fixo ou dinâmico) com os elementos dados.
 arrayV :: [Dval] -> Dval
 arrayV = DArr
@@ -277,6 +283,7 @@ renderScalar (VBool b) = if b then "true" else "false"
 renderScalar (VInt z) = show z
 renderScalar (VPtr s ks) = "<storage " <> s <> concatMap (\k -> "[" <> show k <> "]") ks <> ">"
 renderScalar (VRef r) = "<memory " <> show r <> ">"
+renderScalar (VStr s) = renderStringLit s
 
 -- * Bloco
 

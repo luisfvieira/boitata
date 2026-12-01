@@ -113,6 +113,11 @@ As pendências que a Parte~I deixou para outras fases foram resolvidas assim:
         \texttt{keccak256(abi.encodePacked(\dots))} com argumentos de tipo valor
         (\rref{R-KECCAK-VALUE}), com o Keccak-256 em Rocq (\texttt{coq/Keccak.v}), para o
         \emph{commit-reveal} do estudo de caso.
+  \item \textbf{F13a} (ADR~0031). Valores \texttt{string}: variáveis de estado, campos, elementos
+        de array, chaves de mapeamento, locais, parâmetros e retornos em \texttt{memory},
+        literais (também em $\tbytes{M}$), mensagens de \texttt{require} e \texttt{revert} vindas de
+        qualquer expressão \texttt{string} e \texttt{catch Error(string memory $x$)} com o nome
+        ligado. Restrição nova: \rref{R-STRING-STORAGE}.
 \end{itemize}
 
 \noindent Limitações que continuam. Fazem parte do MiniSol desta especificação, mas ainda não têm
@@ -122,13 +127,10 @@ EDSL não os escreve. Os casos do corpus que os usam estão listados em
 \begin{itemize}[nosep]
   \item tuplas: múltiplos retornos, \kw{return} de tupla e desestruturações, exceto
         \texttt{(bool ok, ) = $e$.call\{\dots\}("")};
-  \item valores \texttt{string}: variáveis, parâmetros, e literais fora das mensagens de
-        \texttt{require} e \texttt{revert}, inclusive o literal atribuído a \texttt{bytesM};
   \item declarações de nível de arquivo, e com elas eventos e erros de nível de arquivo ou
         qualificados, e nomes qualificados;
   \item tamanho de array fixo dado por uma constante ou expressão (\texttt{uint256[N]});
   \item $e.\sx{length}$ de $\tbytes{M}$;
-  \item \texttt{catch Error(string memory $x$)} com o nome ligado (sem o nome, é aceito);
   \item interfaces que declaram algo além de funções, e assinaturas chamadas de outro contrato
         com structs ou enums dele;
   \item o resultado de uma chamada de baixo nível guardado fora de uma local.

@@ -21,6 +21,7 @@ import SolPbt.EDSL.Examples.FeeVault (feeVault)
 import SolPbt.EDSL.Examples.Ledger (ledger)
 import SolPbt.EDSL.Examples.MyToken (myTokenM1, myTokenM1SelfTransfer, myTokenM1Unchecked)
 import SolPbt.EDSL.Examples.Payroll (payroll)
+import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import SolPbt.EDSL.Examples.Registry (registry)
 import SolPbt.EDSL.Examples.Timelock (timelock)
 import SolPbt.EDSL.Examples.ValueTypes (valueTypes)
@@ -83,6 +84,10 @@ examples =
       (a, w3) <- dep bob "Attacker" [address vb] w2
       pure ([b, vb, a], w3)
   , single "CoinFlip" [B.coinFlipSource] (anyContract coinFlip) [address alice, address bob]
+  , Example "Profiles" B.profilesSource Profiles.profilesProgram $ \w0 -> do
+      (p, w1) <- dep alice "Profiles" [] w0
+      (pr, w2) <- dep alice "Prober" [address p] w1
+      pure ([p, pr], w2)
   ]
 
 -- | O mundo inicial: os atores com ether e os contratos implantados.
@@ -138,7 +143,7 @@ sameBehavior ex = case worlds ex of
   Left err -> counterexample err False
   Right ((ts, wb), (_, we)) ->
     let es = entriesOf wb ts
-        env = GenEnv actors ts [0, 1, 5, 10, 100] [] False 0
+        env = GenEnv actors ts [0, 1, 5, 10, 100] [] False 0 []
     in forAllShrinkShow (choose (1, 25) >>= genCalls env es) shrinkList' (unlines . map (renderCall [])) $
          \calls -> go calls wb we
   where

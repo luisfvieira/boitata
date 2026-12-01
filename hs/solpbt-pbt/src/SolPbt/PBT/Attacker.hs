@@ -81,6 +81,7 @@ attackerFunctions w c = case findContract c w of
       TAddress -> True
       TAddrPay -> True
       TContract _ -> True
+      TString -> True
       _ -> False
 
 -- | O atacante para os contratos alvo dados (nomes de contratos do programa,
@@ -101,7 +102,7 @@ attackerFor sp targets = do
       -- (índice da reentrada, variável do alvo, função, tipos, payable)
       fns = zipWith (\k (i, c, (f, ts, p)) -> (k, tvar i, prefix c <> sanitize f, f, ts, p)) [1 :: Integer ..]
               [(i, c, fn) | (i, c, fs) <- zip3 [0 ..] targets fss, fn <- fs]
-      ps ts = [("p" <> show j, styOf t) | (j, t) <- zip [0 :: Int ..] ts]
+      ps ts = [("p" <> show j, locOf t) | (j, t) <- zip [0 :: Int ..] ts]
       slots k ts = ["a" <> show k <> "_" <> show j | j <- [0 .. length ts - 1]]
       targetVars = [immutable Private (SyNamed c) (tvar i) Nothing | (i, c) <- zip [0 ..] targets]
       slotVars = [stateVar Private (styOf t) x Nothing | (k, _, _, _, ts, _) <- fns, (x, t) <- zip (slots k ts) ts]
@@ -144,7 +145,14 @@ styOf t = case t of
   TAddress -> SyAddress
   TAddrPay -> SyAddrPay
   TContract c -> SyNamed c
+  TString -> SyString
   _ -> SyUint 256
+
+-- | O tipo de um parâmetro: o de 'styOf', com @string memory@ (ADR 0031).
+locOf :: Ty -> Sty
+locOf t = case t of
+  TString -> SyMem SyString
+  _ -> styOf t
 
 sanitize :: String -> String
 sanitize = map (\ch -> if isAlphaNum ch then ch else '_')

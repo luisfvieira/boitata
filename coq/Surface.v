@@ -48,11 +48,17 @@
       [SxKeccak] (ADR 0026); [keccak256], [abi.encode] e
       [abi.encodePacked] não têm outra forma.
 
-    O fragmento é o da forma anotada (M1 e os incrementos 1, 3a, 3b, 3c, 4, 5,
-    6, 7, 8a e 8b da F3b).
-    Ficam de fora [b.length] de [bytesM], que a forma anotada não representa
-    (o solc avalia [b]), e strings literais fora das mensagens de [require] e
-    [revert]. Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
+    - [string] é [SyString] (F13a, ADR 0031): [SyMem SyString] numa local,
+      num parâmetro ou num retorno, e [SyString] numa variável de estado, num
+      campo ou num elemento; [SxStr s] é um literal, já com os escapes
+      resolvidos em bytes (UTF-8). As mensagens de [require] e [revert] são
+      expressões, e a cláusula [catch Error(string memory x)] pode ligar
+      [x].
+
+    O fragmento é o da forma anotada (M1, os incrementos 1, 3a, 3b, 3c, 4, 5,
+    6, 7, 8a e 8b da F3b, a F11a e a F13a).
+    Fica de fora [b.length] de [bytesM], que a forma anotada não representa
+    (o solc avalia [b]). Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
     parser. Retornos sem nome usam o nome vazio, como na forma anotada. *)
 
 From Stdlib Require Import ZArith String List.
@@ -72,7 +78,8 @@ Inductive sty : Type :=
 | SyNamed (x : ident)                    (** struct ou enum declarado no contrato *)
 | SyArray (t : sty) (n : Z)
 | SyDArray (t : sty)
-| SyMem (t : sty).                       (** [t memory] *)
+| SyMem (t : sty)                        (** [t memory] *)
+| SyString.                              (** [string] (ADR 0031) *)
 
 (** ** Expressões *)
 
@@ -105,9 +112,10 @@ Inductive sexpr : Type :=
 | SxThis                                 (** [this], de tipo [contract C] (ADR 0018) *)
 | SxExt (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr)
     (** [e0.f{value: ev}(args)]: chamada externa *)
-| SxKeccak (packed : bool) (args : list sexpr).
+| SxKeccak (packed : bool) (args : list sexpr)
     (** [keccak256(abi.encode(args))] ou, com [packed],
         [keccak256(abi.encodePacked(args))] (ADR 0026) *)
+| SxStr (s : string).                    (** literal de string (ADR 0031) *)
 
 (** ** Comandos *)
 
@@ -123,8 +131,8 @@ Inductive sstmt : Type :=
 | SsBreak
 | SsContinue
 | SsReturn (e : option sexpr)
-| SsRequire (e : sexpr) (m : rmsg)
-| SsRevert (m : rmsg)
+| SsRequire (e : sexpr) (m : option sexpr)
+| SsRevert (m : option sexpr)
 | SsAssert (e : sexpr)
 | SsDelete (lv : sexpr)
 | SsPush (lv : sexpr) (e : option sexpr)
@@ -143,7 +151,8 @@ Inductive sstmt : Type :=
     (** [ea.call{value: ev}("")], com o resultado descartado, numa local nova
         ou numa local existente (ADR 0019) *)
 | SsTry (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr)
-    (rets : list (option ident * sty)) (body : list sstmt) (cerr : option (list sstmt))
+    (rets : list (option ident * sty)) (body : list sstmt)
+    (cerr : option (option ident * list sstmt))
     (cpanic : option (option ident * list sstmt)) (call : option (list sstmt)).
     (** [try] com [returns], cláusulas [Error], [Panic] e geral *)
 
@@ -255,6 +264,7 @@ Section SexprInd.
   Hypothesis HExt : forall e0 f ev args, P e0 -> (forall e, ev = Some e -> P e) ->
     Forall P args -> P (SxExt e0 f ev args).
   Hypothesis HKeccak : forall p args, Forall P args -> P (SxKeccak p args).
+  Hypothesis HStr : forall s, P (SxStr s).
 
   Fixpoint sexpr_ind' (e : sexpr) : P e :=
     match e with
@@ -306,6 +316,7 @@ Section SexprInd.
               | [] => Forall_nil P
               | a :: l' => Forall_cons a (sexpr_ind' a) (go l')
               end) args)
+    | SxStr s => HStr s
     end.
 End SexprInd.
 
@@ -338,7 +349,7 @@ Section SstmtInd.
   Hypothesis HLow : forall kt ea ev, P (SsLow kt ea ev).
   Hypothesis HTry : forall e0 f ev args rets body cerr cpanic call,
     Forall P body ->
-    (forall b, cerr = Some b -> Forall P b) ->
+    (forall x b, cerr = Some (x, b) -> Forall P b) ->
     (forall x b, cpanic = Some (x, b) -> Forall P b) ->
     (forall b, call = Some b -> Forall P b) ->
     P (SsTry e0 f ev args rets body cerr cpanic call).
@@ -377,10 +388,11 @@ Section SstmtInd.
     | SsLow kt ea ev => HLow kt ea ev
     | SsTry e0 f ev args rets body cerr cpanic call =>
         HTry e0 f ev args rets body cerr cpanic call (go body)
-          (match cerr as o return (forall b, o = Some b -> Forall P b) with
-           | Some b0 => fun b H => match H in _ = o return match o with Some b' => Forall P b' | None => True end with
-                                   | eq_refl => go b0 end
-           | None => fun b H => match H with end
+          (match cerr as o return (forall x b, o = Some (x, b) -> Forall P b) with
+           | Some (x0, b0) => fun x b H =>
+               match H in _ = o return match o with Some (_, b') => Forall P b' | None => True end with
+               | eq_refl => go b0 end
+           | None => fun x b H => match H with end
            end)
           (match cpanic as o return (forall x b, o = Some (x, b) -> Forall P b) with
            | Some (x0, b0) => fun x b H =>

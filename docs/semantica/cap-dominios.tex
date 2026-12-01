@@ -58,7 +58,10 @@ inteiros:
   \item $\tenum{E}$: $0 \leq z < |E|$.
 \end{itemize}
 Strings são valores imutáveis ($\sx{str}(\beta)$) tanto em memory quanto em storage, porque
-o MiniSol não as altera (\rref{R-STRING}). Valores de tipos referência em memory são
+o MiniSol não as altera (\rref{R-STRING}): uma cópia não acompanha as gravações seguintes na
+origem [Strings: \texttt{test\_stringCopyOnAssign}, \texttt{test\_stringStorageCopies}].
+A ABI não valida UTF-8: qualquer sequência de bytes é uma string que atravessa a fronteira de
+uma chamada [Strings: \texttt{test\_invalidUtf8Argument}]. Valores de tipos referência em memory são
 referências $\sx{ref}(r)$; em storage, caminhos $\sx{ptr}(p)$.
 
 Os \emph{valores profundos} $d$ não contêm referências nem caminhos. Eles representam o
@@ -67,7 +70,8 @@ em tudo o que atravessa a fronteira de uma chamada externa (argumentos e retorno
 eventos e nos dados de revert, que no EVM são codificados em ABI e portanto copiados.
 
 \paragraph{Valor padrão.} $\mathsf{zero}(\tau)$ é o valor profundo padrão: $\kwm{false}$, $0$,
-$\sx{str}(\epsilon)$, $[\,]$ para arrays dinâmicos, $[\mathsf{zero}(\tau')^n]$ para
+$\sx{str}(\epsilon)$ (também o valor que \kw{delete} e \texttt{pop} deixam, mesmo numa string
+longa [Strings: \texttt{test\_deleteString}, \texttt{test\_popClearsString}]), $[\,]$ para arrays dinâmicos, $[\mathsf{zero}(\tau')^n]$ para
 $\tarr{\tau'}{n}$ e $\langle \mathsf{zero}(\tau_i) \rangle_i$ para structs.
 
 \subsection{Memória}
@@ -112,7 +116,9 @@ para \emph{valores de storage}:
         posição, então um valor escrito ali por um ponteiro pendente reaparece
         [Storage: \texttt{test\_danglingAfterPop}, \texttt{test\_popClears}].
   \item $\sx{map}_\tau(K)$ é um mapeamento, com $K$ um mapa finito de chaves (valores escalares
-        ou strings) para $\mathit{sv}$. Chaves ausentes valem o padrão de $\tau$.
+        ou strings) para $\mathit{sv}$. Chaves ausentes valem o padrão de $\tau$. Strings
+        distintas são chaves distintas, mesmo as que diferem só por um byte nulo [Strings:
+        \texttt{test\_stringKeys}].
 \end{itemize}
 
 \noindent Um \textbf{caminho} $p = (s, \vec\varsigma)$ parte da variável $s$ e segue

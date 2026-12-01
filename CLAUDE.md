@@ -35,9 +35,11 @@ de execução.
   resolvidos pelo tipo: ADR 0022; avaliação na compilação das partes de uma divisão,
   R-CONST-EVAL: ADR 0024; `keccak256` sobre a codificação ABI de tipos valor, com o
   Keccak-256 em `coq/Keccak.v`: ADR 0026; atribuição composta com o lado direito antes do
-  lugar, `SOpAssign`: ADR 0027).
+  lugar, `SOpAssign`: ADR 0027; `string`, tipo valor imutável na forma anotada, com
+  R-STRING-STORAGE: ADR 0031, F13a).
   O restante do MiniSol
-  entra em incrementos, na ordem do ADR 0006; cada incremento estende também `Surface.v` e
+  entra em incrementos (F13: tuplas, declarações de nível de arquivo, tamanho de array por
+  constante; `docs/PLANO.md`); cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
 - Programas Haskell novos são escritos na EDSL tipada (`SolPbt.EDSL`, ADR 0020), que gera a
   forma concreta elaborada pelo código extraído; um programa da EDSL que compila passa no type
@@ -56,7 +58,9 @@ de execução.
 - Fora de `solpbt-core`, execute contratos só pela API `SolPbt.Core.World` (ADR 0007), que
   garante as hipóteses dos teoremas: programa aceito pelo type checker e estado alterado só
   por transações. Resultados esperados nos testes Haskell dos exemplos são confirmados no EVM
-  em `tests/semantica/test/ExamplesM1.t.sol`, `ExamplesF3b.t.sol` e `ExamplesF11.t.sol`.
+  em `tests/semantica/test/ExamplesM1.t.sol`, `ExamplesF3b.t.sol`, `ExamplesF11.t.sol` e
+  `ExamplesF13.t.sol`. No núcleo, uma string é a sequência de bytes (um `Char` de 0 a 255 por
+  byte); converta texto com `SolPbt.Core.Utf8`.
 - Todo Solidity gerado pelo pretty-printer deve compilar com `solc` (checado no CI). O
   pretty-printer (`SolPbt.Syntax.Pretty`, ADR 0021) imprime a forma concreta; os golden tests
   ficam em `hs/solpbt-syntax/test/golden` (`SOLPBT_ACCEPT=1 cabal test solpbt-syntax` os

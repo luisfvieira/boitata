@@ -59,8 +59,8 @@ goldenTests = testGroup "golden"
         expected <- readFile path
         length expected `seq` unless (expected == out) $
           assertFailure ("a saída mudou (SOLPBT_ACCEPT=1 reescreve o golden):\n" <> out)
-      -- MyToken.sol usa string, que o núcleo ainda não tem: o único erro
-      code @?= ExitFailure 2
+      -- os bugs plantados de tests/pbt falham; nenhum arquivo dá erro
+      code @?= ExitFailure 1
       let has l = assertBool ("falta a linha: " <> l) (any (l `isInfixOf`) ls)
       mapM_ has
         [ "FALHOU  TokenSupplyTest"
@@ -68,10 +68,10 @@ goldenTests = testGroup "golden"
         , "FALHOU  BankSolvencyTest[IBank=VulnerableBank]"
         , "FALHOU  Average"
         , "FALHOU  Auction"
-        , "ERRO    examples/MyToken.sol:7:5: not yet supported"
+        , "OK      MyToken"
         , "OK      BankTest"
         , "OK      VaultTest"
-        , "resumo: 17 passaram, 4 falharam, 1 com erro (21 arquivos)" ]
+        , "resumo: 19 passaram, 4 falharam, 0 com erro (22 arquivos)" ]
   , testCase "estudos de caso: solpbt test em case-studies --seed 10 (case-studies/expected.txt)" $ do
       -- O orçamento vem de case-studies/solpbt.toml (10 000 sequências, ADR 0028).
       (code, ls) <- cliIn "case-studies" ["test", "--seed", "10"]

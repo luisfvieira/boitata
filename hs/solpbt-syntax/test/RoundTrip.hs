@@ -85,17 +85,24 @@ genTy d
   | d <= 0 = base
   | otherwise = frequency
       [ (4, base)
-      , (1, SyMapping <$> oneof [genElem, SyNamed <$> elements (enums <> contracts)] <*> genTy (d - 1))
+      , (1, SyMapping <$> oneof [genElem, pure SyString, SyNamed <$> elements (enums <> contracts)]
+               <*> genTy (d - 1))
       , (1, SyArray <$> genTy (d - 1) <*> choose (1, 5))
       , (1, SyDArray <$> genTy (d - 1))
       ]
-  where base = frequency [(4, genElem), (2, SyNamed <$> elements (structs <> enums <> contracts <> interfaces))]
+  where base = frequency [ (4, genElem), (1, pure SyString)
+                         , (2, SyNamed <$> elements (structs <> enums <> contracts <> interfaces)) ]
 
--- | Tipo de local, parâmetro ou retorno: pode estar em @memory@.
+-- | Tipo de local, parâmetro ou retorno: pode estar em @memory@; uma
+-- @string@ está sempre (R-STRING-STORAGE).
 genLocTy :: Gen Sty
 genLocTy = do
   t <- genTy 2
-  frequency [(3, pure t), (1, pure (SyMem t))]
+  if t == SyString then pure (SyMem t) else frequency [(3, pure t), (1, pure (SyMem t))]
+
+-- | Os bytes de um literal de string.
+genBytes :: Gen String
+genBytes = map toEnum <$> listOf (choose (0, 255 :: Int))
 
 genName :: Gen Ident
 genName = elements vars
@@ -137,6 +144,7 @@ genE d
       , (1, SxEnv <$> elements [EvSender, EvTimestamp, EvNumber, EvPrevrandao, EvValue, EvThis])
       , (1, SxEnumVal <$> elements enums <*> elements members)
       , (1, pure SxThis)
+      , (1, SxStr <$> genBytes)
       ]
     binops = [BAdd, BSub, BMul, BDiv, BMod, BExp, BShl, BShr, BBitAnd, BBitOr, BBitXor, BEq, BNe, BLt, BLe, BGt, BGe]
 
@@ -161,8 +169,10 @@ genLv = do
       e' <- oneof [SxField e <$> elements (filter (`notElem` ["length", "balance"]) fields), SxIndex e <$> genE 1]
       go (k - 1) e'
 
-genMsg :: Gen Rmsg
-genMsg = oneof [pure MNone, MStr . map toEnum <$> listOf (choose (0, 255 :: Int))]
+-- | Mensagem de @require@ e @revert@: um literal ou uma local (uma chamada
+-- seria lida como erro customizado se tivesse o nome de um erro).
+genMsg :: Gen (Maybe Sexpr)
+genMsg = oneof [pure Nothing, Just . SxStr <$> genBytes, Just . SxName <$> genName]
 
 genS :: Int -> Gen Sstmt
 genS d = frequency $
@@ -202,7 +212,8 @@ genS d = frequency $
         <*> small ((,) <$> opt genName <*> genLocTy) <*> small sub
         <*> pure ce <*> pure cp <*> pure ca
     -- Pelo menos uma cláusula @catch@.
-    catches = ((,,) <$> opt (small sub) <*> opt ((,) <$> opt genName <*> small sub) <*> opt (small sub))
+    catches = ((,,) <$> opt ((,) <$> opt genName <*> small sub) <*> opt ((,) <$> opt genName <*> small sub)
+                    <*> opt (small sub))
       `suchThat` \(x, y, z) -> or [isJ x, isJ y, isJ z]
     isJ = maybe False (const True)
 

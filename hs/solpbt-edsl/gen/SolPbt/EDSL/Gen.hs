@@ -78,7 +78,8 @@ data Dict c where
 
 -- | O que todo tipo valor do gerador satisfaz.
 data VD t where
-  VD :: (ValueType t, Decl0Ok t, LitEff t ~ ConstE, Src 'LStore t ~ t, MemOf t ~ t, NoMemParams '[t],
+  VD :: (ValueType t, WordType t, Decl0Ok t, LitEff t ~ ConstE, Src 'LStore t ~ t, MemOf t ~ t,
+         NoMemParams '[t],
          AssignOk 'LStore t (Sx 'PMut '[] 'False 'False)) => VD t
 
 vd :: TyW t -> VD t
@@ -379,7 +380,7 @@ genExp :: forall p t. PermW p -> [FnSig] -> SEnv -> TyW t -> Int -> Gen (GE t)
 genExp p fns senv w d = case vd w of
   VD -> genExpV p fns senv w d
 
-genExpV :: forall p t. (ValueType t, LitEff t ~ ConstE)
+genExpV :: forall p t. (ValueType t, WordType t, LitEff t ~ ConstE)
         => PermW p -> [FnSig] -> SEnv -> TyW t -> Int -> Gen (GE t)
 genExpV p fns senv w d = frequency (concat
     [ [(3, (\x _ -> AE ECW x) <$> genLit w)]
@@ -574,7 +575,7 @@ genExpV p fns senv w d = frequency (concat
       n <- choose (0 :: Int, 3)
       let kf :: KeccakArgs G tup => tup -> Exp G (ArgsEff tup) 'R (BytesN 32)
           kf = if packed then keccak256Packed else keccak256
-          arg :: (forall u. ValueType u => GE u -> Gen k) -> Gen k
+          arg :: (forall u. (ValueType u, WordType u) => GE u -> Gen k) -> Gen k
           arg k = do
             SomeTy u <- elements allTys
             case vd u of VD -> sub u >>= k

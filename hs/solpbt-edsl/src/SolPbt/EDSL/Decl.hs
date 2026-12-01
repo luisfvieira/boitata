@@ -241,14 +241,14 @@ constant v n e = do
   addWith (\cb g -> cb {cbVars = cbVars cb <> g}) (varDecl @t n (visVal v) (Just (eraseP e)) VkConst)
   pure (EConst n (staticLit e))
 
--- | Uma variável @immutable@ de tipo valor, atribuída no construtor.
-immutable :: forall t v ctr. (ValueType t, VarVisOk v t)
+-- | Uma variável @immutable@ de tipo valor (sem 'Str'), atribuída no construtor.
+immutable :: forall t v ctr. (ValueType t, WordType t, VarVisOk v t)
           => VisS v -> String -> ContractM ctr (Exp ctr ViewE 'LImm t)
 immutable v n = do
   addWith (\cb g -> cb {cbVars = cbVars cb <> g}) (varDecl @t n (visVal v) Nothing VkImmut)
   pure (EImm n)
 
-immutableInit :: forall t v ctr e l. (ValueType t, VarVisOk v t)
+immutableInit :: forall t v ctr e l. (ValueType t, WordType t, VarVisOk v t)
               => VisS v -> String -> Exp ctr e l t -> ContractM ctr (Exp ctr ViewE 'LImm t)
 immutableInit v n e = do
   addWith (\cb g -> cb {cbVars = cbVars cb <> g}) (varDecl @t n (visVal v) (Just (eraseP e)) VkImmut)
@@ -266,8 +266,8 @@ genBody reserved pspec rspec lam = do
   ((ps, rs, ms), stmts) <- runCodeTop reserved (do
     pns <- mapM freshName (specHints pspec)
     rns <- mapM freshName (specHints rspec)
-    pts <- liftEr (erTys (Proxy @ps))
-    rts <- liftEr (erTys (Proxy @rs))
+    pts <- liftEr (erLocTys (Proxy @ps))
+    rts <- liftEr (erLocTys (Proxy @rs))
     let Body mods code = toBody @b @s (lam (specVars @pspec @ps @ctr pspec pns) (specVars @rspec @rs @ctr rspec rns))
     ms <- liftEr (mapM (\(ModUse n args) -> (n,) <$> args) mods)
     ss <- nested code
@@ -361,7 +361,7 @@ modWith n pspec body = do
   addWith (\cb g -> cb {cbMods = cbMods cb <> g}) (Gen n (\reserved -> do
     (ps, (), stmts) <- (\((a, b), c) -> (a, b, c)) <$> runCodeTop reserved (do
       pns <- mapM freshName (specHints pspec)
-      pts <- liftEr (erTys (Proxy @ps))
+      pts <- liftEr (erLocTys (Proxy @ps))
       let ModBody code = body (specVars @pspec @ps @ctr pspec pns)
       ss <- nested code
       mapM_ emitStmt ss
@@ -406,8 +406,8 @@ ifaceFn m n pspec rspec = do
     ((ps, rs), _) <- runCodeTop reserved (do
       pns <- mapM freshName (specHints pspec)
       rns <- mapM freshName (specHints rspec)
-      pts <- liftEr (erTys (Proxy @ps))
-      rts <- liftEr (erTys (Proxy @rs))
+      pts <- liftEr (erLocTys (Proxy @ps))
+      rts <- liftEr (erLocTys (Proxy @rs))
       pure (zip pns pts, zip rns rts))
     pure (MkSFun n ps rs External (mutVal m) [] []))]))
   pure (Fn n)

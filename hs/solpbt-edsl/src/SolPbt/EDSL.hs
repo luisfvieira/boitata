@@ -23,6 +23,7 @@ module SolPbt.EDSL
   , AddressPayable (..)
   , EnumOf (..)
   , Contract (..)
+  , Str (..)
   , UInt8
   , UInt16
   , UInt32
@@ -90,6 +91,7 @@ module SolPbt.EDSL
   , ConvOk
   , MemOk
   , Decl0Ok
+  , WordType
   , MemOf
   , CtrS
   , Indexable
@@ -184,8 +186,10 @@ module SolPbt.EDSL
   , ret
   , ret_
   , require
+  , requireS
   , require_
   , revert
+  , revertS
   , revert_
   , assert
     -- * Eventos e erros
@@ -209,6 +213,7 @@ module SolPbt.EDSL
   , lowCallInto
   , Catches
   , catchError
+  , catchErrorAs
   , catchPanic
   , catchPanic_
   , catchAll

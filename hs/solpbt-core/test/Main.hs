@@ -38,6 +38,8 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "Bank (F3b: receive, chamada de baixo nível)" bankTests
   , testGroup "try, baixo nível, receive e fallback: fatos de execução" lowTryTests
   , testGroup "CoinFlip (F11a: keccak256)" coinFlipTests
+  , testGroup "Profiles (F13a: string)" profilesTests
+  , testGroup "string: fatos de execução (Strings.t.sol)" stringFactTests
   , testGroup "atribuição composta (ADR 0027): fatos de execução" compoundTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
@@ -985,6 +987,158 @@ coinFlipTests =
       [ (alice, "commit", [bytes commitA]), (bob, "commit", [bytes cb])
       , (alice, "reveal", [uint 7, bytes saltA]), (bob, "reveal", [uint sb, bytes saltB]) ]
 
+-- * Profiles (examples/Profiles.sol; confirmados em ExamplesF13ProfilesTest)
+
+profilesTests :: [TestTree]
+profilesTests =
+  [ testCase "constante, getters e valores iniciais" $ do
+      q "VERSION" [] w0 @?= Success [stringV "profiles-1"]
+      q "lastName" [] w0 @?= Success [stringV ""]
+      q "count" [] w0 @?= Success [uint 0]
+      q "ownerOf" [stringV ""] w0 @?= Success [address 0]
+      q "profiles" [address alice] w0 @?= Success [stringV "", stringV "", uint 0]
+  , testCase "register: estado, getters com chave string e o evento" $ do
+      let (o1, w1) = call alice p "register" [stringV "alice", stringV "olá"] w0
+      o1 @?= Success []
+      lastEvents w1 @?= [Event p "Registered" [address alice, stringV "alice", stringV "olá"]]
+      q "ownerOf" [stringV "alice"] w1 @?= Success [address alice]
+      q "nameOf" [address alice] w1 @?= Success [stringV "alice"]
+      q "profiles" [address alice] w1 @?= Success [stringV "alice", stringV "olá", uint 1]
+      q "names" [uint 0] w1 @?= Success [stringV "alice"]
+      q "lastName" [] w1 @?= Success [stringV "alice"]
+  , testCase "nome tomado: erro customizado com string" $ do
+      let w1 = step w0 (alice, "register", [stringV "alice", stringV ""])
+      query bob p "register" [stringV "alice", stringV "x"] w1
+        @?= Reverted (RevertCustom "NameTaken(string,address)" [stringV "alice", address alice])
+  , testCase "trocar de nome libera o antigo; clear apaga o perfil" $ do
+      let w2 = foldl step w0 [(alice, "register", [stringV "a", stringV "1"]), (alice, "register", [stringV "b", stringV "2"])]
+      q "ownerOf" [stringV "a"] w2 @?= Success [address 0]
+      q "ownerOf" [stringV "b"] w2 @?= Success [address alice]
+      q "profiles" [address alice] w2 @?= Success [stringV "b", stringV "2", uint 2]
+      q "count" [] w2 @?= Success [uint 2]
+      let w3 = step w2 (alice, "clear", [])
+      q "ownerOf" [stringV "b"] w3 @?= Success [address 0]
+      q "profiles" [address alice] w3 @?= Success [stringV "", stringV "", uint 0]
+      q "names" [uint 1] w3 @?= Success [stringV "b"]
+  , testCase "mensagens de require e revert vindas de variáveis" $ do
+      q "check" [address alice, stringV "sem perfil"] w0 @?= Reverted (RevertError "sem perfil")
+      let w1 = step w0 (alice, "register", [stringV "alice", stringV ""])
+      q "check" [address alice, stringV "sem perfil"] w1 @?= Success []
+      q "fail" [stringV "erro é"] w0 @?= Reverted (RevertError "erro \xc3\xa9")
+  , testCase "catch Error(string memory why) liga a mensagem" $ do
+      q "lastError" [] wp @?= Success [stringV ""]
+      let (o1, w1) = call alice pr "probe" [stringV "erro é"] wp
+      o1 @?= Success []
+      query alice pr "lastError" [] w1 @?= Success [stringV "erro é"]
+  , testCase "strings com UTF-8 inválido atravessam a ABI" $ do
+      let raw = DVal (VStr "\xff\x00a")
+          w1 = step w0 (alice, "register", [raw, raw])
+      q "ownerOf" [raw] w1 @?= Success [address alice]
+      q "nameOf" [address alice] w1 @?= Success [raw]
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource profilesSource)
+    (p, w0) = case deploy carol "Profiles" [] src of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    (pr, wp) = case deploy carol "Prober" [address p] w0 of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args w = query carol (if f == "lastError" then pr else p) f args w
+    step w (who, f, args) = case call who p f args w of
+      (Success _, w') -> w'
+      (o, _) -> error ("passo falhou: " <> renderOutcome o)
+
+-- * string: o alvo de tests/semantica/test/Strings.t.sol (StringTarget)
+
+stringTarget :: Scontract
+stringTarget = withEvents [event "Tagged" [(stringT, True), (stringT, False)]] []
+  $ contractT "StringTarget" [struct "Item" [("label", stringT), ("qty", uint256)]] []
+  [ stateVar Public stringT "g" (Just (litStr "x"))
+  , stateVar Public stringT "h" Nothing
+  , stateVar Public (named "Item") "item" Nothing
+  , stateVar Public (dynArray stringT) "list" Nothing
+  , stateVar Public (mapping stringT uint256) "byKey" Nothing
+  ]
+  [ fun "copyOnAssign" [] [("", str)] External Nonpayable
+      [decl str "m" (st "g"), st "g" =: litStr "y", ret (var "m")]
+  , fun "storageCopies" [] [("", str)] External Nonpayable
+      [ st "h" =: st "g", st "g" =: litStr "z", field (st "item") "label" =: st "h"
+      , decl (memory (named "Item")) "it" (st "item"), field (st "item") "label" =: litStr "w"
+      , ret (field (var "it") "label") ]
+  , fun "deleteString" [] [("", str)] External Nonpayable
+      [ st "g" =: litStr "abc", delete (st "g"), field (st "item") "label" =: litStr "lbl"
+      , delete (st "item"), ret (st "g") ]
+  , fun "popClears" [] [("", str)] External Nonpayable
+      [ push (st "list") (litStr "uma string longa, com mais de trinta e dois bytes")
+      , pop (st "list"), push0 (st "list"), ret (st "list" ! lit 0) ]
+  , fun "keys" [] [("", uint256)] External Nonpayable
+      [ st "byKey" ! litStr "a" =: lit 1, st "byKey" ! litStr "a\x00" =: lit 2
+      , st "byKey" ! litStr "" =: lit 3
+      , ret (add (add (mul (st "byKey" ! litStr "a") (lit 100)) (mul (st "byKey" ! litStr "a\x00") (lit 10)))
+                 (st "byKey" ! litStr "")) ]
+  , fun "bytesFromLiteral" [] [("", bytesN 4)] External Pure
+      [decl (bytesN 4) "b" (litStr "ab"), ret (var "b")]
+  , fun "echo" [("s", str)] [("", str)] External Pure [ret (var "s")]
+  , fun "fail" [("reason", str)] [] External Pure [revertMsgE (var "reason")]
+  , fun "catchReason" [("reason", str)] [("", str)] External View
+      [ tryCall thisE "fail" Nothing [var "reason"] [] [ret (litStr "")]
+          noCatch {catchError = Just (Just "why", [ret (var "why")])} ]
+  , fun "bad" [] [("", str)] Internal Pure [revertMsg "message evaluated"]
+  , fun "requireEvaluatesMessage" [] [] External Pure [requireMsgE (litBool True) (callE "bad" [])]
+  , fun "tag" [("t", str), ("note", str)] [] External Nonpayable [emit "Tagged" [var "t", var "note"]]
+  ]
+  Nothing
+  where
+    str = memory stringT
+
+stringFactTests :: [TestTree]
+stringFactTests =
+  [ testCase "Strings.t.sol: test_stringCopyOnAssign" $ do
+      let (o, w1) = call alice t "copyOnAssign" [] w0
+      o @?= Success [stringV "x"]
+      q "g" [] w1 @?= Success [stringV "y"]
+  , testCase "Strings.t.sol: test_stringStorageCopies" $ do
+      let (o, w1) = call alice t "storageCopies" [] w0
+      o @?= Success [stringV "x"]
+      q "h" [] w1 @?= Success [stringV "x"]
+      q "g" [] w1 @?= Success [stringV "z"]
+      q "item" [] w1 @?= Success [stringV "w", uint 0]
+  , testCase "Strings.t.sol: test_deleteString" $ do
+      let (o, w1) = call alice t "deleteString" [] w0
+      o @?= Success [stringV ""]
+      q "item" [] w1 @?= Success [stringV "", uint 0]
+  , testCase "Strings.t.sol: test_popClearsString" $
+      fst (call alice t "popClears" [] w0) @?= Success [stringV ""]
+  , testCase "Strings.t.sol: test_stringKeys" $ do
+      let (o, w1) = call alice t "keys" [] w0
+      o @?= Success [uint 123]
+      q "byKey" [stringV "a"] w1 @?= Success [uint 1]
+      q "byKey" [DVal (VStr "a\x00")] w1 @?= Success [uint 2]
+      q "byKey" [stringV ""] w1 @?= Success [uint 3]
+  , testCase "Strings.t.sol: test_bytesFromStringLiteral" $
+      q "bytesFromLiteral" [] w0 @?= Success [bytes 0x61620000]
+  , testCase "Strings.t.sol: test_invalidUtf8Argument" $
+      q "echo" [DVal (VStr "\xff\x00\xe0")] w0 @?= Success [DVal (VStr "\xff\x00\xe0")]
+  , testCase "Strings.t.sol: test_revertReasonVariable" $
+      q "fail" [stringV "motivo é"] w0 @?= Reverted (RevertError "motivo \xc3\xa9")
+  , testCase "Strings.t.sol: test_catchErrorReason" $
+      q "catchReason" [stringV "why"] w0 @?= Success [stringV "why"]
+  , testCase "Strings.t.sol: test_requireEvaluatesMessage" $
+      q "requireEvaluatesMessage" [] w0 @?= Reverted (RevertError "message evaluated")
+  , testCase "Strings.t.sol: test_indexedStringTopic" $ do
+      let (o, w1) = call alice t "tag" [stringV "abc", stringV "note"] w0
+      o @?= Success []
+      lastEvents w1 @?= [Event t "Tagged" [stringV "abc", stringV "note"]]
+  , testCase "Strings.t.sol: test_stringGetterOutOfRange" $
+      q "list" [uint 0] w0 @?= Reverted RevertEmpty
+  ]
+  where
+    (t, w0) = case deploy alice "StringTarget" [] (either (error . renderTypeError) id (newWorldFromSource [stringTarget])) of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query alice t f args
+
 -- * Vault (examples/Vault.sol; confirmados em ExamplesF3bVaultTest)
 
 vaultTests :: [TestTree]
@@ -1399,7 +1553,7 @@ walletProg =
           , ret (andE (var "ok") (var "again")) ]
       , fun "attempt" [("r", named "IRisky"), ("v", uint256)] [("", uint256)] Public Nonpayable
           [tryCall (var "r") "run" Nothing [var "v"] [(Just "out", uint256)] [ret (var "out")]
-             (Catch (Just [ret (lit 1)]) (Just (Just "code", [ret (var "code")])) (Just [ret (lit 0)]))] ]
+             (Catch (Just (Nothing, [ret (lit 1)])) (Just (Just "code", [ret (var "code")])) (Just [ret (lit 0)]))] ]
       Nothing
   ]
   where
@@ -1449,18 +1603,18 @@ callFacts =
       [ immutable Public (named "ICallee") "target" Nothing
       , stateVar Public uint256 "code" Nothing ]
       [ fun "tryError" [] [("", uint256)] External Nonpayable
-          [tryCall tgt "failDeep" Nothing [] [] [ret (lit 0)] noCatch {catchError = Just [ret (lit 1)]}]
+          [tryCall tgt "failDeep" Nothing [] [] [ret (lit 0)] noCatch {catchError = Just (Nothing, [ret (lit 1)])}]
       , fun "tryPanic" [] [("", uint256)] External Nonpayable
           [tryCall tgt "failPanic" Nothing [] [(Nothing, uint256)] [ret (lit 0)]
              noCatch {catchPanic = Just (Just "c", [st "code" =: var "c", ret (lit 2)])}]
       , fun "tryCustomAll" [] [("", uint256)] External Nonpayable
           [tryCall tgt "failCustom" Nothing [] [] [ret (lit 0)]
-             noCatch {catchError = Just [ret (lit 1)], catchAll = Just [ret (lit 3)]}]
+             noCatch {catchError = Just (Nothing, [ret (lit 1)]), catchAll = Just [ret (lit 3)]}]
       , fun "tryCustomRethrow" [] [("", uint256)] External Nonpayable
-          [tryCall tgt "failCustom" Nothing [] [] [ret (lit 0)] noCatch {catchError = Just [ret (lit 1)]}]
+          [tryCall tgt "failCustom" Nothing [] [] [ret (lit 0)] noCatch {catchError = Just (Nothing, [ret (lit 1)])}]
       , fun "tryEmpty" [] [("", uint256)] External Nonpayable
           [tryCall tgt "failEmpty" Nothing [] [] [ret (lit 0)]
-             noCatch {catchError = Just [ret (lit 1)], catchAll = Just [ret (lit 4)]}]
+             noCatch {catchError = Just (Nothing, [ret (lit 1)]), catchAll = Just [ret (lit 4)]}]
       , fun "trySuccessBlockReverts" [] [("", uint256)] External Nonpayable
           [tryCall tgt "ok" Nothing [lit 1] [(Nothing, uint256)] [revertMsg "in success block"]
              noCatch {catchAll = Just [ret (lit 9)]}]

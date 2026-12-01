@@ -24,6 +24,9 @@ contract Showcase {
     mapping(address => uint256) private credit;
     Mode public mode;
     bytes4 public tag = 0x0000000a;
+    string public constant NAME = "show";
+    string public label = "caf\xc3\xa9";
+    mapping(string => uint256) public byName;
 
     modifier atMost(uint256 v) {
         require(v <= LIMIT, "too big\x0a");
@@ -99,6 +102,15 @@ contract Showcase {
         note(k);
     }
 
+    function strings(string memory s) public returns (string memory r) {
+        label = s;
+        byName[s] = 1;
+        byName["key"] = 2;
+        tag = "ab";
+        require(byName[s] > 0, s);
+        r = NAME;
+    }
+
     function note(uint256 k) private {
         emit Done(k, mode);
     }
@@ -111,8 +123,8 @@ contract Showcase {
         to.call("");
         try r.run{value: 0}(1) returns (uint256 out) {
             emit Done(out, Mode.Off);
-        } catch Error(string memory) {
-            revert("error");
+        } catch Error(string memory reason) {
+            revert(reason);
         } catch Panic(uint256 code) {
             require(code != 0, Bad(code));
         } catch {}

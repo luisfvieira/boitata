@@ -40,7 +40,6 @@ import SolPbt.Core.Interp
   ( Env_var (..)
   , Ltarget (..)
   , Mutability (..)
-  , Rmsg (..)
   , Scontract (..)
   , Sctor_decl (..)
   , Senum_decl (..)
@@ -65,6 +64,7 @@ data Env = Env
   , envContracts :: Set.Set Ident       -- ^ contratos e interfaces do programa
   , envStructs :: Map.Map Ident [Ident] -- ^ structs do contrato e seus campos
   , envEnums :: Set.Set Ident
+  , envFuns :: Set.Set Ident            -- ^ funções do contrato
   , envPos :: Pos                       -- ^ posição do comando ou declaração atual
   }
 
@@ -114,7 +114,7 @@ declName x =
 lowerProgram :: Text -> [TopDecl] -> Either Diagnostic Sprogram
 lowerProgram src ds = evalStateT (runReaderT (mapM top ds) env0) 0
   where
-    env0 = Env src (Set.fromList [ctName c | TContract c <- ds]) Map.empty Set.empty (Pos 1 1)
+    env0 = Env src (Set.fromList [ctName c | TContract c <- ds]) Map.empty Set.empty Set.empty (Pos 1 1)
     top (TOther p what) = at p (pendingL what)
     top (TContract c) = lowerContract c
 
@@ -123,7 +123,8 @@ lowerContract (Contract p iface name ms) = at p $ do
   declName name
   let structs = Map.fromList [(n, map snd fs) | Member _ (MStruct n fs) <- ms]
       enums = Set.fromList [n | Member _ (MEnum n _) <- ms]
-  local (\e -> e {envStructs = structs, envEnums = enums}) $ do
+      funs = Set.fromList [n | Member _ (MFunction n _ _ _ _) <- ms]
+  local (\e -> e {envStructs = structs, envEnums = enums, envFuns = funs}) $ do
     sts <- sequence [at q (declName n >> MkSStruct n <$> mapM field fs) | Member q (MStruct n fs) <- ms]
     ens <- sequence [at q (declName n >> pure (MkSEnum n xs)) | Member q (MEnum n xs) <- ms]
     evs <- sequence [ at q (declName n >> MkSEvent n <$> mapM (\(t, ix) -> (,ix) <$> lowerTy t) ps)
@@ -210,7 +211,7 @@ lowerSpecial iface kind ps (FunAttrs vis mu mods) rs body = do
 lowerTy :: Ty -> L Sty
 lowerTy = \case
   TyElem t -> pure t
-  TyString -> pendingL "values of type `string`"
+  TyString -> pure SyString
   TyBytes -> outL "OUT-BYTES" "dynamic `bytes`"
   TyName [x] -> pure (SyNamed x)
   TyName _ -> pendingL "qualified names (`D.T`)"
@@ -228,10 +229,13 @@ lowerTy = \case
       | otherwise = syntaxL "arrays must have at least one element"
 
 -- | Tipo de uma local, de um parâmetro ou de um retorno: @memory@ é 'SyMem'.
+-- Uma @string@ ali é sempre @string memory@ (R-STRING-STORAGE, ADR 0031).
 located :: Ty -> Maybe Loc -> L Sty
 located t l = do
   when (l == Just LCalldata) $
     restrictL "R-CALLDATA" "the `calldata` location is not supported; use `memory`"
+  when (t == TyString && l == Just LStorage) $
+    restrictL "R-STRING-STORAGE" "there are no `string storage` pointers in MiniSol; use `string memory`"
   t' <- lowerTy t
   pure (if l == Just LMemory then SyMem t' else t')
 
@@ -252,7 +256,7 @@ lowerE = \case
   EBool b -> pure (SxBool b)
   ENum z -> pure (SxNum z)
   EHex z d -> pure (SxHex z d)
-  EStr _ -> pendingL "string values outside `require` and `revert` messages"
+  EStr s -> pure (SxStr s)
   EId x -> lowerName x
   EUn o e -> SxUn o <$> lowerE e
   EBin o a b -> SxBin o <$> lowerE a <*> lowerE b
@@ -495,21 +499,30 @@ lowerExprStmt :: Expr -> L Sstmt
 lowerExprStmt e = case e of
   ECall (EId "require") [] args -> do
     as <- positional args
+    funs <- asks envFuns
+    cts <- asks envContracts
+    -- @require(c, X(...))@: um erro customizado, a menos que @X@ seja uma
+    -- função do contrato (nomes de membros são distintos); @D.X(...)@ com @D@
+    -- um contrato é um erro qualificado.
+    let isError = \case
+          EId x -> not (x `Set.member` funs)
+          EMember (EId d) _ -> d `Set.member` cts
+          _ -> False
     case as of
-      [c] -> SsRequire <$> lowerE c <*> pure MNone
-      [c, EStr m] -> SsRequire <$> lowerE c <*> pure (MStr m)
-      [c, ECall er [] eargs] -> do
+      [c] -> SsRequire <$> lowerE c <*> pure Nothing
+      -- @require(c, E(...))@ com um erro do contrato; senão, a mensagem é uma
+      -- expressão @string@ (uma chamada que devolve @string@, por exemplo).
+      [c, ECall er [] eargs] | isError er -> do
         n <- simpleName "error" er
         SsRequireErr <$> lowerE c <*> pure n <*> (positional eargs >>= mapM lowerE)
-      [_, _] -> pendingL "`require` messages that are not string literals"
+      [c, m] -> SsRequire <$> lowerE c <*> (Just <$> lowerE m)
       _ -> syntaxL "`require` takes a condition and an optional message"
   ECall (EId "assert") [] args -> SsAssert <$> (positional args >>= one "`assert`" >>= lowerE)
   ECall (EId "revert") [] args -> do
     as <- positional args
     case as of
-      [] -> pure (SsRevert MNone)
-      [EStr m] -> pure (SsRevert (MStr m))
-      [_] -> pendingL "`revert` messages that are not string literals"
+      [] -> pure (SsRevert Nothing)
+      [m] -> SsRevert . Just <$> lowerE m
       _ -> syntaxL "`revert` takes an optional message"
   ECall (EMember a "call") opts args -> lowLevel LtNone a opts args
   ECall (EMember a "push") [] (Positional []) -> SsPush <$> lowerE a <*> pure Nothing
@@ -542,8 +555,9 @@ lowerTry call rets body cs = do
   when (length errs > 1 || length panics > 1 || length alls > 1) $
     syntaxL "each kind of `catch` clause appears at most once"
   cerr <- case errs of
-    [CatchError q (Just _) _] -> at q (pendingL "`catch Error(string memory x)` clauses with a name")
-    [CatchError q Nothing b] -> at q (Just <$> mapM lowerS b)
+    [CatchError q x b] -> at q $ do
+      mapM_ declName x
+      Just . (x,) <$> mapM lowerS b
     _ -> pure Nothing
   cpanic <- case panics of
     [CatchPanic q x b] -> at q $ do
@@ -585,7 +599,7 @@ jumps = go
       SsUnchecked ss -> many' ss
       SsIf _ a b -> go a `orP` go b
       SsTry _ _ _ _ _ body cerr cpanic call ->
-        many' (body <> concat cerr <> maybe [] snd cpanic <> concat call)
+        many' (body <> maybe [] snd cerr <> maybe [] snd cpanic <> concat call)
       _ -> (False, False)
     many' = foldr (orP . go) (False, False)
     orP (a, b) (c, d) = (a || c, b || d)
@@ -601,7 +615,8 @@ replaceJumps brk cont = go
       SsUnchecked ss -> SsUnchecked (map go ss)
       SsIf c a b -> SsIf c (go a) (go b)
       SsTry e0 f v as rs body cerr cpanic call ->
-        SsTry e0 f v as rs (map go body) (map go <$> cerr) (fmap (map go) <$> cpanic) (map go <$> call)
+        SsTry e0 f v as rs (map go body) (fmap (map go) <$> cerr) (fmap (map go) <$> cpanic)
+          (map go <$> call)
       s -> s
 
 -- | Um nome que não aparece no texto-fonte.

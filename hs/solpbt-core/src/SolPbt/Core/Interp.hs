@@ -16,7 +16,6 @@ module SolPbt.Core.Interp
   , E.Binop (..)
   , E.Mode (..)
   , E.Expr (..)
-  , E.Rmsg (..)
   , E.Ltarget (..)
   , E.Stmt (..)
   , E.Visibility (..)
@@ -138,8 +137,6 @@ deriving instance Eq E.Env_var
 deriving instance Show E.Env_var
 deriving instance Eq E.Expr
 deriving instance Show E.Expr
-deriving instance Eq E.Rmsg
-deriving instance Show E.Rmsg
 deriving instance Eq E.Ltarget
 deriving instance Show E.Ltarget
 deriving instance Eq E.Stmt

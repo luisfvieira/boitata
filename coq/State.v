@@ -267,6 +267,7 @@ Definition write_sv (sv : sval) (ks : list selector) (v : value) : option sval :
 Fixpoint clear_sv (sv : sval) : sval :=
   match sv with
   | SVal (VBool _) => SVal (VBool false)
+  | SVal (VStr _) => SVal (VStr EmptyString)
   | SVal _ => SVal (VInt 0)
   | SMap vt m => SMap vt m
   | SStruct fs => SStruct (map clear_sv fs)
@@ -610,7 +611,7 @@ Definition store (F : frame) (rho : locals) (ms : mstate) (l : place) (v : value
     de tipo valor, o padrão; e, se o tipo é referência em memória, um objeto
     novo zerado, sem alterar o antigo ([test_deleteMemory]). *)
 Definition clear_value (v : value) : value :=
-  match v with VBool _ => VBool false | _ => VInt 0 end.
+  match v with VBool _ => VBool false | VStr _ => VStr EmptyString | _ => VInt 0 end.
 
 (** O valor que [delete] grava no lugar do valor antigo [v]. *)
 Definition cleared (h : heap) (v : value) : option (value * heap) :=
@@ -1210,7 +1211,8 @@ Definition dec (t : ty) (w : Z) : option value :=
 
 (** [trad(τ_o, d, τ_d)]: o valor profundo [d], produzido com o tipo [to],
     traduzido para o tipo esperado [td]. Tipos valor passam por [enc] e
-    [dec]; tipos referência exigem a mesma forma (arrays fixos do mesmo
+    [dec]; uma string passa como está (o decodificador ABI não valida
+    UTF-8); tipos referência exigem a mesma forma (arrays fixos do mesmo
     comprimento, structs com o mesmo número de campos) e são traduzidos
     componente a componente. [TMem] não importa. *)
 Definition unmem (t : ty) : ty := match t with TMem t1 => t1 | _ => t end.
@@ -1262,8 +1264,9 @@ Fixpoint trad (td to : ty) (d : dval) {struct td} : option dval :=
         end
       else None
   | TMem t1, _, _ => trad t1 to d
+  | TString, TString, DVal (VStr s) => Some (DVal (VStr s))
   | _, o, DVal v =>
-      if is_value_type td && is_value_type o then
+      if is_word td && is_word o then
         match dec td (enc o v) with Some v' => Some (DVal v') | None => None end
       else None
   | _, _, _ => None
@@ -1365,14 +1368,17 @@ Fixpoint bind_opt (rho : locals) (xs : list (option ident)) (vs : list value) : 
   end.
 
 (** A cláusula de [catch] para os dados [e] (seção "[try]/[catch]"):
-    [Error] para [Error(string)], [Panic] para [Panic(n)] (com o código ligado),
+    [Error] para [Error(string)] (com a mensagem ligada), [Panic] para
+    [Panic(n)] (com o código ligado),
     senão a cláusula geral; sem cláusula, o [try] relança os dados. Os códigos
     de [Panic] são constantes menores que 256: tomar o resto por [2^256] não
     os altera e mantém o valor ligado em [uint256]. *)
-Definition catch_sel (cerr : option (list stmt)) (cpanic : option (option ident * list stmt))
+Definition catch_sel (cerr : option (option ident * list stmt))
+    (cpanic : option (option ident * list stmt))
     (call : option (list stmt)) (rho : locals) (e : revdata) : option (locals * list stmt) :=
   match e, cerr, cpanic with
-  | RError _, Some b, _ => Some (rho, b)
+  | RError m, Some (x, b), _ =>
+      Some (match x with Some y => SMap.set rho y (VStr m) | None => rho end, b)
   | RPanic n, _, Some (x, b) =>
       Some (match x with Some y => SMap.set rho y (VInt (n mod 2 ^ 256)) | None => rho end, b)
   | _, _, _ => match call with Some b => Some (rho, b) | None => None end

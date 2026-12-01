@@ -73,11 +73,22 @@ encode t d = case (t, d) of
   (TDArray et, DArr xs) -> (word (toInteger (length xs)) <>) <$> encodeTuple (map (const et) xs) xs
   (TArray et n, DArr xs) | toInteger (length xs) == n -> encodeTuple (map (const et) xs) xs
   (TStruct _ fs, DTup xs) | length fs == length xs -> encodeTuple fs xs
+  (TString, DVal (VStr x)) -> Just (word (toInteger (length bs)) <> padded bs)
+    where bs = strBytes x
   _ -> Nothing
+
+-- | Os bytes de uma string (um 'Char' por byte, ADR 0031).
+strBytes :: String -> [Word8]
+strBytes = map (fromIntegral . ord)
+
+-- | Completa com zeros até um múltiplo de 32 bytes.
+padded :: [Word8] -> [Word8]
+padded bs = bs <> replicate ((32 - length bs `mod` 32) `mod` 32) 0
 
 dynamic :: Ty -> Bool
 dynamic t = case t of
   TMem t' -> dynamic t'
+  TString -> True
   TDArray _ -> True
   TArray et _ -> dynamic et
   TStruct _ fs -> any dynamic fs
@@ -96,22 +107,12 @@ staticLen t = case t of
   _ -> 32
 
 -- | A codificação de um único argumento @string@ (a mensagem de
--- @Error(string)@), em UTF-8.
+-- @Error(string)@). A string já são os bytes (UTF-8 nos literais), um 'Char'
+-- por byte: codificá-la de novo em UTF-8 duplicaria os bytes acima de 0x7f.
 abiEncodeString :: String -> [Word8]
-abiEncodeString s = word 32 <> word (toInteger (length bs)) <> bs <> replicate pad 0
+abiEncodeString s = word 32 <> word (toInteger (length bs)) <> padded bs
   where
-    bs = concatMap utf8 s
-    pad = (32 - length bs `mod` 32) `mod` 32
-
-utf8 :: Char -> [Word8]
-utf8 c
-  | n < 0x80 = [fromIntegral n]
-  | n < 0x800 = [fromIntegral (0xc0 + n `shiftR` 6), cont n]
-  | n < 0x10000 = [fromIntegral (0xe0 + n `shiftR` 12), cont (n `shiftR` 6), cont n]
-  | otherwise = [fromIntegral (0xf0 + n `shiftR` 18), cont (n `shiftR` 12), cont (n `shiftR` 6), cont n]
-  where
-    n = ord c
-    cont x = fromIntegral (0x80 + x .&. 0x3f)
+    bs = strBytes s
 
 -- | Os dados de revert de um resultado do interpretador.
 revertData :: Revert -> Maybe ExpectedData
@@ -156,6 +157,7 @@ parseSignature sig = case break (== '(') sig of
     baseTy b = case b of
       "bool" -> Just TBool
       "address" -> Just TAddress
+      "string" -> Just TString
       '(' : inner -> TStruct "" <$> tyList (init inner)
       _ | Just n <- sized "uint" b -> Just (TUint n)
         | Just n <- sized "int" b -> Just (TInt n)
@@ -181,6 +183,7 @@ canonicalType t = case t of
   TInt n -> Just ("int" <> show n)
   TBytes m -> Just ("bytes" <> show m)
   TAddress -> Just "address"
+  TString -> Just "string"
   TAddrPay -> Just "address"
   TContract _ -> Just "address"
   TEnum _ _ -> Just "uint8"
@@ -205,7 +208,9 @@ data Topic
 -- @indexed@) e os dados (os outros argumentos, codificados juntos).
 -- Um argumento @indexed@ de tipo referência vira o keccak256 da codificação
 -- \"in place\" da especificação da ABI: os elementos e campos em sequência,
--- cada um em 32 bytes, sem comprimentos.
+-- cada um em 32 bytes, sem comprimentos; uma @string@ indexada, o keccak256
+-- dos seus bytes, e uma @string@ dentro de um array ou struct, os bytes
+-- completados até um múltiplo de 32.
 eventEncoding :: String -> [(Ty, Bool)] -> [Dval] -> Maybe (String, [Topic], [Word8])
 eventEncoding name ps ds
   | length ps /= length ds = Nothing
@@ -220,10 +225,12 @@ eventEncoding name ps ds
     sepBy [x] = x
     sepBy (x : xs) = x <> "," <> sepBy xs
     topic t d
+      | TString <- t, DVal (VStr x) <- d = Just (TopicHash (strBytes x))
       | reference t = TopicHash <$> inPlace t d
       | otherwise = TopicWord <$> encode t d
     reference t = case t of
       TMem t' -> reference t'
+      TString -> True
       TArray _ _ -> True
       TDArray _ -> True
       TStruct _ _ -> True
@@ -233,4 +240,5 @@ eventEncoding name ps ds
       (TArray et _, DArr xs) -> concat <$> traverse (inPlace et) xs
       (TDArray et, DArr xs) -> concat <$> traverse (inPlace et) xs
       (TStruct _ fs, DTup xs) | length fs == length xs -> concat <$> sequence (zipWith inPlace fs xs)
+      (TString, DVal (VStr x)) -> Just (padded (strBytes x))
       _ -> encode t d

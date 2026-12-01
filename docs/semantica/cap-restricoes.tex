@@ -132,14 +132,15 @@ identificador & restrição (e motivo) \\
 \rdef{R-PUSH} & \texttt{push}/\texttt{pop} só como comandos; o valor de \texttt{push()} não é usado. \\
 \rdef{R-NAMED-ARGS} & Argumentos nomeados só em construtores de struct. \\
 \rdef{R-PAYABLE-CONTRACT} & \texttt{payable(c)} com \texttt{c} contrato não é aceito; use \texttt{payable(address(c))}. \\
-\rdef{R-STRING} & \texttt{string} é opaca: sem \texttt{bytes(s)}, \texttt{string.concat}, indexação ou comprimento. \\
+\rdef{R-STRING} & \texttt{string} é opaca: sem \texttt{bytes(s)}, \texttt{string(\dots)}, \texttt{string.concat}, indexação, comprimento ou comparação (o \texttt{solc} rejeita \texttt{==}: \texttt{type/string-equality}). \\
+\rdef{R-STRING-STORAGE} & Sem ponteiros \texttt{string storage}: uma local, um parâmetro ou um retorno \texttt{string} é \texttt{string memory} (\texttt{restrict/string-storage-pointer}, \texttt{restrict/string-storage-param}). O \texttt{solc} aceita. Sem esses ponteiros, e como uma string não muda depois de criada, ler uma string em storage pode dar o próprio valor, e a forma anotada trata \texttt{string} como tipo valor (ADR~0031). \\
 \rdef{R-LITERAL} & Valores de literais e de expressões literais (inclusive intermediários) são inteiros com $|z| < 2^{512}$; o \texttt{solc} admite racionais intermediários. \\
 \rdef{R-ARRAY-LITERAL} & Sem literais de array (\texttt{[1, 2, 3]}). \\
 \rdef{R-ADDRESS-LITERAL} & Sem literais de endereço (hexadecimais de 39 a 41 dígitos; T-Hex exige $d \notin \{39, 40, 41\}$). \\
 \rdef{R-HEX-STRING} & Sem literais \texttt{hex"\dots"}. \\
 \rdef{R-ARRAY-COPY} & Cópias e atribuições entre arrays exigem tipos idênticos. \\
 \rdef{R-STRUCT-ARRAY-COPY} & Sem cópia de memory para storage (atribuição, \texttt{push}, inicializador) de um tipo que contém array de structs. O gerador legado não implementa essa cópia (``not supported in legacy''); só o via-IR aceita, o que violaria P1. Rejeita também \texttt{S[][]}, que o legado aceita: a regra simples é conservadora. \\
-\rdef{R-TERNARY-REF} & Os ramos do condicional têm tipo valor. \\
+\rdef{R-TERNARY-REF} & Os ramos do condicional têm tipo valor, o que exclui \texttt{string} (\texttt{restrict/ternary-string}). \\
 \rdef{R-CONST-EVAL} & Na avaliação das divisões cujos operandos são constantes (seção~\ref{sec:decls}), toda constante é avaliada, mesmo com conversão explícita ou \texttt{?:} no inicializador, que o \texttt{solc} não avalia (\texttt{restrict/constant-conversion-divisor}), e a própria divisão precisa caber no tipo, o que o \texttt{solc} não confere: \texttt{M / -1} com \texttt{M : int8 = -128} (\texttt{restrict/constant-division-overflow}). Com a regra simples, a avaliação é a mesma em todos os operadores. A avaliação das partes de uma divisão (subexpressões do dividendo e do divisor) segue a do \texttt{solc}. \\
 \rdef{R-IMMUT-PURE} & Ler uma imutável é sempre \kw{view}. O \texttt{solc} aceita a leitura em função \kw{pure} quando o inicializador da imutável é um literal, mesmo que o construtor a reatribua (\texttt{restrict/immutable-literal-pure}). \\
 \rdef{R-CATCH-BYTES} & Sem \texttt{catch (bytes memory d)} (exigiria codificação ABI dos dados de revert). \\
@@ -148,6 +149,6 @@ identificador & restrição (e motivo) \\
 \rdef{R-EVENT-ANON} & Sem eventos \kw{anonymous}. \\
 \rdef{R-PRAGMA} & Só \texttt{pragma solidity \dots;} e \texttt{pragma abicoder v2;}. \\
 \rdef{R-INTERFACE-RECEIVE} & Interfaces não declaram \texttt{receive} nem \texttt{fallback}. \\
-\rdef{R-KECCAK-VALUE} & Os argumentos de \texttt{abi.encode} e \texttt{abi.encodePacked} dentro de \texttt{keccak256} têm tipo valor (ADR~0026). O \texttt{solc} aceita structs e arrays com o ABI coder v2 (\texttt{restrict/keccak-reference-arg}), cuja codificação (cabeça e cauda) fica para quando o MiniSol tiver \texttt{bytes}. \\
+\rdef{R-KECCAK-VALUE} & Os argumentos de \texttt{abi.encode} e \texttt{abi.encodePacked} dentro de \texttt{keccak256} têm tipo valor (ADR~0026), o que exclui \texttt{string} (\texttt{restrict/keccak-string}). O \texttt{solc} aceita strings, structs e arrays com o ABI coder v2 (\texttt{restrict/keccak-reference-arg}), cuja codificação (cabeça e cauda) fica para quando o MiniSol tiver \texttt{bytes}. \\
 \bottomrule
 \end{longtable}

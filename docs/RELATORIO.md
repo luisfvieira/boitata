@@ -32,19 +32,19 @@ O projeto atualizou a proposta para o ecossistema atual. As decisões estão no
 
 | Componente | Onde | Tamanho | Como é conferido |
 |---|---|---|---|
-| Especificação do MiniSol: sintaxe, tipos, restrições e semântica operacional | [`docs/semantica/`](semantica/minisol.tex) | 3 040 linhas de LaTeX | Corpus de 255 casos no `solc` 0.8.39; 199 testes de execução no EVM, nos dois geradores |
-| Formalização: sintaxe, tipagem, type checker, elaboração, semântica relacional, interpretador, Keccak-256 e teoremas | [`coq/`](../coq/) | 15 850 linhas de Rocq, 330 teoremas e lemas | `make -C coq`, sem `Admitted` e sem axiomas; QuickChick |
-| Núcleo extraído e API de execução | [`hs/solpbt-core`](../hs/solpbt-core/) | 17 733 linhas extraídas e 5 089 escritas | 231 testes; benchmark com piso no CI |
-| EDSL tipada | [`hs/solpbt-edsl`](../hs/solpbt-edsl/) | 6 645 linhas | 19 testes; 35 programas mal tipados que não compilam |
-| Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 550 linhas | 336 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
-| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 801 linhas | 113 testes; contraexemplos exportados conferidos no EVM |
+| Especificação do MiniSol: sintaxe, tipos, restrições e semântica operacional | [`docs/semantica/`](semantica/minisol.tex) | 3 069 linhas de LaTeX | Corpus de 264 casos no `solc` 0.8.39; 218 testes de execução no EVM, nos dois geradores |
+| Formalização: sintaxe, tipagem, type checker, elaboração, semântica relacional, interpretador, Keccak-256 e teoremas | [`coq/`](../coq/) | 16 219 linhas de Rocq, 336 teoremas e lemas | `make -C coq`, sem `Admitted` e sem axiomas; QuickChick |
+| Núcleo extraído e API de execução | [`hs/solpbt-core`](../hs/solpbt-core/) | 18 411 linhas extraídas e 5 381 escritas | 250 testes; benchmark com piso no CI |
+| EDSL tipada | [`hs/solpbt-edsl`](../hs/solpbt-edsl/) | 7 004 linhas | 19 testes; 40 programas mal tipados que não compilam |
+| Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 611 linhas | 348 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
+| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 896 linhas | 116 testes; contraexemplos exportados conferidos no EVM |
 | Teste diferencial | [`hs/solpbt-difftest`](../hs/solpbt-difftest/) | 256 linhas | 300 programas novos a cada execução do CI, nos dois geradores |
 | Linha de comando e GitHub Action | [`hs/solpbt-cli`](../hs/solpbt-cli/), [`action.yml`](../action.yml) | 1 055 linhas | 26 testes (golden dos exemplos e dos estudos de caso) |
 | Estudos de caso | [`case-studies/`](../case-studies/) | 3 estudos, 11 variantes | Golden da CLI; contraexemplos exportados no EVM |
 | Experimentos | [`hs/solpbt-experiments`](../hs/solpbt-experiments/), [`experiments/`](../experiments/) | 980 linhas | 4 testes; 1 472 execuções registradas |
 | Tutorial | [`docs/tutorial/`](tutorial/), [`hs/solpbt-tutorial`](../hs/solpbt-tutorial/) | 2 partes | 12 testes: o exemplo, a saída da CLI e os trechos dos textos |
 
-Ao todo, `cabal test all` roda 742 testes Haskell. O CI roda também:
+Ao todo, `cabal test all` roda 776 testes Haskell. O CI roda também:
 - as provas e a extração;
 - os testes QuickChick;
 - o corpus e os testes de execução no `solc` e no EVM;
@@ -204,7 +204,8 @@ no ADR 0029, com o caminho descrito.
 - **Contraexemplos reproduzíveis.** A semente reproduz a execução. O contraexemplo vira um teste
   Foundry que importa o arquivo do usuário e falha enquanto o defeito existir.
 - **CI.** Uma GitHub Action roda a CLI, escreve o resumo e envia os contraexemplos. Ela baixa o
-  binário da release, e a primeira release (`v0.1.0`) ainda não foi publicada.
+  binário da release. A primeira release (`v0.1.0`) foi publicada em 1º de dezembro de 2026, mas o
+  repositório ainda é privado, então a Action só baixa o binário quando ele for público.
 - **Haskell.** A EDSL recusa na compilação Haskell os programas que o type checker extraído
   recusaria: tipos, permissões, efeitos e escopo. A API dá invariantes sobre o estado inteiro e
   roteiros de preparo.
@@ -212,8 +213,9 @@ no ADR 0029, com o caminho descrito.
 
 ## 8. Limites e ameaças à validade
 
-- **O escopo é o MiniSol.** Herança, `import`, bibliotecas, `assembly`, `new`, `delegatecall` e
-  valores `string` no núcleo ficam de fora. Um contrato real costuma usar algum deles, então o
+- **O escopo é o MiniSol.** Herança, `import`, bibliotecas, `assembly`, `new` e `delegatecall`
+  ficam de fora, e tuplas e declarações de nível de arquivo ainda não estão no núcleo (F13b e
+  F13c). Um contrato real costuma usar algum deles, então o
   solpbt não roda a maior parte do código publicado sem adaptação. Os estudos de caso foram
   escritos para o MiniSol. As outras ferramentas rodam o EVM e não têm esse limite.
 - **Os estudos são pequenos e foram escritos pelo autor.** Os defeitos plantados são conhecidos e
@@ -249,8 +251,10 @@ de uso no dia a dia é o MiniSol, não o motor.
 
 ## 10. Trabalho futuro
 
-- **Ampliar o núcleo.** Valores `string` e tuplas na forma concreta de Rocq, as pendências da
-  seção "Cobertura" da especificação, e depois herança (seção 8 do plano).
+- **Ampliar o núcleo.** A F13 completa o MiniSol no núcleo em incrementos: `string` já entrou
+  (F13a, ADR 0031); faltam tuplas, declarações de nível de arquivo e tamanhos de array dados por
+  constante (as pendências da seção "Cobertura" da especificação). Depois, herança (seção 8 do
+  plano).
 - **Um backend EVM**, por exemplo via hevm, para rodar contratos fora do MiniSol com o mesmo
   motor, com o interpretador formal como oráculo no subconjunto.
 - **No motor:**
@@ -260,4 +264,4 @@ de uso no dia a dia é o MiniSol, não o motor.
   - geração guiada por cobertura, que deu vantagem ao Foundry em defeitos de vários passos.
 - **Propriedades funcionais nos estudos de caso** e uma nova rodada dos experimentos (ADR 0029).
 - **Provas que faltam:** a conservação de ether e a independência da ordem de avaliação.
-- **A primeira release**, para a GitHub Action funcionar sem compilar o projeto.
+- **Abrir o repositório**, para a GitHub Action baixar o binário da release `v0.1.0`.

@@ -104,6 +104,8 @@ module SolPbt.EDSL.Exp
   , erErr
   , erTy
   , erTys
+  , erLocTy
+  , erLocTys
   , erInfo
   , eraseE
   , eraseP
@@ -115,6 +117,7 @@ import qualified Prelude as P
 
 import Data.Kind (Type)
 import Data.Proxy (Proxy (..))
+import Data.String (IsString (..))
 import Data.Type.Bool (type (&&), type (||))
 import Data.Type.Equality (type (==))
 import GHC.Records (HasField (..))
@@ -141,7 +144,7 @@ data BinOp a b r where
   Pow :: (IntType a, UIntType b) => BinOp a b a
   Shift :: (IntOrBytes a, UIntType b) => ShiftOp -> BinOp a b a
   Bit :: IntOrBytes a => BitOp -> BinOp a a a
-  Eqv :: CmpOp -> BinOp a a Bool
+  Eqv :: WordType a => CmpOp -> BinOp a a Bool
   Ord :: OrderedType a => CmpOp -> BinOp a a Bool
 
 -- | Variáveis do ambiente, com o efeito e o tipo.
@@ -240,7 +243,7 @@ data Exp (ctr :: Type) (e :: Eff) (l :: Lv) (t :: Type) where
        -> Exp ctr (Join e1 e2) 'R r
   EAnd :: Exp ctr e1 l1 Bool -> Exp ctr e2 l2 Bool -> Exp ctr (Join e1 e2) 'R Bool
   EOr :: Exp ctr e1 l1 Bool -> Exp ctr e2 l2 Bool -> Exp ctr (Join e1 e2) 'R Bool
-  ECond :: ValueType t => Exp ctr e0 l0 Bool -> Exp ctr e1 l1 t -> Exp ctr e2 l2 t
+  ECond :: (ValueType t, WordType t) => Exp ctr e0 l0 Bool -> Exp ctr e1 l1 t -> Exp ctr e2 l2 t
         -> Exp ctr (Join e0 (Join e1 e2)) 'R t
   EConv :: (ValueType a, ValueType b, ConvOk a b) => Exp ctr e l a -> Exp ctr e 'R b
   EPayable :: Exp ctr e l Address -> Exp ctr (Join e PureE) 'R AddressPayable
@@ -280,6 +283,10 @@ instance (e ~ LitEff t, l ~ 'R, ValueType t) => Num (Exp ctr e l t) where
   _ * _ = EBad "use o * da EDSL (esconda o do Prelude)"
   abs _ = EBad "abs não existe em Solidity"
   signum _ = EBad "signum não existe em Solidity"
+
+-- | Literais de string (com @OverloadedStrings@): @"texto" :: Exp ctr e l Str@.
+instance (e ~ ConstE, l ~ 'R) => IsString (Exp ctr e l Str) where
+  fromString = ELit . Str
 
 -- * Argumentos
 
@@ -337,13 +344,13 @@ class KeccakArgs ctr tup where
 class KeccakArg ctr a where
   eraseKeccak1 :: a -> Er Sexpr
 
-instance (a ~ Exp ctr e l t, ValueType t) => KeccakArg ctr a where
+instance (a ~ Exp ctr e l t, ValueType t, WordType t) => KeccakArg ctr a where
   eraseKeccak1 = eraseE
 
 instance KeccakArgs ctr () where
   eraseKeccak () = pure []
 
-instance (c ~ ctr, ValueType t) => KeccakArgs ctr (Exp c e l t) where
+instance (c ~ ctr, ValueType t, WordType t) => KeccakArgs ctr (Exp c e l t) where
   eraseKeccak x = (: []) <$> eraseE x
 
 instance (KeccakArg ctr a, KeccakArg ctr b) => KeccakArgs ctr (a, b) where
@@ -490,7 +497,7 @@ shl, shr :: (IntOrBytes t, UIntType u, ValueType t, ValueType u) => Exp ctr e1 l
 shl = EBin (Shift OShl)
 shr = EBin (Shift OShr)
 
-(==), (/=) :: ValueType t => Exp ctr e1 l1 t -> Exp ctr e2 l2 t -> Exp ctr (Join e1 e2) 'R Bool
+(==), (/=) :: (ValueType t, WordType t) => Exp ctr e1 l1 t -> Exp ctr e2 l2 t -> Exp ctr (Join e1 e2) 'R Bool
 (==) = EBin (Eqv OEq)
 (/=) = EBin (Eqv ONe)
 
@@ -508,8 +515,8 @@ shr = EBin (Shift OShr)
 not :: Exp ctr e l Bool -> Exp ctr e 'R Bool
 not = EUn Not
 
--- | @c ? a : b@ (só tipos valor).
-cond :: ValueType t => Exp ctr e0 l0 Bool -> Exp ctr e1 l1 t -> Exp ctr e2 l2 t
+-- | @c ? a : b@ (só tipos valor, sem 'Str': R-TERNARY-REF).
+cond :: (ValueType t, WordType t) => Exp ctr e0 l0 Bool -> Exp ctr e1 l1 t -> Exp ctr e2 l2 t
      -> Exp ctr (Join e0 (Join e1 e2)) 'R t
 cond = ECond
 
@@ -628,6 +635,13 @@ erTy p = erInfo (tyDecls p []) >> pure (solTy p)
 
 erTys :: forall ts. SolTypes ts => Proxy ts -> Er [Sty]
 erTys p = erInfo (tysDecls p []) >> pure (solTys p)
+
+-- | O tipo numa local, num parâmetro ou num retorno ('solLocTy').
+erLocTy :: forall t. SolType t => Proxy t -> Er Sty
+erLocTy p = erInfo (tyDecls p []) >> pure (solLocTy p)
+
+erLocTys :: forall ts. SolTypes ts => Proxy ts -> Er [Sty]
+erLocTys p = erInfo (tysDecls p []) >> pure (solLocTys p)
 
 -- | O resultado da tradução de uma subexpressão: a forma concreta e o que a
 -- elaboração faria com ela.

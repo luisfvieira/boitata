@@ -38,6 +38,7 @@ import Data.Word (Word8)
 import qualified Data.Text as T
 import Numeric (showHex)
 import SolPbt.Core.Interp (Scontract (..), Svar_decl (..))
+import SolPbt.Core.Utf8 (decodeUtf8, renderStringLit)
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Abi
@@ -144,7 +145,9 @@ getterProbes w targets actors xs =
       TInt n -> [DVal (VInt z) | z <- nub ([0, 1, -1] <> used), z < 2 ^ (n - 1)]
       TBytes m -> [DVal (VInt z) | z <- [0, 1], z < 2 ^ (8 * m)]
       TEnum _ k -> [DVal (VInt z) | z <- [0 .. min 1 (k - 1)]]
+      TString -> map (DVal . VStr) ("" : take 3 strs)
       _ -> []
+    strs = nub [x | StepCall cl <- xs, DVal (VStr x) <- callArgs cl, not (null x)]
     addrs = map (DVal . VInt) (nub (actors <> targets))
 
 -- | O arquivo do teste: cabeçalho, @import@s ou o programa impresso, a
@@ -358,6 +361,9 @@ solArg ctx cn t d = case (t, d) of
   (TAddrPay, DVal (VInt a)) -> Just ("payable(" <> addrExpr ctx a <> ")")
   (TContract k, DVal (VInt a)) -> Just (instanceExpr ctx k a)
   (TEnum e _, DVal (VInt z)) -> Just (cn <> "." <> e <> "(" <> show z <> ")")
+  -- Um literal só converte para @string@ se for UTF-8 válido; os demais bytes
+  -- vão nos dados codificados.
+  (TString, DVal (VStr x)) | Just _ <- decodeUtf8 x -> Just (renderStringLit x)
   _ -> Nothing
 
 -- | Os dados de uma chamada à função @f@ do contrato @cn@. Um getter não é

@@ -38,21 +38,16 @@ pendingCases =
   [ ("accept/01-arithmetic.sol", "tuple")
   , ("accept/02-integer-types.sol", "tuple")
   , ("accept/03-addresses.sol", "tuple")
-  , ("accept/04-fixed-bytes.sol", "string values")
+  , ("accept/04-fixed-bytes.sol", "tuple")
   , ("accept/08-enums.sol", "tuple")
-  , ("accept/09-state-variables.sol", "`string`")
+  , ("accept/09-state-variables.sol", "tuple")
   , ("accept/13-errors.sol", "file-level errors")
   , ("accept/15-events.sol", "file-level events")
   , ("accept/16-environment.sol", "tuple")
-  , ("accept/19-try-catch.sol", "`string`")
   , ("accept/21-tuples.sol", "tuple")
-  , ("accept/22-strings.sol", "`string`")
   , ("accept/24-literals.sol", "tuple")
   , ("accept/30-abi.sol", "tuple")
-  , ("examples/MyToken.sol", "`string`")
   , ("type/array-length-too-large.sol", "array lengths")
-  , ("type/immutable-reference-type.sol", "`string`")
-  , ("type/string-equality.sol", "`string`")
   ]
 
 -- | Restrições e recursos que só o parser confere (a elaboração não os vê).

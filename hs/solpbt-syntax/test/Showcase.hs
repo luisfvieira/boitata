@@ -2,7 +2,9 @@
 -- EDSL não têm: @receive@ e @fallback@, as três formas da chamada de baixo
 -- nível, @try@ com todas as cláusulas, o @else@ pendente, corpos sem bloco,
 -- escapes em strings, ponteiros de storage, arrays em memória, @unchecked@,
--- @while@ com @break@ e @continue@, constantes e precedência. O golden é
+-- @while@ com @break@ e @continue@, constantes, precedência e @string@
+-- (variáveis, chave de mapeamento, literal em @bytesM@, mensagem e
+-- @catch Error@ com nome, ADR 0031). O golden é
 -- @test/golden/Showcase.sol@; o programa passa na elaboração extraída.
 module Showcase (showcase) where
 
@@ -43,6 +45,9 @@ showcaseC = MkSContract "Showcase"
   , MkSVar "credit" (SyMapping SyAddress u256) Private Nothing VkVar
   , MkSVar "mode" (SyNamed "Mode") Public Nothing VkVar
   , MkSVar "tag" (SyBytes 4) Public (Just (SxHex 0x0a 8)) VkVar
+  , MkSVar "NAME" SyString Public (Just (SxStr "show")) VkConst
+  , MkSVar "label" SyString Public (Just (SxStr "caf\xc3\xa9")) VkVar
+  , MkSVar "byName" (SyMapping SyString u256) Public Nothing VkVar
   ]
   [ fun "precedence" [("x", u256), ("y", u256)] [("r", u256)] Public Pure
       [ set "r" (bin BMul (bin BAdd (v "x") (v "y")) (bin BExp (n 2) (bin BExp (n 3) (n 1))))
@@ -69,7 +74,7 @@ showcaseC = MkSContract "Showcase"
           , SsIf (bin BGt (v "r") (n 100)) SsBreak (SsBlock [])
           , SsIf (bin BLt (v "r") (n 50)) SsContinue (SsBlock [])
           , SsBreak ])
-      , SsRequire (bin BLt (v "r") (n 1000)) (MStr "tab\there, \"quoted\" and \\ backslash")
+      , SsRequire (bin BLt (v "r") (n 1000)) (Just (SxStr "tab\there, \"quoted\" and \\ backslash"))
       , SsAssert (bin BNe (v "r") (n 7))
       ]
   , MkSFun "store" [("k", u256)] [] Public Nonpayable
@@ -86,16 +91,24 @@ showcaseC = MkSContract "Showcase"
       , SsCall "note" [v "k"]
       ]
       [("atMost", [v "k"])]
+  , fun "strings" [("s", SyMem SyString)] [("r", SyMem SyString)] Public Nonpayable
+      [ SsAssign (v "label") (v "s")
+      , SsAssign (SxIndex (v "byName") (v "s")) (n 1)
+      , SsAssign (SxIndex (v "byName") (SxStr "key")) (n 2)
+      , SsAssign (v "tag") (SxStr "ab")
+      , SsRequire (bin BGt (SxIndex (v "byName") (v "s")) (n 0)) (Just (v "s"))
+      , set "r" (v "NAME")
+      ]
   , fun "note" [("k", u256)] [] Private Nonpayable
       [SsEmit "Done" [v "k", v "mode"]]
   , fun "calls" [("r", SyNamed "IRunner"), ("to", SyAddrPay)] [] Public Payable
       [ SsLow (LtDecl "ok") (v "to") (Just (n 1))
-      , SsIf (SxUn UNot (v "ok")) (SsRevert MNone) (SsBlock [])
+      , SsIf (SxUn UNot (v "ok")) (SsRevert Nothing) (SsBlock [])
       , SsLow (LtSet "ok") (v "to") Nothing
       , SsLow LtNone (v "to") Nothing
       , SsTry (v "r") "run" (Just (n 0)) [n 1] [(Just "out", u256)]
           [SsEmit "Done" [v "out", SxEnumVal "Mode" "Off"]]
-          (Just [SsRevert (MStr "error")])
+          (Just (Just "reason", [SsRevert (Just (v "reason"))]))
           (Just (Just "code", [SsRequireErr (bin BNe (v "code") (n 0)) "Bad" [v "code"]]))
           (Just [])
       , SsExt (v "r") "run" Nothing [SxBalance (SxEnv EvThis)]
@@ -105,7 +118,7 @@ showcaseC = MkSContract "Showcase"
   [MkSEvent "Done" [(u256, True), (SyNamed "Mode", False)]]
   [MkSError "Bad" [u256]]
   [MkSMod "atMost" [("v", u256)]
-    [SsRequire (bin BLe (v "v") (v "LIMIT")) (MStr "too big\n"), SsPlaceholder]]
+    [SsRequire (bin BLe (v "v") (v "LIMIT")) (Just (SxStr "too big\n")), SsPlaceholder]]
   False
   (Just (MkSFun "" [] [] External Payable
     [SsOpAssign BAdd (SxIndex (v "credit") (SxEnv EvSender)) (SxEnv EvValue)] []))

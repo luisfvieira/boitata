@@ -47,6 +47,13 @@
     F11a (ADR 0026): [keccak256] sobre a codificação ABI de tipos valor
     ([EKeccak]).
 
+    F13a (ADR 0031): [string] ([TString], valores [VStr]). Na forma anotada,
+    [string] é um tipo valor imutável: uma local [string memory] e uma
+    variável de estado [string] têm o mesmo tipo [TString], o valor é a
+    própria sequência de bytes, e a cópia e o compartilhamento coincidem. As
+    mensagens de [require] e [revert] são expressões [string], e a cláusula
+    [catch Error(string memory x)] pode ligar a mensagem.
+
     ADR 0027: a atribuição composta [lv op= e] ([SOpAssign]) avalia [e]
     antes do lugar, como os dois geradores do solc. *)
 
@@ -64,6 +71,7 @@ Inductive ty : Type :=
 | TBytes (m : Z)           (** [bytesM]; bem formado se [M ∈ {1, ..., 32}] *)
 | TAddress
 | TAddrPay                 (** [address payable] *)
+| TString                  (** [string]: tipo valor imutável na forma anotada (ADR 0031) *)
 | TContract (d : ident)    (** contrato ou interface [D]; o valor é um endereço *)
 | TMapping (k v : ty)      (** só em storage; [k] é tipo valor *)
 | TEnum (e : ident) (n : Z)            (** enum [E] com [n] membros (tipo valor) *)
@@ -82,6 +90,7 @@ Section TyInd.
   Hypothesis HBytes : forall m, P (TBytes m).
   Hypothesis HAddress : P TAddress.
   Hypothesis HAddrPay : P TAddrPay.
+  Hypothesis HString : P TString.
   Hypothesis HContract : forall dname, P (TContract dname).
   Hypothesis HMapping : forall k v, P k -> P v -> P (TMapping k v).
   Hypothesis HEnum : forall e n, P (TEnum e n).
@@ -98,6 +107,7 @@ Section TyInd.
     | TBytes m => HBytes m
     | TAddress => HAddress
     | TAddrPay => HAddrPay
+    | TString => HString
     | TContract dname => HContract dname
     | TMapping k v => HMapping k v (ty_ind' k) (ty_ind' v)
     | TEnum e n => HEnum e n
@@ -120,7 +130,8 @@ End TyInd.
     de storage relativo ao contrato em execução: a variável de estado [s]
     seguida dos seletores [ks] (seção "Storage" da especificação): chave de
     mapeamento (já codificada como inteiro), campo de struct e índice de
-    array. [VRef r] é uma referência de memória. *)
+    array. [VRef r] é uma referência de memória. [VStr s] é uma string: a
+    sequência de bytes [s] (cada [ascii] do Rocq é um byte, em UTF-8). *)
 
 Inductive selector : Type :=
 | SelKey (k : Z)
@@ -131,7 +142,8 @@ Inductive value : Type :=
 | VBool (b : bool)
 | VInt (z : Z)
 | VPtr (s : ident) (ks : list selector)
-| VRef (r : Z).
+| VRef (r : Z)
+| VStr (s : string).
 
 (** ** Expressões *)
 
@@ -202,11 +214,6 @@ Definition is_place (e : expr) : bool :=
 
 (** ** Comandos *)
 
-(** Mensagem de [require]/[revert]: nenhuma, ou uma string literal. *)
-Inductive rmsg : Type :=
-| MNone
-| MStr (s : string).
-
 (** O destino do resultado de uma chamada de baixo nível: descartado, uma
     local [bool] nova ([(bool ok, ) = ...]) ou uma local existente
     ([(ok, ) = ...]). *)
@@ -229,8 +236,9 @@ Inductive stmt : Type :=
 | SBreak
 | SContinue
 | SReturn (e : option expr)
-| SRequire (e : expr) (m : rmsg)
-| SRevert (m : rmsg)
+| SRequire (e : expr) (m : option expr)
+    (** [require(e)] ou [require(e, m)], com a mensagem [m : string] *)
+| SRevert (m : option expr)                (** [revert()] ou [revert(m)] *)
 | SAssert (e : expr)
 | SDelete (lv : expr)
 | SPush (lv : expr) (e : option expr)      (** [lv.push(e)] ou [lv.push()] *)
@@ -252,12 +260,16 @@ Inductive stmt : Type :=
     (** [ea.call{value: ev}("")]: o resultado [bool] vai para [k] *)
 | STry (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
     (args : list expr) (rets : list (option ident)) (body : list stmt)
-    (cerr : option (list stmt)) (cpanic : option (option ident * list stmt))
+    (cerr : option (option ident * list stmt)) (cpanic : option (option ident * list stmt))
     (call : option (list stmt)).
     (** [try e0.f{value: ev}(args) returns (rets) { body } catch Error(string
-        memory) { cerr } catch Panic(uint256 x) { cpanic } catch { call }];
-        os nomes de [rets] ligam os retornos (com os tipos [rs]), e a cláusula
-        [Panic] pode ligar o código *)
+        memory x) { cerr } catch Panic(uint256 x) { cpanic } catch { call }];
+        os nomes de [rets] ligam os retornos (com os tipos [rs]), e as
+        cláusulas [Error] e [Panic] podem ligar a mensagem e o código *)
+
+(** A mensagem de [require] ou [revert] como lista de argumentos. *)
+Definition msg_args (m : option expr) : list expr :=
+  match m with Some e => [e] | None => [] end.
 
 (** ** Declarações *)
 
@@ -464,7 +476,7 @@ Section StmtInd.
   Hypothesis HLow : forall kt ea ev, P (SLow kt ea ev).
   Hypothesis HTry : forall e0 f ps rs m ev args rets body cerr cpanic call,
     Forall P body ->
-    (forall b, cerr = Some b -> Forall P b) ->
+    (forall x b, cerr = Some (x, b) -> Forall P b) ->
     (forall x b, cpanic = Some (x, b) -> Forall P b) ->
     (forall b, call = Some b -> Forall P b) ->
     P (STry e0 f ps rs m ev args rets body cerr cpanic call).
@@ -503,10 +515,11 @@ Section StmtInd.
     | SLow kt ea ev => HLow kt ea ev
     | STry e0 f ps rs m ev args rets body cerr cpanic call =>
         HTry e0 f ps rs m ev args rets body cerr cpanic call (go body)
-          (match cerr as o return (forall b, o = Some b -> Forall P b) with
-           | Some b0 => fun b H => match H in _ = o return match o with Some b' => Forall P b' | None => True end with
-                                   | eq_refl => go b0 end
-           | None => fun b H => match H with end
+          (match cerr as o return (forall x b, o = Some (x, b) -> Forall P b) with
+           | Some (x0, b0) => fun x b H =>
+               match H in _ = o return match o with Some (_, b') => Forall P b' | None => True end with
+               | eq_refl => go b0 end
+           | None => fun x b H => match H with end
            end)
           (match cpanic as o return (forall x b, o = Some (x, b) -> Forall P b) with
            | Some (x0, b0) => fun x b H =>

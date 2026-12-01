@@ -86,7 +86,7 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
   | ECond e0 e1 e2 =>
       match type_of C u G e0, type_of C u G e1, type_of C u G e2 with
       | Some (TBool, mu0), Some (t1, mu1), Some (t2, mu2) =>
-          if ty_eqb t1 t2 && wf_vty t1 then Some (t1, mut_join (mut_join mu0 mu1) mu2)
+          if ty_eqb t1 t2 && wf_wty t1 then Some (t1, mut_join (mut_join mu0 mu1) mu2)
           else None
       | _, _, _ => None
       end
@@ -185,7 +185,7 @@ Fixpoint type_of (C : contract) (u : bool) (G : tenv) (e : expr) : option (ty * 
       | _, _, _, _ => None
       end
   | EKeccak _ ts args =>
-      if forallb wf_vty ts then
+      if forallb wf_wty ts then
         match check_args (type_of C u G) args ts with
         | Some mu => Some (TBytes 32, mu)
         | None => None
@@ -246,7 +246,7 @@ Proof.
   - destruct (type_of C u G e1) as [[[] mu0]|] eqn:E0; try discriminate.
     destruct (type_of C u G e2) as [[t1 mu1]|] eqn:E1; [|discriminate].
     destruct (type_of C u G e3) as [[t2 mu2]|] eqn:E2; [|discriminate].
-    destruct (ty_eqb t1 t2 && wf_vty t1) eqn:Ec; [|discriminate].
+    destruct (ty_eqb t1 t2 && wf_wty t1) eqn:Ec; [|discriminate].
     bool_hyps. injection Hty as <- <-. constructor; auto.
   - destruct (type_of C u G e1) as [[[] mu1]|]; try discriminate.
     destruct (type_of C u G e2) as [[[] mu2]|]; try discriminate.
@@ -254,7 +254,7 @@ Proof.
   - destruct (type_of C u G e1) as [[[] mu1]|]; try discriminate.
     destruct (type_of C u G e2) as [[[] mu2]|]; try discriminate.
     injection Hty as <- <-. constructor; auto.
-  - destruct (type_of C u G e1) as [[[|n|n|n| | | |kt vt| | | | |] mu1]|] eqn:E1; try discriminate.
+  - destruct (type_of C u G e1) as [[[|n|n|n| | | | |kt vt| | | | |] mu1]|] eqn:E1; try discriminate.
     destruct (type_of C u G e2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb_spec t2 kt); [|discriminate]. subst.
     injection Hty as <- <-. econstructor; eauto.
@@ -278,7 +278,7 @@ Proof.
   - destruct (type_of C u G e) as [[t1 mu]|] eqn:E1; [|discriminate].
     destruct (ty_eqb t1 t && mem_ok t) eqn:Ec; [|discriminate].
     bool_hyps. injection Hty as <- <-. constructor; auto.
-  - destruct t as [| | | | | | | | |s fs| | |]; try discriminate.
+  - destruct t as [| | | | | | | | | |s fs| | |]; try discriminate.
     destruct (mem_ok (TStruct s fs)) eqn:Hm; [|discriminate].
     destruct (check_args (type_of C u G) args (map mem_of fs)) as [mu|] eqn:Ec;
       [|discriminate].
@@ -303,7 +303,7 @@ Proof.
       * apply (H e1 eq_refl). exact Ev.
       * injection Ev as <-. now constructor.
     + now apply check_args_sound.
-  - destruct (forallb wf_vty ts) eqn:Hw; [|discriminate].
+  - destruct (forallb wf_wty ts) eqn:Hw; [|discriminate].
     destruct (check_args (type_of C u G) args ts) as [mu|] eqn:Ec; [|discriminate].
     injection Hty as <- <-. constructor; eauto using check_args_sound.
 Qed.
@@ -449,7 +449,7 @@ Proof.
   - destruct (find_var (c_vars C) s) eqn:E; [|discriminate]. injection H as <- <- <-.
     now constructor.
   - inversion H; subst. now rewrite H1.
-  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| | | |kt vt| | | | |] k0] mu1]|] eqn:E1;
+  - destruct (lv_type_of C u G lv1) as [[[[|n|n|n| | | | |kt vt| | | | |] k0] mu1]|] eqn:E1;
       try discriminate.
     destruct (type_of C u G lv2) as [[t2 mu2]|] eqn:E2; try discriminate.
     destruct (ty_eqb t2 kt && negb (eff C lv2)) eqn:Ec; [|discriminate].
@@ -570,7 +570,7 @@ Proof.
   - destruct (fresh_b P C G x) eqn:E.
     + apply fresh_b_spec in E. split; [intro H; injection H as <-; auto | intros [_ ->]; reflexivity].
     + split; [discriminate|]. intros [Hf _]. apply fresh_b_spec in Hf. congruence.
-  - destruct (SMap.get G x) as [[| | | | | | | | | | | |]|]; split; try discriminate;
+  - destruct (SMap.get G x) as [[| | | | | | | | | | | | |]|]; split; try discriminate;
       try (intros [H _]; discriminate H); try (intros [H _]; discriminate).
     + intro H; injection H as <-; auto.
     + intros [_ ->]; reflexivity.
@@ -583,7 +583,7 @@ Definition pfresh_b (P : program) (C : contract) (G : tenv) (o : option (option 
 Lemma pfresh_b_spec : forall P C G o, pfresh_b P C G o = true <-> pfresh P C G o.
 Proof. intros P C G [[[x|] b]|]; simpl; try tauto. apply fresh_b_spec. Qed.
 
-Definition clauses_b (cerr : option (list stmt)) (cpanic : option (option ident * list stmt))
+Definition clauses_b (cerr : option (option ident * list stmt)) (cpanic : option (option ident * list stmt))
     (call : option (list stmt)) : bool :=
   match cerr, cpanic, call with None, None, None => false | _, _, _ => true end.
 
@@ -695,14 +695,27 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
           else None
       | _ => None
       end
-  | SRequire e _ | SAssert e =>
+  | SRequire e m =>
+      if group_ok C (e :: msg_args m) && forallb (effects_ok C) (e :: msg_args m) then
+        match type_of C u G e, check_args (type_of C u G) (msg_args m) (msg_tys m) with
+        | Some (TBool, mu1), Some mu2 => Some (G, mut_join mu1 mu2)
+        | _, _ => None
+        end
+      else None
+  | SAssert e =>
       if effects_ok C e then
         match type_of C u G e with
         | Some (TBool, mu) => Some (G, mu)
         | _ => None
         end
       else None
-  | SRevert _ => Some (G, MPure)
+  | SRevert m =>
+      if forallb (effects_ok C) (msg_args m) then
+        match check_args (type_of C u G) (msg_args m) (msg_tys m) with
+        | Some mu => Some (G, mu)
+        | None => None
+        end
+      else None
   | SDelete lv =>
       match lv_type_of C u G lv with
       | Some (t, kd, mu) =>
@@ -808,11 +821,11 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
              && effects_ok C (EExt e0 f ps rs m ev args)
              && (Nat.eqb (List.length rets) 0 || Nat.eqb (List.length rets) (List.length rs))
              && nodupb (somes rets) && forallb (fresh_b P C G) (somes rets)
-             && pfresh_b P C G cpanic && clauses_b cerr cpanic call then
+             && pfresh_b P C G cerr && pfresh_b P C G cpanic && clauses_b cerr cpanic call then
             match ext_check C u G e0 ev args d ps,
                   check_seq (check_stmt P C) k (tenv_opt G rets rs) body,
                   match cerr with
-                  | Some b => check_seq (check_stmt P C) k G b
+                  | Some (_, b) => check_seq (check_stmt P C) k (ebind G cerr) b
                   | None => Some (G, MPure)
                   end,
                   match cpanic with
@@ -914,10 +927,17 @@ Proof.
       destruct (ty_eqb_spec t' t); [|discriminate]. subst. some_eq.
       econstructor; eauto. now apply type_of_sound.
     + destruct (k_rets k) eqn:Er; [|discriminate]. some_eq. now constructor.
-  - destruct (effects_ok C e) eqn:Ee; [|discriminate].
+  - match type of Hc with context [if ?c then _ else _] => destruct c eqn:Hg; [|discriminate] end.
+    apply andb_true_iff in Hg as [Hg He].
     destruct (type_of C (k_unck k) G e) as [[[] mu1]|] eqn:Et; try discriminate.
-    some_eq. constructor; auto. now apply type_of_sound.
-  - some_eq. constructor.
+    destruct (check_args (type_of C (k_unck k) G) (msg_args m) (msg_tys m))
+      as [mu2|] eqn:Ea; [|discriminate].
+    some_eq. eapply W_Require; [now apply type_of_sound | now apply check_args_correct
+                               | exact Hg | exact He].
+  - destruct (forallb (effects_ok C) (msg_args m)) eqn:He; [|discriminate].
+    destruct (check_args (type_of C (k_unck k) G) (msg_args m) (msg_tys m))
+      as [mu1|] eqn:Ea; [|discriminate].
+    some_eq. eapply W_Revert; [now apply check_args_correct | exact He].
   - destruct (effects_ok C e) eqn:Ee; [|discriminate].
     destruct (type_of C (k_unck k) G e) as [[[] mu1]|] eqn:Et; try discriminate.
     some_eq. constructor; auto. now apply type_of_sound.
@@ -928,7 +948,7 @@ Proof.
     eapply W_Delete; [apply lv_type_of_correct; exact El | exact Hd1 | exact Hd2
                      | intro Hi; rewrite Hi in Hm; exact Hm].
   - destruct e as [e|].
-    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | | |et|] kd] mu1]|] eqn:El;
+    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
       destruct (type_of C (k_unck k) G e) as [[t2 mu2]|] eqn:Et; [|discriminate].
       destruct (assign_ok KStore et t2) eqn:Hc1; [|discriminate].
@@ -938,10 +958,10 @@ Proof.
       eapply W_Push; [apply lv_type_of_correct; exact El | exact Hc1
                      | apply type_of_sound; exact Et | exact He
                      | intro Hef; rewrite Hef in Hs; exact Hs].
-    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | | |et|] kd] mu1]|] eqn:El;
+    + destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | | | |et|] kd] mu1]|] eqn:El;
         try discriminate.
       some_eq. eapply W_Push0. apply lv_type_of_correct; exact El.
-  - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | | |et|] kd] mu1]|] eqn:El;
+  - destruct (lv_type_of C (k_unck k) G lv) as [[[[| | | | | | | | | | | |et|] kd] mu1]|] eqn:El;
       try discriminate.
     some_eq. eapply W_Pop. apply lv_type_of_correct; exact El.
   - destruct (find_event (c_events C) ev) as [ed|] eqn:Ef; [|discriminate].
@@ -996,17 +1016,18 @@ Proof.
     eapply W_Low; [apply check_args_correct; exact Ea | exact Hg | exact He
                   | apply lt_check_spec; exact El].
   - destruct (type_of C (k_unck k) G e0) as [[t0 mu0']|] eqn:E0; [|discriminate].
-    destruct t0 as [| | | | | |d| | | | | |]; try discriminate.
+    destruct t0 as [| | | | | | |d| | | | | |]; try discriminate.
     match type of Hc with context [if ?c then _ else _] => destruct c eqn:Hb; [|discriminate] end.
     apply andb_true_iff in Hb as [Hb Hcl]. apply andb_true_iff in Hb as [Hb Hpf].
+    apply andb_true_iff in Hb as [Hb Hef].
     apply andb_true_iff in Hb as [Hb Hfr]. apply andb_true_iff in Hb as [Hb Hnd].
     apply andb_true_iff in Hb as [Hb Hl]. apply andb_true_iff in Hb as [Hb He].
     apply andb_true_iff in Hb as [Hb Hev]. apply andb_true_iff in Hb as [Hp Hr].
     destruct (ext_check C (k_unck k) G e0 ev args d ps) as [mu0|] eqn:Ea; [|discriminate].
     destruct (check_seq (check_stmt P C) k (tenv_opt G rets rs) body) as [[G1 mu1]|] eqn:Eb;
       [|discriminate].
-    destruct (match cerr with Some b => check_seq (check_stmt P C) k G b | None => Some (G, MPure) end)
-      as [[Ge mue]|] eqn:Ee; [|discriminate].
+    destruct (match cerr with Some (_, b) => check_seq (check_stmt P C) k (ebind G cerr) b
+              | None => Some (G, MPure) end) as [[Ge mue]|] eqn:Ee; [|discriminate].
     destruct (match cpanic with Some (_, b) => check_seq (check_stmt P C) k (pbind G cpanic) b
               | None => Some (G, MPure) end) as [[Gp mup]|] eqn:Ep; [|discriminate].
     destruct (match call with Some b => check_seq (check_stmt P C) k G b | None => Some (G, MPure) end)
@@ -1024,8 +1045,9 @@ Proof.
     + apply Forall_forall. intros x Hin. rewrite forallb_forall in Hfr.
       apply fresh_b_spec. auto.
     + eapply check_seq_sound; eauto.
-    + destruct cerr as [b|]; simpl in Ee |- *.
-      * eapply check_seq_sound; [apply H0; reflexivity | exact Ee].
+    + apply pfresh_b_spec; exact Hef.
+    + destruct cerr as [[x b]|]; simpl in Ee |- *.
+      * eapply check_seq_sound; [apply (H0 x b); reflexivity | exact Ee].
       * injection Ee as <- <-. constructor.
     + apply pfresh_b_spec; exact Hpf.
     + destruct cpanic as [[x b]|]; simpl in Ep |- *.
@@ -1057,7 +1079,8 @@ Lemma check_try_complete : forall P C k G e0 d f ps rs m ev args rets body cerr 
   (rets = [] \/ List.length rets = List.length rs) ->
   NoDup (somes rets) -> Forall (fresh P C G) (somes rets) ->
   check_seq (check_stmt P C) k (tenv_opt G rets rs) body = Some (G1, mu1) ->
-  check_seq (check_stmt P C) k G (opt_body cerr) = Some (Ge, mue) ->
+  pfresh P C G cerr ->
+  check_seq (check_stmt P C) k (ebind G cerr) (pbody cerr) = Some (Ge, mue) ->
   pfresh P C G cpanic ->
   check_seq (check_stmt P C) k (pbind G cpanic) (pbody cpanic) = Some (Gp, mup) ->
   check_seq (check_stmt P C) k G (opt_body call) = Some (Ga, mua) ->
@@ -1066,7 +1089,7 @@ Lemma check_try_complete : forall P C k G e0 d f ps rs m ev args rets body cerr 
     Some (G, mut_join (mut_join mu0 (mut_of m)) (mut_join mu1 (mut_join mue (mut_join mup mua)))).
 Proof.
   intros P C k G e0 d f ps rs m ev args rets body cerr cpanic call mu0 G1 mu1 Ge mue Gp mup Ga mua
-    Ha Hps Hrs Ho He Hr Hn Hf Hb He0 Hp Hp0 Hc0 Hc.
+    Ha Hps Hrs Ho He Hr Hn Hf Hb Hpe He0 Hp Hp0 Hc0 Hc.
   apply check_args_correct in Ha.
   destruct (ext_args_inv _ _ _ _ _ _ _ _ _ Ha) as (mu' & muv & mua' & HE0 & _ & _ & _).
   assert (E1 : ev_ok ev m = true) by (apply ev_ok_spec; exact Ho).
@@ -1076,10 +1099,11 @@ Proof.
   assert (E5 : forallb (fresh_b P C G) (somes rets) = true).
   { apply forallb_forall. intros y Hin. apply fresh_b_spec. rewrite Forall_forall in Hf. auto. }
   assert (E6 : pfresh_b P C G cpanic = true) by (apply pfresh_b_spec; exact Hp).
+  assert (E6' : pfresh_b P C G cerr = true) by (apply pfresh_b_spec; exact Hpe).
   assert (E7 : clauses_b cerr cpanic call = true) by (apply clauses_b_spec; exact Hc).
-  simpl. simpl in He. rewrite HE0, Hps, Hrs, E1, He, E3, E4, E5, E6, E7. simpl.
+  simpl. simpl in He. rewrite HE0, Hps, Hrs, E1, He, E3, E4, E5, E6', E6, E7. simpl.
   unfold ext_check. rewrite Ha, Hb.
-  destruct cerr; simpl in He0 |- *; [rewrite He0 | injection He0 as <- <-].
+  destruct cerr as [[oe be]|]; simpl in He0 |- *; [rewrite He0 | injection He0 as <- <-].
   all: destruct cpanic as [[o b]|]; simpl in Hp0 |- *; [rewrite Hp0 | injection Hp0 as <- <-].
   all: destruct call; simpl in Hc0 |- *; [rewrite Hc0 | injection Hc0 as <- <-].
   all: reflexivity.
@@ -1215,7 +1239,7 @@ Definition check_ctor (P : program) (C : contract) (cd : ctor_decl) : bool :=
 
 Definition check_var (C : contract) (vd : var_decl) : bool :=
   wf_ty (vd_type vd) && negb (ext_only (vd_vis vd)) && getter_ok vd
-  && implb (vd_immut vd) (is_value_type (vd_type vd))
+  && implb (vd_immut vd) (is_word (vd_type vd))
   && match vd_init vd with
      | None => true
      | Some e =>
@@ -1294,9 +1318,9 @@ Qed.
 Lemma check_var_spec : forall C vd, check_var C vd = true <-> wt_var C vd.
 Proof.
   intros. unfold check_var, wt_var. rewrite !andb_true_iff, negb_true_iff.
-  assert (Hi : implb (vd_immut vd) (is_value_type (vd_type vd)) = true
-               <-> (vd_immut vd = true -> is_value_type (vd_type vd) = true)).
-  { destruct (vd_immut vd), (is_value_type (vd_type vd)); simpl; intuition. }
+  assert (Hi : implb (vd_immut vd) (is_word (vd_type vd)) = true
+               <-> (vd_immut vd = true -> is_word (vd_type vd) = true)).
+  { destruct (vd_immut vd), (is_word (vd_type vd)); simpl; intuition. }
   rewrite Hi. clear Hi.
   destruct (vd_init vd) as [e|].
   - rewrite !andb_true_iff. split.

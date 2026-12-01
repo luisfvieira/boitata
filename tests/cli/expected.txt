@@ -25,7 +25,7 @@ examples/Ledger.sol
   OK      LedgerTest  (500 sequências, 5823 passos, 12% sem sucesso)
 
 examples/MyToken.sol
-  ERRO    examples/MyToken.sol:7:5: not yet supported: values of type `string` are part of MiniSol but not yet supported by the formal core (ADR 0022)
+  OK      MyToken  (500 sequências, 5823 passos, 36% sem sucesso)
 
 examples/MyTokenM1.sol
   OK      MyTokenM1Test  (500 sequências, 5823 passos, 38% sem sucesso)
@@ -38,6 +38,9 @@ examples/MyTokenM1Unchecked.sol
 
 examples/Payroll.sol
   OK      PayrollTest  (500 sequências, 5823 passos, 26% sem sucesso)
+
+examples/Profiles.sol
+  OK      ProfilesTest  (500 sequências, 5823 passos, 13% sem sucesso)
 
 examples/Registry.sol
   OK      RegistryTest  (500 sequências, 5823 passos, 45% sem sucesso)
@@ -87,4 +90,4 @@ tests/pbt/TokenSupply.sol
           contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
-resumo: 17 passaram, 4 falharam, 1 com erro (21 arquivos)
+resumo: 19 passaram, 4 falharam, 0 com erro (22 arquivos)
