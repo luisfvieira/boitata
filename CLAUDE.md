@@ -12,8 +12,8 @@ de execução.
 ## Regras do projeto
 
 - Siga a ordem das fases. O marco M1 e o seu checkpoint de desempenho estão concluídos
-  (ADR 0003: arquitetura A, interpretador extraído). O benchmark `cabal bench` falha abaixo de
-  5 000 tx/s: se uma mudança derrubar o desempenho, investigue antes de continuar.
+  (ADR 0003: arquitetura A, interpretador extraído). O benchmark `cabal bench solpbt-core-bench`
+  falha abaixo de 5 000 tx/s: se uma mudança derrubar o desempenho, investigue antes de continuar.
 - Escopo: só o MiniSol. Backend EVM, herança e demais itens da seção 8 do plano são trabalho
   futuro; não os implemente sem uma decisão nova registrada.
 - Alvo: Solidity 0.8.x mais recente. A semântica segue a documentação oficial do Solidity, não
@@ -107,14 +107,22 @@ de execução.
   `scripts/setup-toolchain.sh experiments`) e escreve `experiments/RESULTADOS.md` a partir de
   `experiments/results/*.csv`. Não rodam no CI. Uma mudança no motor, nos geradores, na convenção
   ou no harness invalida os resultados: rode os experimentos de novo antes de citá-los.
+- O tutorial (`docs/tutorial/`, ADR 0030) é testado pelo pacote `hs/solpbt-tutorial`: o exemplo
+  Haskell (`Tutorial.Savings`), a saída da CLI em `docs/tutorial/solidity` com `--seed 1` (golden
+  `expected.txt`; `SOLPBT_ACCEPT=1 cabal test solpbt-tutorial` o reescreve) e os blocos cercados
+  `solidity`, `toml`, `text` e `haskell` dos textos, que precisam ser cópias dos arquivos (uma
+  linha só com `...` separa partes). Uma mudança no motor, nos geradores, na convenção ou na saída
+  da CLI exige revisar o golden e os trechos. O job `cli` do CI exporta os contraexemplos do
+  exemplo e os confere no EVM. O relatório (`docs/RELATORIO.md`) cita números medidos: atualize-os
+  ao mudar o que eles medem.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
   da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e
   `scripts/check-pretty.py` (Solidity impresso no solc e no EVM),
   `scripts/check-pbt-export.py` (contraexemplos exportados no EVM),
   `scripts/check-difftest.py` (teste diferencial: interpretador × solc + EVM).
-- Corpus: `scripts/check-corpus.py` confere `tests/minisol/` e `examples/` contra o solc 0.8.39
-  (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.
+- Corpus: `scripts/check-corpus.py` confere `tests/minisol/`, `examples/`, `case-studies/` e o
+  exemplo do tutorial contra o solc 0.8.39 (legado e via-IR). Todo fato sobre o solc usado na especificação deve ter um caso no corpus.
 - Semântica: `tests/semantica/run-both.sh` confirma no EVM (legado e via-IR) cada fato de execução
   usado pela semântica; a especificação cita os testes pelo nome, e o check-corpus verifica as citações.
 - Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.

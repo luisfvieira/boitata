@@ -59,3 +59,10 @@ case-studies/cache-via-ir/
 
 # experimentos da F11c (ADR 0029): diretórios gerados por experiments/run.py prepare
 experiments/work/
+
+# Contraexemplos do exemplo do tutorial exportados no CI (F12, ADR 0030)
+docs/tutorial/solidity/export/
+docs/tutorial/solidity/out/
+docs/tutorial/solidity/out-via-ir/
+docs/tutorial/solidity/cache/
+docs/tutorial/solidity/cache-via-ir/

@@ -1,0 +1,22 @@
+solpbt 0.1.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
+
+Savings.sol
+  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 32% sem sucesso)
+  FALHOU  SavingsTest[ISavings=SavingsReentrant]
+          implantado: savingsReentrant = SavingsReentrant(lock = 86400, bps = 50)
+          implantado: savingsTest = SavingsTest(s = savingsReentrant)
+          invariante quebrado: SavingsTest.invariant_solvent()
+          contraexemplo com 5 passos (semente 1, sequência 375 após 1230 passos, reduzida de 10 passos):
+            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
+            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. ator1 → SavingsReentrant(savingsReentrant).deposit{value: 1}()  ⇒ ok
+            4. warp +86400 s  ⇒ ok
+            5. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw()  ⇒ ok
+  FALHOU  SavingsTest[ISavings=SavingsUncheckedFee]
+          implantado: savingsUncheckedFee = SavingsUncheckedFee(lock = 86400, bps = 50)
+          implantado: savingsTest = SavingsTest(s = savingsUncheckedFee)
+          propriedade falsa: SavingsTest.property_feeMonotonic
+          contraexemplo com 1 passo (semente 1, sequência 104 após 122 passos, reduzida de 1 passo):
+            1. ator1 → SavingsTest(savingsTest).property_feeMonotonic(521012517784263507090651247144158090562454083377848514898360429295284489602, 25995272149993826500276267949055497818281850667961328468256750761912754007393)  ⇒ ok (false)
+
+resumo: 1 passaram, 2 falharam, 0 com erro (1 arquivo)

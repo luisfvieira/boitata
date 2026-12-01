@@ -239,6 +239,25 @@ jobs:
           test "$CODE" = "1"
           test "$(ls case-studies/export/*.t.sol | wc -l)" = "11"
       - run: python3 scripts/check-pbt-export.py --root case-studies
+      # O exemplo do tutorial (F12, ADR 0030), com o orçamento de docs/tutorial/solidity/solpbt.toml:
+      # a versão correta passa, as duas variantes falham, e os contraexemplos exportados falham no
+      # EVM nos dois geradores.
+      - id: tutorial
+        uses: ./
+        with:
+          binary: ${{ github.workspace }}/solpbt-bin/solpbt
+          working-directory: docs/tutorial/solidity
+          args: --seed 1
+          export-dir: export
+          upload-artifact: "false"
+          fail-on-counterexample: "false"
+      - name: Conferir as falhas esperadas do tutorial
+        env:
+          CODE: ${{ steps.tutorial.outputs.exit-code }}
+        run: |
+          test "$CODE" = "1"
+          test "$(ls docs/tutorial/solidity/export/*.t.sol | wc -l)" = "2"
+      - run: python3 scripts/check-pbt-export.py --root docs/tutorial/solidity
 
   docs:
     name: Especificação (LaTeX)
