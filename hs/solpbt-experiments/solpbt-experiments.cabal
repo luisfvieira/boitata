@@ -1,0 +1,60 @@
+cabal-version:      3.0
+name:               solpbt-experiments
+version:            0.1.0.0
+synopsis:           Experimentos da F11c: mutantes e comparação com Echidna, Medusa e Foundry
+license:            NONE
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+
+-- Mutantes das versões corretas dos estudos de caso e o harness que faz
+-- Echidna, Medusa e Foundry rodarem a mesma campanha que o solpbt (ADR 0029).
+-- experiments/run.py executa as ferramentas.
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    SolPbt.Experiments
+    SolPbt.Experiments.Harness
+    SolPbt.Experiments.Mutate
+  build-depends:
+    , base           >=4.18 && <5
+    , containers     >=0.6
+    , directory      >=1.3
+    , filepath       >=1.4
+    , QuickCheck     >=2.14
+    , solpbt-cli
+    , solpbt-core
+    , solpbt-pbt
+    , solpbt-syntax
+    , text
+
+-- solpbt-exp campaigns|mutants ARQUIVO --out DIR ...
+executable solpbt-exp
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , directory
+    , filepath
+    , optparse-applicative  >=0.18 && <0.20
+    , solpbt-experiments
+    , solpbt-pbt
+
+test-suite solpbt-experiments-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:
+    , base
+    , solpbt-core
+    , solpbt-experiments
+    , solpbt-pbt
+    , solpbt-syntax
+    , tasty             >=1.4
+    , tasty-hunit       >=0.10
+    , text

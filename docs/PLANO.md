@@ -74,17 +74,19 @@ solpbt/
     solpbt-cli/    executável `solpbt`: linha de comando, solpbt.toml e NatSpec (ADR 0025)
     solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
                    (ADR 0024)
+    solpbt-experiments/ mutador e harness das outras ferramentas, executável `solpbt-exp` (ADR 0029)
   examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · Bank (reentrância) · CoinFlip (commit-reveal) · demais exemplos dos incrementos, com contratos de teste
   case-studies/    BlackJack · ERC20 · Bank, cada um com a versão correta, variantes com defeitos e contrato de teste (F11b)
-  experiments/     mutação, comparação com Echidna/Foundry/Medusa
+  experiments/     run.py (mutantes e comparação com Echidna/Medusa/Foundry), results/*.csv,
+                   RESULTADOS.md (F11c)
   tests/minisol/   corpus do MiniSol: casos aceitos e rejeitados, conferidos contra o solc
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
   tests/pbt/       contratos com propriedades em Solidity e contraexemplos exportados (F8)
   tests/cli/       golden da CLI e projeto Foundry dos contraexemplos que ela exporta (F10)
   action.yml       GitHub Action (binário da release; .github/workflows/release.yml)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
-  scripts/         setup-toolchain.sh · check-corpus.py · check-pretty.py · check-pbt-export.py
-                   check-difftest.py
+  scripts/         setup-toolchain.sh (inclui as ferramentas da F11c) · check-corpus.py
+                   check-pretty.py · check-pbt-export.py · check-difftest.py
 ```
 
 ## 3. Formalização em Coq
@@ -314,6 +316,21 @@ contraexemplos de 1 a 4 passos conferidos no EVM nos dois geradores. O orçament
 sequências (`case-studies/solpbt.toml`), na ordem do padrão do Echidna. Os exemplos ganharam
 contratos de teste com os seus invariantes, e a CLI os confere sem configuração.
 
+**F11c: mutantes e comparação** ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): o pacote
+`solpbt-experiments` gera os mutantes das versões corretas dos estudos (operadores sobre a forma
+concreta, filtrados pela elaboração extraída) e, para cada campanha, um harness em Solidity que faz
+Echidna, Medusa e Foundry rodarem a mesma campanha do solpbt: as mesmas implantações (com `prank`
+do primeiro ator), as mesmas funções, o atacante gerado e as mesmas propriedades. O driver
+`experiments/run.py` roda as quatro ferramentas com o mesmo número de chamadas e escreve
+`experiments/RESULTADOS.md`. Nas 110 campanhas das variantes (10 sementes), o solpbt achou o defeito
+em 106, o Medusa em 104, o Echidna em 95 e o Foundry em 93, sem falsos positivos nas versões
+corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no Foundry, de 36 a
+81 s no Medusa e de 110 a 249 s no Echidna. Os 228 mutantes empatam as ferramentas (25% mortos por
+alguma, de 47 a 55 por ferramenta, nenhum por uma só): os vivos mostram o limite das propriedades
+dos estudos, que conferem solvência e conservação, e não o comportamento funcional. Por decisão do
+usuário, a F11c fecha com essas propriedades; o ADR 0029 registra como fortalecê-las e refazer os
+experimentos, caso a decisão seja revista. A próxima fase é a F12.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -370,7 +387,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
-| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. Testes de mutação; comparação com Echidna/Foundry/Medusa | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
+| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |
 
 ## 6. Riscos

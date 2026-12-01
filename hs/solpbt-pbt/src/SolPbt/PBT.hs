@@ -172,6 +172,7 @@ data Counterexample = Counterexample
   , cxRun :: Int                  -- ^ sequência da campanha em que a falha apareceu
   , cxOriginalLength :: Int       -- ^ tamanho da primeira sequência que falhou
   , cxCandidates :: Int           -- ^ sequências que falharam e foram reduzidas
+  , cxCalls :: Int                -- ^ passos executados até a falha, contando a sequência que falhou
   }
 
 data Report
@@ -240,11 +241,11 @@ checkWithSeed seed cfg c = case prepare c of
   Left err -> SetupError err
   Right p
     | Just f <- judgeWorld c p (campaignWorld c) ->
-        Failed seed (Counterexample f [] 0 0 0) (campaignLabels c)
+        Failed seed (Counterexample f [] 0 0 0 0) (campaignLabels c)
     | otherwise ->
         case unGen (campaignLoop cfg c p) (mkQCGen seed) 30 of
           Right (calls, reverted) -> Passed seed (cfgRuns cfg) calls reverted
-          Left (run, f, candidates) ->
+          Left (run, executed, f, candidates) ->
             let test xs = case replayWith c p (cfgFailOnPanic cfg) xs of
                   (Just f', ys) | f' == f -> Just (map fst ys)
                   _ -> Nothing
@@ -252,7 +253,7 @@ checkWithSeed seed cfg c = case prepare c of
                 best = minimumBy' (sequenceCost actors) shrunk
                 (_, final) = replayWith c p (cfgFailOnPanic cfg) best
                 original = maybe 0 length (listToMaybe candidates)
-            in Failed seed (Counterexample f final run original (length candidates))
+            in Failed seed (Counterexample f final run original (length candidates) executed)
                  (campaignLabels c)
   where
     actors = campaignActors c
@@ -264,12 +265,13 @@ minimumBy' f = foldr1 (\x y -> if f y < f x then y else x)
 -- | Gera e executa as sequências. 'Right' traz o total de passos e de
 -- passos sem sucesso. Na primeira falha, continua gerando até juntar
 -- 'cfgCandidates' sequências com a mesma falha (ou acabarem as sequências) e
--- devolve a sequência da primeira falha, a falha e os candidatos ao shrinking.
+-- devolve a sequência da primeira falha, os passos executados até ela (com os
+-- dela), a falha e os candidatos ao shrinking.
 -- O tamanho máximo das sequências cresce de 1 até 'cfgMaxLength' na primeira
 -- metade da campanha, como o @size@ do QuickCheck: falhas rasas aparecem
 -- primeiro em sequências curtas.
 campaignLoop
-  :: Config -> Campaign -> Prepared -> Gen (Either (Int, Failure, [[Step]]) (Int, Int))
+  :: Config -> Campaign -> Prepared -> Gen (Either (Int, Int, Failure, [[Step]]) (Int, Int))
 campaignLoop cfg c p = go 1 0 0
   where
     env0 = genEnv cfg c p
@@ -285,7 +287,7 @@ campaignLoop cfg c p = go 1 0 0
           case failure of
             Just f -> do
               more <- collect f (run + 1) (cfgCandidates cfg - 1)
-              pure (Left (run, f, map fst steps : more))
+              pure (Left (run, calls + length steps, f, map fst steps : more))
             Nothing ->
               go (run + 1) (calls + length steps)
                 (reverted + length (filter (not . isSuccess . snd) steps))

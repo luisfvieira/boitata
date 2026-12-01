@@ -7,14 +7,14 @@ BlackJack.sol
           implantado: gambler = Gambler(g = blackJackBlockRandom)
           implantado: blackJackTest = BlackJackTest(g = blackJackBlockRandom, p = gambler)
           invariante quebrado: BlackJackTest.invariant_unpredictableDeck()
-          contraexemplo com 1 passo (semente 10, sequência 44, reduzida de 1 passo):
+          contraexemplo com 1 passo (semente 10, sequência 44 após 44 passos, reduzida de 1 passo):
             1. ator1 → BlackJackTest(blackJackTest).round{value: 6}(0, 0, 16, false)  ⇒ ok
   FALHOU  BlackJackTest[IBlackJack=BlackJackReentrant]
           implantado: blackJackReentrant = BlackJackReentrant()
           implantado: gambler = Gambler(g = blackJackReentrant)
           implantado: blackJackTest = BlackJackTest(g = blackJackReentrant, p = gambler)
           invariante quebrado: BlackJackTest.invariant_solvent()
-          contraexemplo com 2 passos (semente 10, sequência 5401, reduzida de 19 passos):
+          contraexemplo com 2 passos (semente 10, sequência 5401 após 44615 passos, reduzida de 19 passos):
             1. ator1 → BlackJackTest(blackJackTest).round{value: 10}(22, 8, 9, true)  ⇒ ok
             2. ator1 → Gambler(gambler).cashOut(true)  ⇒ ok
   FALHOU  BlackJackTest[IBlackJack=BlackJackUnchecked]
@@ -22,14 +22,14 @@ BlackJack.sol
           implantado: gambler = Gambler(g = blackJackUnchecked)
           implantado: blackJackTest = BlackJackTest(g = blackJackUnchecked, p = gambler)
           invariante quebrado: BlackJackTest.invariant_solvent()
-          contraexemplo com 1 passo (semente 10, sequência 6944, reduzida de 21 passos):
+          contraexemplo com 1 passo (semente 10, sequência 6944 após 68480 passos, reduzida de 21 passos):
             1. ator1 → BlackJackTest(blackJackTest).round{value: 4}(1, 52, 49, true)  ⇒ ok
   FALHOU  BlackJackTest[IBlackJack=BlackJackNoAccessControl]
           implantado: blackJackNoAccessControl = BlackJackNoAccessControl()
           implantado: gambler = Gambler(g = blackJackNoAccessControl)
           implantado: blackJackTest = BlackJackTest(g = blackJackNoAccessControl, p = gambler)
           invariante quebrado: BlackJackTest.invariant_onlyPlayerDraws()
-          contraexemplo com 2 passos (semente 10, sequência 5377, reduzida de 26 passos):
+          contraexemplo com 2 passos (semente 10, sequência 5377 após 44305 passos, reduzida de 26 passos):
             1. ator1 → BlackJackTest(blackJackTest).round{value: 3}(0, 0, 33, true)  ⇒ ok
             2. ator1 → BlackJackNoAccessControl(blackJackNoAccessControl).hit(0)  ⇒ ok
 
@@ -39,27 +39,27 @@ ERC20.sol
           implantado: tokenSelfTransfer = TokenSelfTransfer(initialSupply = 1000000)
           implantado: tokenTest = TokenTest(t = tokenSelfTransfer)
           invariante quebrado: TokenTest.invariant_supply()
-          contraexemplo com 1 passo (semente 10, sequência 186, reduzida de 1 passo):
+          contraexemplo com 1 passo (semente 10, sequência 186 após 186 passos, reduzida de 1 passo):
             1. ator1 → TokenSelfTransfer(tokenSelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
   FALHOU  TokenTest[IERC20=TokenUnchecked]
           implantado: tokenUnchecked = TokenUnchecked(initialSupply = 1000000)
           implantado: tokenTest = TokenTest(t = tokenUnchecked)
           invariante quebrado: TokenTest.invariant_supply()
-          contraexemplo com 2 passos (semente 10, sequência 3467, reduzida de 12 passos):
+          contraexemplo com 2 passos (semente 10, sequência 3467 após 19156 passos, reduzida de 12 passos):
             1. ator2 → TokenUnchecked(tokenUnchecked).approve(solpbtAttacker, 1)  ⇒ ok (true)
             2. ator1 → SolpbtAttacker(solpbtAttacker).call_transferFrom(ator2, ator1, 1)  ⇒ ok
   FALHOU  TokenTest[IERC20=TokenInfiniteAllowance]
           implantado: tokenInfiniteAllowance = TokenInfiniteAllowance(initialSupply = 1000000)
           implantado: tokenTest = TokenTest(t = tokenInfiniteAllowance)
           chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 2 passos (semente 10, sequência 4286, reduzida de 12 passos):
+          contraexemplo com 2 passos (semente 10, sequência 4286 após 28838 passos, reduzida de 12 passos):
             1. ator1 → TokenInfiniteAllowance(tokenInfiniteAllowance).approve(tokenTest, 1)  ⇒ ok (true)
             2. ator1 → TokenTest(tokenTest).spendAllowance(ator1, ator1, 1)  ⇒ revert Panic(0x1): assert falhou
   FALHOU  TokenTest[IERC20=TokenOpenBurn]
           implantado: tokenOpenBurn = TokenOpenBurn(initialSupply = 1000000)
           implantado: tokenTest = TokenTest(t = tokenOpenBurn)
           chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 1 passo (semente 10, sequência 170, reduzida de 1 passo):
+          contraexemplo com 1 passo (semente 10, sequência 170 após 170 passos, reduzida de 1 passo):
             1. ator1 → TokenTest(tokenTest).burnWithoutAllowance(ator1, 1)  ⇒ revert Panic(0x1): assert falhou
 
 Bank.sol
@@ -68,7 +68,7 @@ Bank.sol
           implantado: bankReentrant = BankReentrant()
           implantado: bankTest = BankTest(b = bankReentrant)
           invariante quebrado: BankTest.invariant_solvent()
-          contraexemplo com 4 passos (semente 10, sequência 7658, reduzida de 7 passos):
+          contraexemplo com 4 passos (semente 10, sequência 7658 após 80143 passos, reduzida de 7 passos):
             1. ator1 → SolpbtAttacker(solpbtAttacker).arm_deposit(3221225305)  ⇒ ok
             2. ator1 → SolpbtAttacker(solpbtAttacker) envio de 3221225305 wei  ⇒ ok
             3. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw(3221225305)  ⇒ ok
@@ -77,14 +77,14 @@ Bank.sol
           implantado: bankUnchecked = BankUnchecked()
           implantado: bankTest = BankTest(b = bankUnchecked)
           invariante quebrado: BankTest.invariant_solvent()
-          contraexemplo com 2 passos (semente 10, sequência 518, reduzida de 3 passos):
+          contraexemplo com 2 passos (semente 10, sequência 518 após 623 passos, reduzida de 3 passos):
             1. ator1 → BankUnchecked(bankUnchecked).deposit{value: 1}()  ⇒ ok
             2. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw(1)  ⇒ ok
   FALHOU  BankTest[IBank=BankOpenFees]
           implantado: bankOpenFees = BankOpenFees()
           implantado: bankTest = BankTest(b = bankOpenFees)
           chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 1 passo (semente 10, sequência 10, reduzida de 1 passo):
+          contraexemplo com 1 passo (semente 10, sequência 10 após 10 passos, reduzida de 1 passo):
             1. ator1 → BankTest(bankTest).strangerCollects()  ⇒ revert Panic(0x1): assert falhou
 
 resumo: 3 passaram, 11 falharam, 0 com erro (3 arquivos)

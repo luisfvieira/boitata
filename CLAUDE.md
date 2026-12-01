@@ -100,6 +100,13 @@ de execução.
   exporta os contraexemplos e os confere com `scripts/check-pbt-export.py --root case-studies`.
   Os exemplos têm contratos de teste com invariantes que valem para qualquer semente (o CI os
   roda com a semente da execução); os exemplos com bugs plantados ficam sem.
+- Os experimentos da F11c (`hs/solpbt-experiments`, `experiments/`, ADR 0029) comparam o solpbt
+  com Echidna, Medusa e Foundry: `solpbt-exp` gera, por campanha ou mutante, o programa impresso e
+  um harness em Solidity (fora do MiniSol) com as mesmas implantações, funções e propriedades da
+  campanha do solpbt; `experiments/run.py` roda as ferramentas (instaladas por
+  `scripts/setup-toolchain.sh experiments`) e escreve `experiments/RESULTADOS.md` a partir de
+  `experiments/results/*.csv`. Não rodam no CI. Uma mudança no motor, nos geradores, na convenção
+  ou no harness invalida os resultados: rode os experimentos de novo antes de citá-los.
 - Testes: `make -C coq` (Coq + extração; rode antes do Haskell), `make -C coq qc` (QuickChick),
   `cabal test all` (Haskell, na raiz), `scripts/check-edsl-ill-typed.py` (programas mal tipados
   da EDSL não compilam), golden tests em `hs/solpbt-syntax/test/golden` e
