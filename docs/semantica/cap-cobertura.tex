@@ -89,50 +89,47 @@ identificador & recurso \\
 \bottomrule
 \end{longtable}
 
-\subsection{Pendências para outras fases}
+\subsection{Pendências resolvidas e limitações conhecidas}
 
+As pendências que a Parte~I deixou para outras fases foram resolvidas assim:
 \begin{itemize}[nosep]
-  \item \textbf{F2} (resolvido na Parte~II): cópia versus compartilhamento, caminhos de storage
-        e ponteiros, \kw{delete} em memory, avaliação dos argumentos de \texttt{require}, códigos
+  \item \textbf{F2} (Parte~II): cópia versus compartilhamento, caminhos de storage e
+        ponteiros, \kw{delete} em memory, avaliação dos argumentos de \texttt{require}, códigos
         de \texttt{Panic}, modo estático, chamadas a endereços sem código e ordem de
-        inicialização. A conjectura de independência de ordem passa para a F3b (QuickChick) e
-        para a F9.
-  \item \textbf{F3b.} A F3 formalizou o fragmento do marco M1 (seção~\ref{sec:rocq}), e o
-        primeiro incremento da F3b acrescentou os tipos valor escalares (ADR~0009), o
-        incremento 3a, arrays, structs e enums em storage (ADR~0011), o 3b, a memória
-        (ADR~0012), o 3c, os valores profundos na fronteira da ABI (ADR~0013), e o 4, os
-        eventos e os erros customizados (ADR~0014), o 5, as constantes e as imutáveis
-        (ADR~0015), o 6, os modificadores (ADR~0016), o 7, ether e \kw{payable}
-        (ADR~0017), o 8a, as chamadas externas de alto nível (ADR~0018), e o 8b,
-        \texttt{receive}, \texttt{fallback}, a chamada de baixo nível e \kw{try}/\kw{catch}
-        (ADR~0019), o que completa a F3b. Interfaces na forma concreta de Rocq ainda só
-        declaram funções; uma assinatura chamada de outro contrato não pode ter structs nem
-        enums dele (nomes qualificados); \texttt{catch Error(string memory x)} com o nome
-        ligado espera as strings (sem o nome, é aceito); e o resultado de uma chamada de
-        baixo nível só vai para uma local. A elaboração da forma concreta
-        para a anotada está em Rocq (ADR~0010), e cada incremento seguinte a estende.
-        $e.\sx{length}$ de $\tbytes{M}$ ainda não tem forma anotada, funções com mais de
-        um retorno esperam as tuplas, eventos e erros de nível de arquivo ou qualificados
-        esperam as declarações de nível de arquivo, e o comprimento de array fixo dado por
-        uma constante (\texttt{uint256[N]}) ainda não é aceito.
-  \item \textbf{F7.} O parser (ADR~0022) lê toda a gramática da seção~\ref{sec:concreta}, mas
-        rejeita como ``não suportados ainda'' os recursos sem forma concreta em Rocq: tuplas
-        (múltiplos retornos com \kw{return} de tupla e desestruturações, exceto
-        \texttt{(bool ok, ) = $e$.call\{\dots\}("")}), valores \texttt{string} (variáveis,
-        parâmetros, e literais fora das mensagens de \texttt{require} e \texttt{revert},
-        inclusive o literal atribuído a \texttt{bytesM}), declarações de nível de arquivo,
-        nomes qualificados, tamanho de array dado por constante ou expressão e
-        \texttt{catch Error(string memory $x$)} com o nome. Os casos do corpus que os usam estão
-        listados em \texttt{hs/solpbt-syntax/test/Corpus.hs}.
-  \item \textbf{F8.} Convenções de propriedades (decisão D7): funções \texttt{invariant\_*} e
-        \texttt{property\_*} são funções MiniSol comuns, sem sintaxe especial. A forma exigida
-        (parâmetros, mutabilidade, retorno) e a maneira como o contrato de teste referencia os
-        contratos sob teste, já que \texttt{new C()} está fora, são decididas na F8.
-  \item \textbf{F11} (resolvido na F11a, ADR~0026). O BlackJack com \emph{commit-reveal}
-        precisa de \texttt{keccak256(abi.encodePacked(\dots))}: o MiniSol aceita
-        \texttt{keccak256(abi.encode(\dots))} e \texttt{keccak256(abi.encodePacked(\dots))}
-        com argumentos de tipo valor (\rref{R-KECCAK-VALUE}), com o Keccak-256 escrito em Rocq
-        (\texttt{coq/Keccak.v}).
-  \item \textbf{F9.} O teste diferencial compila cada programa com os dois geradores (legado e
-        via-IR) e verifica o princípio P1.
+        inicialização. A conjectura de independência de ordem continua conjectura
+        (seção~\ref{sec:fidelidade}), confrontada com o \texttt{solc} pelo teste diferencial.
+  \item \textbf{F3b.} A formalização cobre a Parte~II inteira (seção~\ref{sec:rocq}): o
+        fragmento do marco M1 (ADR~0006) e os incrementos dos ADRs~0009 a~0019, com a
+        elaboração da forma concreta em Rocq (ADR~0010).
+  \item \textbf{F8} (ADRs~0023 e~0025). As funções \texttt{invariant\_*} e \texttt{property\_*}
+        são funções MiniSol comuns (decisão D7). Uma \texttt{invariant\_*} é \kw{view} ou
+        \kw{pure}, sem parâmetros, e devolve \kwm{bool} ou nada. Uma \texttt{property\_*} é
+        \kw{view} ou \kw{pure} e devolve \kwm{bool}. Como \texttt{new C()} está fora, o contrato
+        de teste recebe pelo construtor os contratos que observa, e a linha de comando os
+        implanta pela convenção de implantação.
+  \item \textbf{F9} (ADR~0024). O teste diferencial compila cada programa com os dois geradores
+        e verifica o princípio P1.
+  \item \textbf{F11} (F11a, ADR~0026). \texttt{keccak256(abi.encode(\dots))} e
+        \texttt{keccak256(abi.encodePacked(\dots))} com argumentos de tipo valor
+        (\rref{R-KECCAK-VALUE}), com o Keccak-256 em Rocq (\texttt{coq/Keccak.v}), para o
+        \emph{commit-reveal} do estudo de caso.
+\end{itemize}
+
+\noindent Limitações que continuam. Fazem parte do MiniSol desta especificação, mas ainda não têm
+forma concreta em Rocq, então o parser (ADR~0022) os rejeita como ``não suportados ainda'', e a
+EDSL não os escreve. Os casos do corpus que os usam estão listados em
+\texttt{hs/solpbt-syntax/test/Corpus.hs}.
+\begin{itemize}[nosep]
+  \item tuplas: múltiplos retornos, \kw{return} de tupla e desestruturações, exceto
+        \texttt{(bool ok, ) = $e$.call\{\dots\}("")};
+  \item valores \texttt{string}: variáveis, parâmetros, e literais fora das mensagens de
+        \texttt{require} e \texttt{revert}, inclusive o literal atribuído a \texttt{bytesM};
+  \item declarações de nível de arquivo, e com elas eventos e erros de nível de arquivo ou
+        qualificados, e nomes qualificados;
+  \item tamanho de array fixo dado por uma constante ou expressão (\texttt{uint256[N]});
+  \item $e.\sx{length}$ de $\tbytes{M}$;
+  \item \texttt{catch Error(string memory $x$)} com o nome ligado (sem o nome, é aceito);
+  \item interfaces que declaram algo além de funções, e assinaturas chamadas de outro contrato
+        com structs ou enums dele;
+  \item o resultado de uma chamada de baixo nível guardado fora de uma local.
 \end{itemize}

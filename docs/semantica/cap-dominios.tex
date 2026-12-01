@@ -1,11 +1,11 @@
-\part{Semântica (Fase 2)}
+\part{Semântica}
 
 \section{Visão geral da semântica}
 \label{sec:sem-visao}
 
 A semântica do MiniSol é \emph{operacional de passos grandes} (big-step). Os juízos relacionam
 uma configuração inicial a um resultado final. Ela é a transcrição em papel da semântica
-relacional que será formalizada em \texttt{coq/Semantics.v} (decisão D10). O interpretador
+relacional formalizada em \texttt{coq/Semantics.v} (decisão D10). O interpretador
 com \emph{fuel} (\texttt{coq/Interp.v}) implementa as mesmas regras de forma funcional; o
 esgotamento do fuel gera o resultado \texttt{OutOfFuel}, que não existe na semântica
 relacional (uma execução que não termina simplesmente não tem derivação).

@@ -294,8 +294,7 @@ aplica a eventos (\texttt{type/emit-error}), e emitir em função \kw{view} é e
 (\texttt{emit I.T(\dots)}); o nome sem qualificação não é visível fora da declaração, como no
 \texttt{solc}. Emitir um evento é $\mmut$. Em \texttt{require}, \emph{todos} os argumentos são
 avaliados mesmo quando a condição é verdadeira, inclusive os de um erro customizado
-(documentação oficial, seção \emph{Error handling}). A semântica da Fase~2 deve refletir
-isso.
+(documentação oficial, seção \emph{Error handling}). A semântica (Parte~II) reflete isso.
 
 \begin{mathpar}
 \inferrule*[right=S-Try]{\jexp{\Gamma}{e_0.f\{e_v^{?}\}(e_1, \dots, e_n)}{\_}{\mu_c} \text{ por T-Ext} \\ \mathcal{X}_D(f) = (\_, \vec r, \_) \\ \vec d = \cdot \vee (|\vec d| = |\vec r| \wedge d_i = (\pi_i, x_i) \Rightarrow \pi_i = \mathsf{mem}(\vec r)_i \wedge \mathsf{fresco}(x_i)) \\ \jcmd{\Gamma, \vec x{:}\vec\pi}{\mathit{st}}{\_}{\mu_s} \\ \mathit{cl}_j \text{ de tipos distintos} \\ \Gamma \vdash \mathit{cl}_j \mathrel{\triangleright} \mu_j}{\jcmd{\Gamma}{\kwm{try}\ e_0.f\{e_v^{?}\}(\vec e)\ \sx{ret}(\vec d)\ \mathit{st}\ \mathit{cl}_1 \dots \mathit{cl}_m}{\Gamma}{\mu_c \sqcup \mu_s \sqcup \textstyle\bigsqcup_j \mu_j}}

@@ -17,9 +17,9 @@
 \setlength{\emergencystretch}{3em}
 
 \title{MiniSol: sintaxe, tipos e semântica\\[0.3em]
-  \large Especificação --- Fases 1 a 3 do solpbt}
+  \large Especificação do solpbt}
 \author{Projeto solpbt}
-\date{Alvo: Solidity 0.8.39 \quad$\cdot$\quad versão de novembro de 2026}
+\date{Alvo: Solidity 0.8.39 \quad$\cdot$\quad versão de dezembro de 2026}
 
 \begin{document}
 \maketitle
@@ -33,13 +33,15 @@
   pelo \texttt{solc}~0.8.39 e tem a mesma semântica nos dois geradores de código. A segunda
   parte define a semântica operacional de passos grandes: storage, memória, chamadas internas e
   externas, transações, revert atômico, ether e eventos. Cada fato de execução que ela usa é
-  confirmado por um teste executável no EVM.
+  confirmado por um teste executável no EVM. As duas partes estão formalizadas em Rocq
+  (\texttt{coq/}), com os teoremas da seção~\ref{sec:fidelidade} provados, e o interpretador
+  extraído dessa formalização é o que o solpbt executa.
 \end{abstract}
 
 \tableofcontents
 \bigskip
 
-\part{Sintaxe e tipos (Fase 1)}
+\part{Sintaxe e tipos}
 \input{cap-introducao}
 \input{cap-lexico}
 \input{cap-sintaxe-concreta}

@@ -1,0 +1,7 @@
+# Configuração do exemplo do tutorial (docs/tutorial/01-solidity.md). Rode no diretório:
+# `solpbt test`. A reentrância exige um depósito, a espera do prazo e o saque do atacante; com o
+# padrão de 500 sequências, ela escapa em algumas sementes.
+files = ["Savings.sol"]
+
+[test]
+runs = 2000

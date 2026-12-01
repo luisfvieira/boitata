@@ -36,10 +36,10 @@ programas ou cenários que dependam delas.
 
 \subsection{Teoremas}
 
-Os teoremas obrigatórios da seção~3 do plano, enunciados sobre os juízos desta parte. A F3
-os provou em Rocq para o fragmento do marco M1 (ADR~0006), e a F3b os estende em incrementos
-(ADR~0009); a correspondência está na
-seção~\ref{sec:rocq}.
+Os teoremas obrigatórios da seção~3 do plano, enunciados sobre os juízos desta parte. Estão
+provados em Rocq, sem \texttt{Admitted} e sem axiomas, para todo o MiniSol desta parte: a F3 os
+provou para o fragmento do marco M1 (ADR~0006), e cada incremento da F3b e da F11a os estendeu.
+A correspondência está na seção~\ref{sec:rocq}.
 
 \begin{enumerate}[label=\textbf{T\arabic*.}, nosep, leftmargin=*]
   \item \textbf{Correção do interpretador.} Para expressões, comandos, chamadas de mensagem e
@@ -73,12 +73,16 @@ seção~\ref{sec:rocq}.
         ou $\sx{Panic}(\texttt{0x12})$;
   \item independência de ordem (seção~\ref{sec:disciplina}).
 \end{itemize}
-Cada um será testado com QuickChick antes da prova (CLAUDE.md).
+A completude está provada (\texttt{interp\_tx\_complete}). A aritmética checked e a
+independência do fuel suficiente são testadas com QuickChick (\texttt{coq/qc/}), sem prova. A
+conservação de ether e a independência de ordem não estão provadas; a independência é
+exercitada pelo teste diferencial, que compara o interpretador com os dois geradores do
+\texttt{solc}.
 
 \subsection{Correspondência com a formalização em Rocq}
 \label{sec:rocq}
 
-A F3 transcreve esta parte para \texttt{coq/}, por enquanto no fragmento do marco M1:
+Esta parte está transcrita em \texttt{coq/}. A F3 começou pelo fragmento do marco M1:
 \texttt{bool}, $\tuint{N}$, \texttt{address}, mapeamentos, funções e chamadas internas,
 \texttt{require}/\texttt{revert}/\texttt{assert} com mensagem literal, laços, construtor e
 transações (ADR~0006). O primeiro incremento da F3b acrescenta $\tint{N}$, $\tbytes{M}$, os

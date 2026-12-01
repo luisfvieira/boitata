@@ -2,7 +2,7 @@
 \label{sec:abstrata}
 
 A sintaxe abstrata é a linguagem sobre a qual a tipagem (seção~\ref{sec:tipagem}) e a
-semântica (Fase~2) são definidas. Ela será transcrita para tipos indutivos em
+semântica (Parte~II) são definidas. Ela está transcrita em tipos indutivos em
 \texttt{coq/Syntax.v}. O parser (F7) e a EDSL (F5) produzem essa sintaxe pela
 \emph{elaboração} descrita na seção~\ref{sec:elaboracao}.
 
@@ -171,7 +171,7 @@ A elaboração leva a sintaxe concreta ao núcleo. Ela consiste nas seguintes tr
 \paragraph{Elaboração tipada.} A tipagem produz, além do veredito, uma versão
 \emph{anotada} do programa: cada conversão implícita aparece explicitamente
 ($\sx{conv}(\tau, e)$), cada subexpressão de tipo literal é substituída pelo seu valor já
-calculado e cada chamada guarda a assinatura do alvo. A semântica da Fase~2 é definida sobre
+calculado e cada chamada guarda a assinatura do alvo. A semântica (Parte~II) é definida sobre
 essa forma anotada. Isso é necessário porque expressões literais são avaliadas com precisão
 arbitrária no \texttt{solc} (\texttt{2**256 - 1} é válido, embora \texttt{2**256} não caiba
 em \texttt{uint256}).

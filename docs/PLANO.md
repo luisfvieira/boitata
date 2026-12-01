@@ -58,7 +58,8 @@ interpretador, um gerador de código Solidity e a integração com o QuickCheck.
 ```
 solpbt/
   CLAUDE.md
-  docs/            PLANO.md · semantica/ (LaTeX: minisol.tex) · decisoes/ (ADRs)
+  docs/            PLANO.md · RELATORIO.md (resultados) · tutorial/ (exemplo testado no CI)
+                   semantica/ (LaTeX: minisol.tex) · decisoes/ (ADRs)
   coq/             Maps.v · Syntax.v · Values.v · Keccak.v · State.v · Semantics.v (relacional)
                    Interp.v (funcional, fuel) · Typing.v · Typecheck.v · Soundness.v
                    Completeness.v · TypeSafety.v · Properties.v · ExtrSolPbt.v · Extract.v
@@ -75,6 +76,7 @@ solpbt/
     solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
                    (ADR 0024)
     solpbt-experiments/ mutador e harness das outras ferramentas, executável `solpbt-exp` (ADR 0029)
+    solpbt-tutorial/ código Haskell do tutorial e testes que conferem o tutorial (ADR 0030)
   examples/        Adoption · MyToken (+ MyTokenM1 e variantes com bugs) · Bank (reentrância) · CoinFlip (commit-reveal) · demais exemplos dos incrementos, com contratos de teste
   case-studies/    BlackJack · ERC20 · Bank, cada um com a versão correta, variantes com defeitos e contrato de teste (F11b)
   experiments/     run.py (mutantes e comparação com Echidna/Medusa/Foundry), results/*.csv,
@@ -329,7 +331,19 @@ corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no 
 alguma, de 47 a 55 por ferramenta, nenhum por uma só): os vivos mostram o limite das propriedades
 dos estudos, que conferem solvência e conservação, e não o comportamento funcional. Por decisão do
 usuário, a F11c fecha com essas propriedades; o ADR 0029 registra como fortalecê-las e refazer os
-experimentos, caso a decisão seja revista. A próxima fase é a F12.
+experimentos, caso a decisão seja revista.
+
+**F12: documentação** ([ADR 0030](decisoes/0030-f12-documentacao.md)): o tutorial
+(`docs/tutorial/`) tem duas partes, propriedades em Solidity com a CLI e a EDSL com a API
+Haskell. As duas usam um exemplo só, um cofre de poupança com a versão correta, uma reentrância
+e uma taxa em `unchecked`. O exemplo é testado no CI pelo pacote `solpbt-tutorial`. Ele confere o
+comportamento do exemplo Haskell, a saída da CLI (golden) e que os trechos de código dos textos
+são cópias dos arquivos. Os contraexemplos exportados do exemplo são conferidos no EVM. O
+relatório de resultados (`docs/RELATORIO.md`) reúne o que foi construído, o que está provado e o
+que está só testado, a fidelidade, o desempenho, a comparação com as outras ferramentas e os
+limites. A especificação foi revista para o estado final, e o README ficou voltado para quem usa a
+ferramenta. Com a F12, as fases do plano estão concluídas; o que segue é o trabalho futuro
+(seção 8 e relatório).
 
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
@@ -388,7 +402,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
-| F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados | — |
+| F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
 
 ## 6. Riscos
 

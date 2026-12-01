@@ -1,0 +1,20 @@
+# Contraexemplos do exemplo do tutorial exportados pela CLI (F12, ADR 0030). O job "cli" do CI
+# roda `solpbt test --export export` neste diretório e confere com
+# scripts/check-pbt-export.py --root docs/tutorial/solidity que cada teste falha no EVM, nos dois
+# geradores, na conferência final. Os testes exportados importam Savings.sol.
+[profile.default]
+src = "export"
+test = "export"
+out = "out"
+cache_path = "cache"
+libs = []
+solc_version = "0.8.39"
+
+[profile.via-ir]
+src = "export"
+test = "export"
+out = "out-via-ir"
+cache_path = "cache-via-ir"
+libs = []
+solc_version = "0.8.39"
+via_ir = true

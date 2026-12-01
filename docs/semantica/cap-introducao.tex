@@ -1,22 +1,26 @@
 \section{Introdução}
 \label{sec:intro}
 
-Este documento é o entregável da Fase~1 do plano (\texttt{docs/PLANO.md}). Ele especifica:
+Este documento especifica o MiniSol, a linguagem do solpbt. A Parte~I começou como o
+entregável da Fase~1 do plano (\texttt{docs/PLANO.md}), e a Parte~II, da Fase~2; as duas foram
+atualizadas a cada incremento da formalização. A Parte~I especifica:
 
 \begin{enumerate}[nosep]
   \item o \textbf{léxico} e a \textbf{sintaxe concreta} do MiniSol (seções~\ref{sec:lexico}
-        e~\ref{sec:concreta}), isto é, a linguagem aceita pelo parser da Fase~7;
-  \item a \textbf{sintaxe abstrata} do núcleo (seção~\ref{sec:abstrata}), que será
-        formalizada em \texttt{coq/Syntax.v} na Fase~3 e é o alvo da elaboração da EDSL (Fase~5);
+        e~\ref{sec:concreta}), isto é, a linguagem aceita pelo parser
+        (\texttt{hs/solpbt-syntax}) e formalizada em \texttt{coq/Surface.v};
+  \item a \textbf{sintaxe abstrata} do núcleo (seção~\ref{sec:abstrata}), formalizada em
+        \texttt{coq/Syntax.v}, que é o alvo da elaboração (\texttt{coq/Elab.v}) chamada pelo
+        parser e pela EDSL;
   \item os \textbf{tipos}, as \textbf{conversões} e as \textbf{regras de tipagem}
-        (seções~\ref{sec:tipos} e~\ref{sec:tipagem}), formalizados em \texttt{coq/Types.v} e
-        \texttt{coq/Typecheck.v};
+        (seções~\ref{sec:tipos} e~\ref{sec:tipagem}), formalizados em \texttt{coq/Typing.v} e
+        decididos pelo type checker de \texttt{coq/Typecheck.v};
   \item as \textbf{restrições estáticas} que o MiniSol acrescenta às do Solidity
         (seção~\ref{sec:restricoes}), e a \textbf{cobertura} do escopo da seção~4 do plano
         (seção~\ref{sec:cobertura}).
 \end{enumerate}
 
-\noindent A Parte~II (Fase~2) define a semântica operacional: domínios
+\noindent A Parte~II define a semântica operacional: domínios
 (seção~\ref{sec:dominios}), operações auxiliares (seção~\ref{sec:auxiliares}), expressões,
 comandos, chamadas e transações (seções~\ref{sec:sem-expressoes}--\ref{sec:transacoes}),
 fidelidade e teoremas (seção~\ref{sec:fidelidade}), e exemplos derivados à mão
@@ -30,7 +34,7 @@ corpus.
 \begin{description}[style=nextline]
   \item[P1 --- Subconjunto fiel.]
     Todo programa aceito pelo MiniSol é aceito, sem erros, pelo \texttt{solc}~0.8.39, tanto
-    com o gerador de código legado quanto com o via-IR. A semântica do MiniSol (Fase~2) deve
+    com o gerador de código legado quanto com o via-IR. A semântica do MiniSol (Parte~II) deve
     coincidir com a do \texttt{solc} nos dois geradores. A única exceção admitida são os
     \emph{dados} de revert quando duas subexpressões de um mesmo grupo não ordenado falham
     (seção~\ref{sec:disciplina}). O status (sucesso ou revert), o estado final, os valores

@@ -39,7 +39,7 @@ pode escrever em algo observável:
   \item uma chamada externa a uma função que não é \kw{view} nem \kw{pure}.
 \end{itemize}
 Chamadas externas a funções \kw{view}/\kw{pure} usam \texttt{STATICCALL} e não têm efeito. Na
-Fase~2, o chamado executa em modo estático, e qualquer escrita causa revert. Atribuições,
+semântica (Parte~II), o chamado executa em modo estático, e qualquer escrita causa revert. Atribuições,
 \tm{++}/\tm{-{}-}, \kw{delete}, \tm{push} e \tm{pop} não precisam ser consideradas, porque são
 comandos e não ocorrem dentro de expressões (\rref{R-ASSIGN-STMT}).
 
@@ -99,9 +99,10 @@ um grupo falharia.} A justificativa informal é a seguinte. Num grupo sem efeito
 membros só leem e não interferem entre si. Num grupo com um efeito, os demais membros são
 estáveis e não leem nada que o efeito possa escrever. Um revert em qualquer membro desfaz
 todo o quadro, então o resultado é revert nas duas ordens; só o motivo pode mudar. A
-conjectura será enunciada sobre a semântica da Fase~2, testada com QuickChick e confrontada
-com o \texttt{solc} no teste diferencial (F9), que compara os dois geradores. É candidata a
-teorema desejável.
+conjectura não está provada. O teste diferencial (F9, ADR~0024) a confronta com o
+\texttt{solc}: a semântica avalia da esquerda para a direita, e cada caso gerado é comparado
+com os dois geradores, que podem usar outra ordem. Ela é um teorema desejável
+(seção~\ref{sec:fidelidade}).
 
 \subsection{Tabela de restrições}
 
