@@ -583,6 +583,26 @@ Definition pfresh_b (P : program) (C : contract) (G : tenv) (o : option (option 
 Lemma pfresh_b_spec : forall P C G o, pfresh_b P C G o = true <-> pfresh P C G o.
 Proof. intros P C G [[[x|] b]|]; simpl; try tauto. apply fresh_b_spec. Qed.
 
+(** As locais novas de [SCall] e [SExt] (F13b, ADR 0032). *)
+Definition binds_b (P : program) (C : contract) (G : tenv) (xs : list (option ident)) (n : nat)
+    : bool :=
+  (Nat.eqb (List.length xs) 0 || Nat.eqb (List.length xs) n)
+  && nodupb (somes xs) && forallb (fresh_b P C G) (somes xs).
+
+Lemma binds_b_spec : forall P C G xs n,
+  binds_b P C G xs n = true <->
+  ((xs = [] \/ List.length xs = n) /\ NoDup (somes xs) /\ Forall (fresh P C G) (somes xs)).
+Proof.
+  intros. unfold binds_b. rewrite !andb_true_iff, orb_true_iff, nodupb_spec, !Nat.eqb_eq,
+    forallb_forall, Forall_forall.
+  split.
+  - intros [[[H|H] Hn] Hf]; (split; [| split; [exact Hn | intros x Hx; apply fresh_b_spec; auto]]).
+    + left. destruct xs; [reflexivity | discriminate].
+    + right. exact H.
+  - intros [Hl [Hn Hf]]. split; [split; [| exact Hn] | intros x Hx; apply fresh_b_spec; auto].
+    destruct Hl as [H|H]; [left; subst; reflexivity | right; exact H].
+Qed.
+
 Definition clauses_b (cerr : option (option ident * list stmt)) (cpanic : option (option ident * list stmt))
     (call : option (list stmt)) : bool :=
   match cerr, cpanic, call with None, None, None => false | _, _, _ => true end.
@@ -642,13 +662,14 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
       else None
   | SAssign lv e => check_assign C k G lv e
   | SOpAssign op t m lv e => check_assign C k G lv (EBin op t m lv e)
-  | SCall f args =>
+  | SCall f args xs =>
       match find_fun (c_funs C) f with
       | Some fd =>
           if negb (ext_only (fd_vis fd)) && group_ok C args && forallb (effects_ok C) args
+             && binds_b P C G xs (List.length (fd_rets fd))
           then
             match check_args (type_of C u G) args (map snd (fd_params fd)) with
-            | Some mu => Some (G, mut_join mu (mut_of (fd_mut fd)))
+            | Some mu => Some (tenv_opt G xs (map snd (fd_rets fd)), mut_join mu (mut_of (fd_mut fd)))
             | None => None
             end
           else None
@@ -682,8 +703,7 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
         end
       else None
   | SBreak | SContinue => if k_loop k then Some (G, MPure) else None
-  | SReturn None =>
-      match k_rets k with [] => Some (G, MPure) | _ => None end
+  | SReturn None => Some (G, MPure)
   | SReturn (Some e) =>
       match k_rets k with
       | [(_, t)] =>
@@ -795,13 +815,13 @@ Fixpoint check_stmt (P : program) (C : contract) (k : kctx) (G : tenv) (s : stmt
           else None
       | None => None
       end
-  | SExt e0 f ps rs m ev args =>
+  | SExt e0 f ps rs m ev args xs =>
       match type_of C u G e0 with
       | Some (TContract d, _) =>
           if forallb decl0_ok ps && forallb decl0_ok rs && ev_ok ev m
-             && Nat.leb (List.length rs) 1 && effects_ok C (EExt e0 f ps rs m ev args) then
+             && binds_b P C G xs (List.length rs) && effects_ok C (EExt e0 f ps rs m ev args) then
             match ext_check C u G e0 ev args d ps with
-            | Some mu => Some (G, mut_join mu (mut_of m))
+            | Some mu => Some (tenv_opt G xs rs, mut_join mu (mut_of m))
             | None => None
             end
           else None
@@ -896,7 +916,9 @@ Proof.
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
     destruct (ext_only (fd_vis fd)) eqn:Hx; [discriminate|].
     destruct (group_ok C args) eqn:Hg; [|discriminate].
-    destruct (forallb (effects_ok C) args) eqn:He; [|discriminate]. simpl in Hc.
+    destruct (forallb (effects_ok C) args) eqn:He; [|discriminate].
+    destruct (binds_b P C G xs (List.length (fd_rets fd))) eqn:Hb; [|discriminate]. simpl in Hc.
+    apply binds_b_spec in Hb as [Hl [Hn Hf]].
     destruct (check_args (type_of C (k_unck k) G) args (map snd (fd_params fd)))
       as [mu1|] eqn:Ea; [|discriminate].
     some_eq. econstructor; eauto. now apply check_args_correct.
@@ -926,7 +948,7 @@ Proof.
       destruct (type_of C (k_unck k) G e) as [[t' mu1]|] eqn:Et; [|discriminate].
       destruct (ty_eqb_spec t' t); [|discriminate]. subst. some_eq.
       econstructor; eauto. now apply type_of_sound.
-    + destruct (k_rets k) eqn:Er; [|discriminate]. some_eq. now constructor.
+    + some_eq. now constructor.
   - match type of Hc with context [if ?c then _ else _] => destruct c eqn:Hg; [|discriminate] end.
     apply andb_true_iff in Hg as [Hg He].
     destruct (type_of C (k_unck k) G e) as [[[] mu1]|] eqn:Et; try discriminate.
@@ -1003,11 +1025,11 @@ Proof.
     match type of Hc with context [if ?c then _ else _] => destruct c eqn:Hb; [|discriminate] end.
     apply andb_true_iff in Hb as [Hb He]. apply andb_true_iff in Hb as [Hb Hl].
     apply andb_true_iff in Hb as [Hb Hev]. apply andb_true_iff in Hb as [Hp Hr].
-    apply ev_ok_spec in Hev. apply Nat.leb_le in Hl.
+    apply ev_ok_spec in Hev. apply binds_b_spec in Hl as [Hl [Hn Hf]].
     destruct (ext_check C (k_unck k) G e0 ev args d ps) as [mu1|] eqn:Ea; [|discriminate].
     unfold ext_check in Ea.
     injection Hc as <- <-. eapply W_Ext; [apply check_args_correct; exact Ea | exact Hp | exact Hr | exact Hev
-                           | exact Hl | exact He].
+                           | exact He | exact Hl | exact Hn | exact Hf].
   - destruct (low_eff C ea ev) eqn:Hb; [|discriminate].
     unfold low_eff in Hb. apply andb_true_iff in Hb as [Hg He].
     destruct (low_check C (k_unck k) G ea ev) as [mu1|] eqn:Ea; [|discriminate].
@@ -1149,6 +1171,8 @@ Proof.
     | H : args_typed _ _ _ _ _ _ |- _ => apply check_args_correct in H
     | H1 : delete_ok ?kd ?t = true, H2 : forall kt vt, ?t <> TMapping kt vt
       |- _ => pose proof (proj2 (deletable_spec kd t) (conj H1 H2)); clear H1 H2
+    | H1 : _ \/ List.length ?xs = ?n, H2 : NoDup (somes ?xs), H3 : Forall (fresh ?P ?C ?G) (somes ?xs)
+      |- _ => pose proof (proj2 (binds_b_spec P C G xs n) (conj H1 (conj H2 H3))); clear H1 H2 H3
     | H1 : NoDup (map fst ?ps), H2 : Forall (fun p => fresh _ _ _ _) ?ps,
       H3 : Forall (fun p => wf_lty _ = true) ?ps |- _ =>
         pose proof (proj2 (mod_params_b_spec _ _ _ ps) (conj H1 (conj H2 H3))); clear H1 H2 H3
@@ -1167,12 +1191,12 @@ Proof.
   all: try match goal with
          H : check_args _ (?e0 :: value_expr ?ev :: _) (TContract _ :: _) = Some _,
          He : effects_ok _ (EExt _ _ _ ?rs ?m _ _) = true,
-         Ho : _ \/ _, Hl : (List.length _ <= 1)%nat |- _ =>
+         Ho : _ \/ _, Hl : binds_b _ _ _ _ _ = true |- _ =>
          destruct (ext_args_inv _ _ _ _ _ _ _ _ _ H) as (? & ? & ? & HE0 & _ & _ & _);
          rewrite HE0;
          assert (E1 : ev_ok ev m = true) by (apply ev_ok_spec; exact Ho);
-         assert (E2 : Nat.leb (List.length rs) 1 = true) by (apply Nat.leb_le; exact Hl);
-         simpl in He; rewrite E1, E2, He; simpl; unfold ext_check; rewrite H; reflexivity
+         simpl in He; rewrite E1; try rewrite Hl; rewrite He; simpl; unfold ext_check; rewrite H;
+         reflexivity
        end.
   (* W_Low. *)
   all: try match goal with
@@ -1220,7 +1244,6 @@ Definition check_fun (P : program) (C : contract) (fd : fun_decl) : bool :=
   names_ok_b P C (fd_params fd ++ fd_rets fd)
   && forallb (fun p => param_ty_ok (fd_vis fd) (snd p)) (fd_params fd)
   && forallb (fun p => ret_ty_ok (fd_vis fd) (snd p)) (fd_rets fd)
-  && Nat.leb (List.length (fd_rets fd)) 1
   && fun_value_ok fd
   && match check_stmts P C (mkK (fd_rets fd) false false false None)
              (tenv_of SMap.empty (fd_params fd ++ fd_rets fd)) (fd_body fd) with
@@ -1294,14 +1317,13 @@ Definition typecheck (P : program) : bool :=
 
 Lemma check_fun_spec : forall P C fd, check_fun P C fd = true <-> wt_fun P C fd.
 Proof.
-  intros. unfold check_fun, wt_fun. rewrite !andb_true_iff, names_ok_b_spec, !forallb_Forall,
-    Nat.leb_le.
+  intros. unfold check_fun, wt_fun. rewrite !andb_true_iff, names_ok_b_spec, !forallb_Forall.
   split.
-  - intros [[[[[Hn Hp] Hr] Hl] Hv] Hb]. do 5 (split; auto).
+  - intros [[[[Hn Hp] Hr] Hv] Hb]. do 4 (split; auto).
     destruct (check_stmts _ _ _ _ _) as [[G' mu]|] eqn:E; [|discriminate].
     exists G', mu. split; auto. now apply check_stmts_correct.
-  - intros [Hn [Hp [Hr [Hl [Hv [G' [mu [Hb Hm]]]]]]]].
-    refine (conj (conj (conj (conj (conj Hn Hp) Hr) Hl) Hv) _).
+  - intros [Hn [Hp [Hr [Hv [G' [mu [Hb Hm]]]]]]].
+    refine (conj (conj (conj (conj Hn Hp) Hr) Hv) _).
     apply check_stmts_correct in Hb. now rewrite Hb.
 Qed.
 

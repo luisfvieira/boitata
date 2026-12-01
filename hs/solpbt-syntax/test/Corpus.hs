@@ -32,21 +32,14 @@ data Expect = EOk | EType | ECode T.Text
   deriving (Show)
 
 -- | Casos que o parser lê, mas que usam recursos ainda sem forma concreta em
--- Rocq: o diretório e o arquivo, e um trecho da mensagem.
+-- Rocq: o diretório e o arquivo, e um trecho da mensagem. O parser os rejeita
+-- como pendentes, ou, quando só o tipo revela o recurso (@b.length@ de um
+-- @bytesM@), a elaboração os rejeita com uma dica que o nomeia.
 pendingCases :: [(FilePath, T.Text)]
 pendingCases =
-  [ ("accept/01-arithmetic.sol", "tuple")
-  , ("accept/02-integer-types.sol", "tuple")
-  , ("accept/03-addresses.sol", "tuple")
-  , ("accept/04-fixed-bytes.sol", "tuple")
-  , ("accept/08-enums.sol", "tuple")
-  , ("accept/09-state-variables.sol", "tuple")
+  [ ("accept/04-fixed-bytes.sol", "`bytesM`")
   , ("accept/13-errors.sol", "file-level errors")
   , ("accept/15-events.sol", "file-level events")
-  , ("accept/16-environment.sol", "tuple")
-  , ("accept/21-tuples.sol", "tuple")
-  , ("accept/24-literals.sol", "tuple")
-  , ("accept/30-abi.sol", "tuple")
   , ("type/array-length-too-large.sol", "array lengths")
   ]
 
@@ -85,7 +78,7 @@ check key path given = do
   let r = loadProgram (takeFileName path) src
       shown = either (T.unpack . renderDiagnostic key) (const "aceito") r
   case (lookup key pendingCases, r) of
-    (Just what, Left d) | dKind d == KPending ->
+    (Just what, Left d) | dKind d `elem` [KPending, KType] ->
       assertBool ("esperava o recurso pendente " <> T.unpack what <> ": " <> shown) (what `T.isInfixOf` dMsg d)
     (Just what, _) -> assertFailure ("listado como pendente (" <> T.unpack what <> "), mas: " <> shown)
     (Nothing, _) -> case (ex, r) of

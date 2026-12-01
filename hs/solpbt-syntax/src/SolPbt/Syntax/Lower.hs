@@ -18,8 +18,8 @@
 -- * Rejeita, com o identificador da especificação, os recursos fora do MiniSol
 --   e as restrições que dependem só da sintaxe e dos nomes declarados; e, como
 --   "não suportado ainda", o que é MiniSol mas não tem forma em @Surface.v@
---   (tuplas, @string@, declarações de nível de arquivo, nomes qualificados,
---   tamanho de array dado por constante, @catch Error(string memory x)@).
+--   (declarações de nível de arquivo, nomes qualificados, tamanho de array
+--   dado por constante).
 module SolPbt.Syntax.Lower
   ( lowerProgram
   , predefinedNames
@@ -50,6 +50,7 @@ import SolPbt.Core.Interp
   , Smod_decl (..)
   , Sprogram
   , Sstmt (..)
+  , Stup (..)
   , Sstruct_decl (..)
   , Sty (..)
   , Svar_decl (..)
@@ -266,7 +267,7 @@ lowerE = \case
   EIndex a b -> SxIndex <$> lowerE a <*> lowerE b
   EMember e m -> lowerMember e m
   ECall f opts args -> lowerCall f opts args
-  ETuple _ -> pendingL "tuples"
+  ETuple _ -> restrictL "R-TUPLE" "tuples only appear in `return` and in destructuring declarations and assignments"
   EElemType _ -> syntaxL "a type is not an expression (conversions take one argument: `T(e)`)"
   EPayable -> syntaxL "`payable` is not an expression (use `payable(e)`)"
   ETypeOf _ -> syntaxL "`type(T)` is only used as `type(T).min` and `type(T).max`"
@@ -407,20 +408,23 @@ lowerS (Stmt p s) = at p $ case s of
       lowLevel (LtDecl x) a opts as
     (_, Just _) -> restrictL "R-CALL"
       "the result of a low-level call is only bound as `(bool ok, ) = ...`: the `bytes` result is discarded"
-    _ -> lowerE e >> pendingL "tuple declarations"
+    _ -> do
+      ds <- forM cs $ traverse $ \(Param t l x) -> declName x >> (x,) <$> located t l
+      SsDeclTup ds <$> lowerTup e
   STupleAssign ts e -> do
     forM_ ts $ \case
       Just (EId _) -> pure ()
       Nothing -> pure ()
       Just _ -> restrictL "R-TUPLE" "the targets of a tuple assignment are variable names"
     let names = [x | Just (EId x) <- ts]
+    when (null names) $ syntaxL "a tuple assignment has at least one target"
     when (length (nub names) /= length names) $
       restrictL "R-TUPLE" "the targets of a tuple assignment are distinct"
     case (ts, lowCall e) of
       ([Just (EId x), Nothing], Just (a, opts, as)) -> lowLevel (LtSet x) a opts as
       (_, Just _) -> restrictL "R-CALL"
         "the result of a low-level call is only bound as `(ok, ) = ...`: the `bytes` result is discarded"
-      _ -> lowerE e >> pendingL "tuple assignments"
+      _ -> SsAssignTup [case t of Just (EId x) -> Just x; _ -> Nothing | t <- ts] <$> lowerTup e
   SExpr e -> lowerExprStmt e
   SAssign lv o e -> do
     lvalue lv
@@ -451,6 +455,7 @@ lowerS (Stmt p s) = at p $ case s of
     pure (wrap (maybe [] pure i' <> decls) loop)
   SBreak -> pure SsBreak
   SContinue -> pure SsContinue
+  SReturn (Just (ETuple es)) -> SsReturnTup <$> tupleComponents es
   SReturn e -> SsReturn <$> traverse lowerE e
   SPlaceholder -> pure SsPlaceholder
   SEmit ev args -> do
@@ -471,6 +476,21 @@ simpleName what = \case
   EMember _ _ -> pendingL "qualified names (`D.T`)"
   _ -> syntaxL ("expected the name of an " <> what)
 
+-- | O lado direito de uma desestruturação (F13b, ADR 0032): uma tupla ou uma
+-- chamada com vários retornos (a elaboração confere que é uma chamada).
+lowerTup :: Expr -> L Stup
+lowerTup = \case
+  ETuple es -> TuList <$> tupleComponents es
+  e -> TuCall <$> lowerE e
+
+-- | Os componentes de uma tupla à direita: sem componentes vazios e sem
+-- tuplas aninhadas (R-TUPLE).
+tupleComponents :: [Maybe Expr] -> L [Sexpr]
+tupleComponents = mapM $ \case
+  Nothing -> syntaxL "a tuple on the right side has no empty components"
+  Just (ETuple _) -> restrictL "R-TUPLE" "tuples are not nested"
+  Just e -> lowerE e
+
 -- | R-LVALUE: alvos são caminhos a partir de uma variável.
 lvalue :: Expr -> L ()
 lvalue = \case
@@ -479,7 +499,7 @@ lvalue = \case
   EId _ -> pure ()
   EMember e _ -> lvalue e
   EIndex e _ -> lvalue e
-  ETuple _ -> pendingL "tuple assignments"
+  ETuple _ -> restrictL "R-TUPLE" "compound assignments, `++`, `--` and `delete` do not apply to tuples"
   _ -> restrictL "R-LVALUE" "assignment targets are paths that start at a variable"
 
 -- | @a.call{value: v}("")@: alvo, opções e argumentos.

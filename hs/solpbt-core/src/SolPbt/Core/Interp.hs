@@ -30,6 +30,7 @@ module SolPbt.Core.Interp
     -- * Sintaxe concreta e elaboração (@coq/Surface.v@, @coq/Elab.v@)
   , E.Sty (..)
   , E.Sexpr (..)
+  , E.Stup (..)
   , E.Sstmt (..)
   , E.Vkind (..)
   , E.Svar_decl (..)
@@ -161,6 +162,8 @@ deriving instance Eq E.Senum_decl
 deriving instance Show E.Senum_decl
 deriving instance Eq E.Sexpr
 deriving instance Show E.Sexpr
+deriving instance Eq E.Stup
+deriving instance Show E.Stup
 deriving instance Eq E.Sstmt
 deriving instance Show E.Sstmt
 deriving instance Eq E.Vkind

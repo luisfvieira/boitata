@@ -39,7 +39,9 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "try, baixo nível, receive e fallback: fatos de execução" lowTryTests
   , testGroup "CoinFlip (F11a: keccak256)" coinFlipTests
   , testGroup "Profiles (F13a: string)" profilesTests
+  , testGroup "Pool (F13b: tuplas)" poolTests
   , testGroup "string: fatos de execução (Strings.t.sol)" stringFactTests
+  , testGroup "tuplas: fatos de execução (Tuples.t.sol)" tupleFactTests
   , testGroup "atribuição composta (ADR 0027): fatos de execução" compoundTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
@@ -1048,6 +1050,122 @@ profilesTests =
     step w (who, f, args) = case call who p f args w of
       (Success _, w') -> w'
       (o, _) -> error ("passo falhou: " <> renderOutcome o)
+
+-- | @examples/Pool.sol@; os mesmos valores em
+-- @tests/semantica/test/ExamplesF13.t.sol@ (ExamplesF13PoolTest).
+poolTests :: [TestTree]
+poolTests =
+  [ testCase "valores iniciais e reserva vazia" $ do
+      q p "getReserves" [] w0 @?= Success [uint 0, uint 0, uint 0]
+      q p "quote" [uint 100, bool True] w0 @?= Reverted (RevertCustom "Empty()" [])
+      q p "swap" [uint 1, bool True] w0 @?= Reverted (RevertCustom "Empty()" [])
+      q r "reservesSum" [] w0 @?= Success [uint 0]
+      q r "sharesOf" [address alice] w0 @?= Success [uint 0]
+  , testCase "deposit: reservas, posição e kLast" $ do
+      let (o, w) = call alice p "deposit" [uint 1000, uint 2000] (warp 1000 w0)
+      o @?= Success [uint 3000]
+      q p "getReserves" [] w @?= Success [uint 1000, uint 2000, uint 1000]
+      q p "kLast" [] w @?= Success [uint 2000000]
+      q p "positions" [address alice] w @?= Success [uint 3000, uint 1000]
+      q p "totalShares" [] w @?= Success [uint 3000]
+      q r "sharesOf" [address alice] w @?= Success [uint 3000]
+  , testCase "quote: dois retornos" $ do
+      q p "quote" [uint 100, bool True] w1 @?= Success [uint 181, uint 0]
+      q p "quote" [uint 1000, bool False] w1 @?= Success [uint 332, uint 3]
+  , testCase "swap nos dois sentidos" $ do
+      let (o2, w2) = call bob p "swap" [uint 100, bool True] (warp 2000 w1)
+      o2 @?= Success [uint 181]
+      lastEvents w2 @?= [Event p "Swapped" [address bob, uint 100, uint 181, bool True]]
+      q p "getReserves" [] w2 @?= Success [uint 1100, uint 1819, uint 2000]
+      let (o3, w3) = call bob p "swap" [uint 1000, bool False] w2
+      o3 @?= Success [uint 389]
+      q p "getReserves" [] w3 @?= Success [uint 711, uint 2819, uint 2000]
+      q t "invariant_kNeverDecreases" [] w3 @?= Success [bool True]
+  , testCase "Router: atribuição a variáveis de estado a partir de uma chamada externa" $ do
+      let w2 = step (warp 2000 w1) (bob, p, "swap", [uint 100, bool True])
+          (o, w3) = call alice r "preview" [uint 100, bool True] w2
+      o @?= Success [uint 151]
+      q r "lastOut" [] w3 @?= Success [uint 151]
+      q r "lastFee" [] w3 @?= Success [uint 0]
+      q r "reservesSum" [] w3 @?= Success [uint 2919]
+  , testCase "TooLarge antes e depois da cotação" $ do
+      q p "swap" [uint (2 ^ (112 :: Int)), bool True] w1
+        @?= Reverted (RevertCustom "TooLarge(uint256)" [uint (2 ^ (112 :: Int))])
+      q p "swap" [uint (2 ^ (112 :: Int) - 1), bool True] w1
+        @?= Reverted (RevertCustom "TooLarge(uint256)" [uint (1000 + 2 ^ (112 :: Int) - 1)])
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource poolSource)
+    dep n args w = case deploy carol n args w of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    (p, wa) = dep "Pool" [] src
+    (r, wb) = dep "Router" [address p] wa
+    (t, w0) = dep "PoolTest" [address p] wb
+    w1 = step (warp 1000 w0) (alice, p, "deposit", [uint 1000, uint 2000])
+    q a f args w = query carol a f args w
+    step w (who, a, f, args) = case call who a f args w of
+      (Success _, w') -> w'
+      (o, _) -> error ("passo falhou: " <> renderOutcome o)
+
+-- * Tuplas: o alvo de tests/semantica/test/Tuples.t.sol (TupleTarget)
+
+tupleTarget :: Scontract
+tupleTarget = contract "TupleTarget"
+  [ stateVar Public uint256 "g1" (Just (lit 1))
+  , stateVar Public uint256 "g2" (Just (lit 2))
+  , stateVar Public uint256 "bumps" Nothing
+  ]
+  [ fun "two" [] [("", uint8), ("", uint8)] Internal Pure [retTup [lit 200, lit 100]]
+  , fun "bump" [] [("", uint256)] External Nonpayable [st "bumps" +=: lit 1, ret (st "bumps")]
+  , fun "swapValues" [("x", uint256), ("y", uint256)] [("", uint256), ("", uint256)] External Nonpayable
+      [ assignTup [Just "g1", Just "g2"] (tupList [st "g2", st "g1"])
+      , assignTup [Just "x", Just "y"] (tupList [var "y", var "x"])
+      , retTup [add (mul (var "x") (lit 10)) (var "y"), add (mul (st "g1") (lit 10)) (st "g2")]
+      ]
+  , fun "orderAssign" [("z", uint256), ("x", uint256)] [("p", uint256), ("q", uint256)] External Pure
+      [assignTup [Just "p", Just "q"] (tupList [divE (lit 1) (var "z"), add (var "x") (lit 1)])]
+  , fun "orderDecl" [("z", uint256), ("x", uint256)] [("", uint256)] External Pure
+      [ declTup [Just ("p", uint256), Just ("q", uint256)] (tupList [divE (lit 1) (var "z"), add (var "x") (lit 1)])
+      , ret (add (var "p") (var "q"))
+      ]
+  , fun "orderReturn" [("z", uint256), ("x", uint256)] [("", uint256), ("", uint256)] External Pure
+      [retTup [divE (lit 1) (var "z"), add (var "x") (lit 1)]]
+  , fun "convert" [] [("", uint256)] External Pure
+      [ declTup [Just ("p", uint256), Just ("q", uintN 16)] (tupCall (callE "two" []))
+      , ret (add (var "p") (var "q"))
+      ]
+  , fun "omitted" [] [("a", uint256)] External Nonpayable
+      [assignTup [Just "a", Nothing] (tupList [lit 1, extCall thisE "bump" []])]
+  , fun "namedReturns" [] [("a", uint256), ("b", uint256)] External Pure
+      [var "a" =: lit 1, var "b" =: lit 2, retTup [var "b", var "a"]]
+  ]
+  Nothing
+
+tupleFactTests :: [TestTree]
+tupleFactTests =
+  [ testCase "Tuples.t.sol: test_tupleSwapValues" $
+      fst (call alice t "swapValues" [uint 3, uint 4] w0) @?= Success [uint 43, uint 21]
+  , testCase "Tuples.t.sol: test_tupleComponentsLeftToRight" $ do
+      let mx = uint (2 ^ (256 :: Int) - 1)
+      q "orderAssign" [uint 0, mx] @?= Reverted (RevertPanic 0x12)
+      q "orderDecl" [uint 0, mx] @?= Reverted (RevertPanic 0x12)
+      q "orderReturn" [uint 0, mx] @?= Reverted (RevertPanic 0x12)
+  , testCase "Tuples.t.sol: test_tupleDeclConversion" $
+      q "convert" [] @?= Success [uint 300]
+  , testCase "Tuples.t.sol: test_tupleOmittedEvaluated" $ do
+      let (o, w1) = call alice t "omitted" [] w0
+      o @?= Success [uint 1]
+      query alice t "bumps" [] w1 @?= Success [uint 1]
+  , testCase "Tuples.t.sol: test_tupleReturnBeforeWrite" $
+      q "namedReturns" [] @?= Success [uint 2, uint 1]
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource [tupleTarget])
+    (t, w0) = case deploy alice "TupleTarget" [] src of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query alice t f args w0
 
 -- * string: o alvo de tests/semantica/test/Strings.t.sol (StringTarget)
 

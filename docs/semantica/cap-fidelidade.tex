@@ -119,7 +119,11 @@ com $\mathsf{carrega}$ seguido de $\mathsf{passa}$, porque não há ponteiros \t
 (\rref{R-STRING-STORAGE}) e nada altera uma string depois de criada. As mensagens de
 \texttt{require} e \texttt{revert} são expressões, e a cláusula \texttt{catch Error(string memory
 $x$)} liga a mensagem. Uma chave de mapeamento \texttt{string} é codificada por uma função
-injetiva dos bytes.
+injetiva dos bytes. A F13b acrescentou as tuplas (ADR~0032): funções com vários retornos, e
+\texttt{SCall} e \texttt{SExt} ligam os retornos a locais novas. A forma anotada não tem
+expressão de tupla. A elaboração escreve a desestruturação e o $\kwm{return}$ de tupla com
+locais ocultas, avaliadas antes de qualquer gravação, e confere \rref{R-EFFECTS} sobre os
+componentes, que o type checker não vê juntos.
 
 \begin{center}
 \small

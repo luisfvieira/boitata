@@ -79,7 +79,7 @@ data Dict c where
 -- | O que todo tipo valor do gerador satisfaz.
 data VD t where
   VD :: (ValueType t, WordType t, Decl0Ok t, LitEff t ~ ConstE, Src 'LStore t ~ t, MemOf t ~ t,
-         NoMemParams '[t],
+         NoMemParams '[t], TupleComps '[t, t],
          AssignOk 'LStore t (Sx 'PMut '[] 'False 'False)) => VD t
 
 vd :: TyW t -> VD t
@@ -264,6 +264,13 @@ withMutC m k = case m of
   MWView -> k
   MWNon -> k
 
+-- | Uma função @pure@ cabe em qualquer contexto.
+withPureC :: PermW p -> (PermLe 'PPure p ~ 'True => r) -> r
+withPureC p k = case p of
+  PPureW -> k
+  PViewW -> k
+  PMutW -> k
+
 data BoolW (b :: Bool) where
   TrueW :: BoolW 'True
   FalseW :: BoolW 'False
@@ -311,6 +318,9 @@ data St = St
   , stNonzero :: Modifier G '[UInt256] 'PPure 'False
   , stNotSelf :: Modifier G '[] 'PView 'False
   , stFns :: [SomeFn]
+  , stPair :: Fn G '[UInt256, Int8] '[UInt256, Int8] 'VInternal 'MPure
+    -- ^ dois retornos (F13b, ADR 0032)
+  , stPairExt :: Fn G '[UInt256, Int8] '[UInt256, Int8] 'VPublic 'MView
   }
 
 -- | O contexto de execução de um trecho gerado: os handles e as locais em
@@ -622,6 +632,9 @@ genStmts p rw lpw ukw fns senv n
       , [(1, lowS) | isJust (isMut p)]
       , [(1, callS) | isJust (isMut p), P.not (null fns)]
       , [(1, tryS) | isJust (isMut p), P.not (null fns)]
+      , [(1, tupDeclS)]
+      , [(1, tupSwapS) | P.not (null sameTyPairs)]
+      , [(1, tupAssignCallS) | isJust (isMut p)]
       ])
   where
     rest :: SEnv -> Gen (GS p rs lp uk)
@@ -809,6 +822,46 @@ genStmts p rw lpw ukw fns senv n
                    else catchError (pure ()))
                 k r)
 
+    -- Tuplas (F13b): desestruturação de uma chamada interna com dois retornos,
+    -- troca de duas locais do mesmo tipo e atribuição de retornos a variáveis de
+    -- estado, com componentes omitidos.
+    tupDeclS = do
+      x <- expr WU256
+      y <- expr WI8
+      k <- rest (SomeTy WI8 : SomeTy WU256 : senv)
+      pure (\r@(st, env) -> case (x r, y r) of
+        (AE ex ux, AE ey uy) -> j2 ex ey (\ej -> withEff ej $ withPureC p $ do
+          (a, b) <- callTup ["ta", "tb"] (stPair st) (ux, uy)
+          k (st, SomeLocal WI8 b : SomeLocal WU256 a : env)))
+    sameTyPairs = [(i, j', st') | (i, st'@(SomeTy w)) <- zip [0 :: Int ..] senv
+                                , (j', SomeTy w') <- zip [0 :: Int ..] senv, i P.< j', sameTy w w']
+    tupSwapS = do
+      (i, j', SomeTy w) <- elements sameTyPairs
+      case vd w of
+        VD -> do
+          k <- rest senv
+          pure (\r -> withEff EPW $ do
+            let a = local' r i w
+                b = local' r j' w
+            assignTup (a, b) (tupleOf (b, a))
+            k r)
+    tupAssignCallS = case isMut p of
+      Nothing -> discard
+      Just Refl -> do
+        x <- expr WU256
+        y <- expr WI8
+        which <- choose (0 :: Int, 2)
+        external <- bool
+        k <- rest senv
+        pure (\r@(st, _) -> case (x r, y r) of
+          (AE ex ux, AE ey uy) -> j2 ex ey (\ej -> withEff ej $ withEff EVW $ do
+            let src = if external then fromExt this (stPairExt st) (ux, uy) else fromCall (stPair st) (ux, uy)
+            case which of
+              0 -> assignTup (stVars st WU256, stVars st WI8) src
+              1 -> assignTup (stVars st WU256, Skip) src
+              _ -> assignTup (Skip, stVars st WI8) src
+            k r))
+
 localOf :: (SolType t, Decl0Ok t) => TyW t -> String -> Code s (Exp (CtrS s) PureE 'LLocal t)
 localOf _ = local0
 
@@ -947,7 +1000,16 @@ buildContract plans = contract $ mdo
         WB32 -> vB32
         WAddr -> vAddr
         WColor -> vColor
-      st = St vars mp arr dyn pt pts cu ci cdiv ev er nz ns (catMaybes fns)
+      st = St vars mp arr dyn pt pts cu ci cdiv ev er nz ns (catMaybes fns) pairFn pairExtFn
+  pairFn <- fn internal pureFn "pair" (arg @UInt256 "x", arg @Int8 "y") (arg @UInt256 "a", arg @Int8 "b") $
+    \(x, y) (a, b) -> do
+      assignTup (a, b) (tupleOf (x, y))
+      ifThen (a > 100) $ rets (a - 1, b)
+      rets (a, neg b)
+  pairExtFn <- fn public view "pairExt" (arg @UInt256 "x", arg @Int8 "y") (arg @UInt256 "a", arg @Int8 "b") $
+    \(x, y) _ -> do
+      (c, d) <- callTup ["c", "d"] pairFn (x, y)
+      rets (c + vU256, d)
   fns <- mapM (defineFn st) plans
   pure ()
 

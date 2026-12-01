@@ -193,7 +193,16 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
              ; (1, a <- e u8 ;; ret (SRevertErr "Er" [a]))
              ; (1, c <- e TBool ;; a <- e u8 ;; ret (SRequireErr c "Er" [a]))
              ; (1, v <- e u8 ;; ret (SReturn (Some v)))
-             ; (if calls then 1 else 0, a <- e u8 ;; ret (SCall "g" [a]))
+             ; (if calls then 1 else 0, a <- e u8 ;; ret (SCall "g" [a] []))
+               (** F13b: os retornos ligados a locais novas. *)
+             ; (if calls then 1 else 0, a <- e u8 ;; ret (SCall "g" [a] [Some (fresh_name n)]))
+             ; (if calls then 2 else 0, a <- e u8 ;;
+                   xs <- elems_ [Some (fresh_name n); Some ("b" ++ fresh_name n)]
+                           [ [Some (fresh_name n); Some ("b" ++ fresh_name n)]
+                           ; [None; Some ("b" ++ fresh_name n)]
+                           ; [Some (fresh_name n); None]
+                           ; [] ] ;;
+                   ret (SCall "g2" [a] xs))
              ; (if calls then 1 else 0, v <- e u8 ;;
                    ret (SLow (LtDecl (fresh_name n)) (EEnv EvThis) (EConv u8 u256 v)))
              ; (if calls then w else 0, a <- e u8 ;;
@@ -205,7 +214,9 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
                           (Some (Some ("p" ++ fresh_name n), c)) (Some d)))
              ; (if calls then 1 else 0, a <- e u8 ;; m <- gen_mut ;;
                    match ext_h m a with
-                   | EExt e0 f ps rs m' ev args => ret (SExt e0 f ps rs m' ev args)
+                   | EExt e0 f ps rs m' ev args =>
+                       xs <- elems_ [] [[]; [Some (fresh_name n)]; [None]] ;;
+                       ret (SExt e0 f ps rs m' ev args xs)
                    | _ => ret SBreak
                    end)
              ; (2 * w, c <- e TBool ;;
@@ -221,6 +232,10 @@ Fixpoint gen_stmts (d : nat) (calls : bool)
                 | SDecl TString _ _ => G0
                 | SDecl t x _ => (x, t) :: G0
                 | SLow (LtDecl x) _ _ => (x, TBool) :: G0
+                | SCall "g" _ [Some x] | SExt _ _ _ _ _ _ _ [Some x] => (x, u8) :: G0
+                | SCall "g2" _ [Some x; Some y] => (y, TBool) :: (x, u8) :: G0
+                | SCall "g2" _ [None; Some y] => (y, TBool) :: G0
+                | SCall "g2" _ [Some x; None] => (x, u8) :: G0
                 | _ => G0
                 end in
       ss <- go G1 u (S n) len' ;;
@@ -259,6 +274,7 @@ Definition gen_modified (bf : list stmt) : G (list stmt) :=
 Definition gen_contract : G contract :=
   bg <- gen_stmts 1 true [("p", u8); ("q", u8)] false 1000 3 ;;
   bh <- gen_stmts 1 true [("hp", u8); ("hq", u8)] false 4000 3 ;;
+  bg2 <- gen_stmts 1 true [("p2", u8); ("q1", u8); ("q2", TBool)] false 7000 2 ;;
   br <- gen_stmts 1 true [] false 5000 2 ;;
   bfb <- gen_stmts 1 false [] false 6000 2 ;;
   hasr <- arbitrary ;; hasf <- arbitrary ;;
@@ -272,6 +288,7 @@ Definition gen_contract : G contract :=
     ; mkVar "m" (TMapping u8 u8) Public None false
     ; mkVar "mm" (TMapping TAddress (TMapping u8 TBool)) Internal None false ]
     [ mkFun "g" [("p", u8)] [("q", u8)] Internal Nonpayable bg
+    ; mkFun "g2" [("p2", u8)] [("q1", u8); ("q2", TBool)] Internal Nonpayable (map mod_safe bg2)
     ; mkFun "f" [("a", u8); ("c", TBool)] [("r", u8)] Public Payable bf
     ; mkFun "h" [("hp", u8)] [("hq", u8)] External Payable bh ]
     None

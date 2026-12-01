@@ -54,6 +54,10 @@
     mensagens de [require] e [revert] são expressões [string], e a cláusula
     [catch Error(string memory x)] pode ligar a mensagem.
 
+    F13b (ADR 0032): funções com vários retornos. [SCall] e [SExt] ligam os
+    retornos a locais novas; as tuplas da forma concreta (desestruturação e
+    [return] de tupla) são elaboradas nessas formas e em locais ocultas.
+
     ADR 0027: a atribuição composta [lv op= e] ([SOpAssign]) avalia [e]
     antes do lugar, como os dois geradores do solc. *)
 
@@ -228,7 +232,9 @@ Inductive stmt : Type :=
 | SOpAssign (op : binop) (t : ty) (m : mode) (lv e : expr)
     (** [lv op= e] (ADR 0027): avalia [e], depois o lugar [lv] uma vez, lê o
         lugar, calcula [lv op e] com o tipo [t] e o modo [m] e grava *)
-| SCall (f : ident) (args : list expr)     (** [do f(args)]: chamada como comando *)
+| SCall (f : ident) (args : list expr) (xs : list (option ident))
+    (** [do f(args)]: chamada como comando; os retornos ligam as locais novas
+        de [xs] (nenhuma se [xs] é vazia; F13b, ADR 0032) *)
 | SBlock (ss : list stmt)
 | SUnchecked (ss : list stmt)
 | SIf (e : expr) (s1 s2 : stmt)
@@ -254,8 +260,9 @@ Inductive stmt : Type :=
     (** o [_] de um modificador: executa o restante da cadeia ([ss]); um
         [return] em [ss] volta para depois do [_] *)
 | SExt (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
-    (args : list expr)
-    (** chamada externa como comando; os retornos são descartados *)
+    (args : list expr) (xs : list (option ident))
+    (** chamada externa como comando; os retornos ligam as locais novas de
+        [xs], como em [SCall] *)
 | SLow (k : ltarget) (ea ev : expr)
     (** [ea.call{value: ev}("")]: o resultado [bool] vai para [k] *)
 | STry (e0 : expr) (f : ident) (ps rs : list ty) (m : mutability) (ev : option expr)
@@ -453,7 +460,7 @@ Section StmtInd.
   Variable P : stmt -> Prop.
   Hypothesis HDecl : forall t x init, P (SDecl t x init).
   Hypothesis HAssign : forall lv e, P (SAssign lv e).
-  Hypothesis HCall : forall f args, P (SCall f args).
+  Hypothesis HCall : forall f args xs, P (SCall f args xs).
   Hypothesis HBlock : forall ss, Forall P ss -> P (SBlock ss).
   Hypothesis HUnchecked : forall ss, Forall P ss -> P (SUnchecked ss).
   Hypothesis HIf : forall e s1 s2, P s1 -> P s2 -> P (SIf e s1 s2).
@@ -472,7 +479,7 @@ Section StmtInd.
   Hypothesis HRequireErr : forall e er args, P (SRequireErr e er args).
   Hypothesis HMod : forall ps args body, Forall P body -> P (SMod ps args body).
   Hypothesis HPlace : forall ss, Forall P ss -> P (SPlace ss).
-  Hypothesis HExt : forall e0 f ps rs m ev args, P (SExt e0 f ps rs m ev args).
+  Hypothesis HExt : forall e0 f ps rs m ev args xs, P (SExt e0 f ps rs m ev args xs).
   Hypothesis HLow : forall kt ea ev, P (SLow kt ea ev).
   Hypothesis HTry : forall e0 f ps rs m ev args rets body cerr cpanic call,
     Forall P body ->
@@ -492,7 +499,7 @@ Section StmtInd.
     | SDecl t x init => HDecl t x init
     | SAssign lv e => HAssign lv e
     | SOpAssign op t m lv e => HOpAssign op t m lv e
-    | SCall f args => HCall f args
+    | SCall f args xs => HCall f args xs
     | SBlock ss => HBlock ss (go ss)
     | SUnchecked ss => HUnchecked ss (go ss)
     | SIf e s1 s2 => HIf e s1 s2 (stmt_ind' s1) (stmt_ind' s2)
@@ -511,7 +518,7 @@ Section StmtInd.
     | SRequireErr e er args => HRequireErr e er args
     | SMod ps args body => HMod ps args body (go body)
     | SPlace ss => HPlace ss (go ss)
-    | SExt e0 f ps rs m ev args => HExt e0 f ps rs m ev args
+    | SExt e0 f ps rs m ev args xs => HExt e0 f ps rs m ev args xs
     | SLow kt ea ev => HLow kt ea ev
     | STry e0 f ps rs m ev args rets body cerr cpanic call =>
         HTry e0 f ps rs m ev args rets body cerr cpanic call (go body)

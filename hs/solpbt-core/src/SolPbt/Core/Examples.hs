@@ -49,6 +49,7 @@ module SolPbt.Core.Examples
     -- ** keccak256 (F11a)
   , coinFlipSource
   , profilesSource
+  , poolSource
   ) where
 
 import SolPbt.Core.Build
@@ -827,3 +828,93 @@ bankSource =
               <> [st "balances" ! sender =: lit 0 | not safe]
               <> [emit "Withdrawal" [sender, var "amount"]] ) ]
         Nothing
+
+-- | @examples/Pool.sol@ (F13b, ADR 0032): funções com vários retornos,
+-- desestruturação de chamadas internas e externas e de tuplas, componentes
+-- omitidos e @return@ de tupla.
+poolSource :: Sprogram
+poolSource =
+  [ withEvents [event "Swapped" [(addressT, True), (uint256, False), (uint256, False), (boolT, False)]]
+      [customError "Empty" [], customError "TooLarge" [uint256]]
+    $ contractT "Pool"
+      [struct "Position" [("shares", uint256), ("since", u32)]] []
+      [ stateVar Public u112 "reserveA" Nothing
+      , stateVar Public u112 "reserveB" Nothing
+      , stateVar Public u32 "lastUpdate" Nothing
+      , stateVar Public uint256 "kLast" Nothing
+      , stateVar Public uint256 "totalShares" Nothing
+      , stateVar Public (mapping addressT (named "Position")) "positions" Nothing
+      ]
+      [ fun "getReserves" [] [("", u112), ("", u112), ("", u32)] Public View
+          [retTup [st "reserveA", st "reserveB", st "lastUpdate"]]
+      , fun "ordered" [("aToB", boolT)] [("rIn", uint256), ("rOut", uint256)] Internal View
+          [ declTup [Just ("a", u112), Just ("b", u112), Nothing] (tupCall (callE "getReserves" []))
+          , assignTup [Just "rIn", Just "rOut"] (tupList [var "a", var "b"])
+          , ifThen (notE (var "aToB")) [assignTup [Just "rIn", Just "rOut"] (tupList [var "rOut", var "rIn"])]
+          ]
+      , fun "quote" [("amountIn", uint256), ("aToB", boolT)] [("amountOut", uint256), ("fee", uint256)]
+          Public View
+          [ declTup [Just ("rIn", uint256), Just ("rOut", uint256)] (tupCall (callE "ordered" [var "aToB"]))
+          , ifThen (orE (eq (var "rIn") (lit 0)) (eq (var "rOut") (lit 0))) [revertE "Empty" []]
+          , var "fee" =: divE (mul (var "amountIn") (lit 3)) (lit 1000)
+          , var "amountOut" =: divE (mul (sub (var "amountIn") (var "fee")) (var "rOut"))
+                                    (sub (add (var "rIn") (var "amountIn")) (var "fee"))
+          ]
+      , fun "deposit" [("a", u112), ("b", u112)] [("minted", uint256)] External Nonpayable
+          [ var "minted" =: add (conv uint256 (var "a")) (var "b")
+          , assignTup [Just "reserveA", Just "reserveB"]
+              (tupList [add (st "reserveA") (var "a"), add (st "reserveB") (var "b")])
+          , st "totalShares" +=: var "minted"
+          , field mine "shares" +=: var "minted"
+          , field mine "since" =: conv u32 timestamp
+          , st "lastUpdate" =: conv u32 timestamp
+          , st "kLast" =: mul (conv uint256 (st "reserveA")) (st "reserveB")
+          ]
+      , fun "swap" [("amountIn", uint256), ("aToB", boolT)] [("amountOut", uint256)] External Nonpayable
+          [ ifThen (gt (var "amountIn") (typeMax u112)) [revertE "TooLarge" [var "amountIn"]]
+          , assignTup [Just "amountOut", Nothing] (tupCall (callE "quote" [var "amountIn", var "aToB"]))
+          , declTup [Just ("rIn", uint256), Just ("rOut", uint256)] (tupCall (callE "ordered" [var "aToB"]))
+          , assignTup [Just "rIn", Just "rOut"]
+              (tupList [add (var "rIn") (var "amountIn"), sub (var "rOut") (var "amountOut")])
+          , ifThen (gt (var "rIn") (typeMax u112)) [revertE "TooLarge" [var "rIn"]]
+          , ifS (var "aToB")
+              [assignTup [Just "reserveA", Just "reserveB"] (tupList [conv u112 (var "rIn"), conv u112 (var "rOut")])]
+              [assignTup [Just "reserveA", Just "reserveB"] (tupList [conv u112 (var "rOut"), conv u112 (var "rIn")])]
+          , st "lastUpdate" =: conv u32 timestamp
+          , emit "Swapped" [sender, var "amountIn", var "amountOut", var "aToB"]
+          ]
+      ]
+      Nothing
+  , contract "Router"
+      [ stateVar Public (named "Pool") "pool" Nothing
+      , stateVar Public uint256 "lastOut" Nothing
+      , stateVar Public uint256 "lastFee" Nothing
+      ]
+      [ fun "preview" [("amountIn", uint256), ("aToB", boolT)] [("", uint256)] External Nonpayable
+          [ assignTup [Just "lastOut", Just "lastFee"]
+              (tupCall (extCall (st "pool") "quote" [var "amountIn", var "aToB"]))
+          , ret (st "lastOut")
+          ]
+      , fun "reservesSum" [] [("total", uint256)] External View
+          [ declTup [Just ("a", u112), Just ("b", u112), Nothing] (tupCall (extCall (st "pool") "getReserves" []))
+          , var "total" =: add (conv uint256 (var "a")) (var "b")
+          ]
+      , fun "sharesOf" [("who", addressT)] [("", uint256)] External View
+          [ declTup [Just ("s", uint256), Nothing] (tupCall (extCall (st "pool") "positions" [var "who"]))
+          , ret (var "s")
+          ]
+      ]
+      (Just (ctor [("p", named "Pool")] [st "pool" =: var "p"]))
+  , contract "PoolTest"
+      [stateVar Public (named "Pool") "pool" Nothing]
+      [ fun "invariant_kNeverDecreases" [] [("", boolT)] External View
+          [ declTup [Just ("a", u112), Just ("b", u112), Nothing] (tupCall (extCall (st "pool") "getReserves" []))
+          , ret (ge (mul (conv uint256 (var "a")) (var "b")) (extCall (st "pool") "kLast" []))
+          ]
+      ]
+      (Just (ctor [("p", named "Pool")] [st "pool" =: var "p"]))
+  ]
+  where
+    u112 = uintN 112
+    u32 = uintN 32
+    mine = st "positions" ! sender

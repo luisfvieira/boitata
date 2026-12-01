@@ -76,9 +76,15 @@ typeError p = Diagnostic Nothing KType code (T.intercalate " " ("the program is 
         [(Nothing, "strings are not compared with `==` or `!=` (R-STRING)")]
       SxStr x | invalidUtf8 x ->
         [(Nothing, "a string literal converts to `string` only if its bytes are valid UTF-8")]
+      SxLength (SxName x) | bytesName x ->
+        [(Nothing, "`b.length` of a `bytesM` is not supported yet")]
       _ -> []
+    bytesName x = x `elem` [y | c <- p, (y, t) <- declsOf c, isBytes t]
+    isBytes = \case SyBytes _ -> True; _ -> False
     stmtHint = \case
       SsExt _ m _ _ | m `elem` ["send", "transfer"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
+      SsAssignTup _ (TuList es) | any (\a -> refArg p a || stringArg p a) es ->
+        [(Just "R-TUPLE-REF", "in an assignment from a tuple, the components have value types; structs, arrays and strings are not accepted")]
       _ -> []
 
 -- | Uma expressão @string@, pelo que se vê na forma concreta: um literal ou
@@ -129,6 +135,7 @@ declsOf c@(MkSContract _ _ _ vars funs ctor _ _ mods _ recv fb) =
     <> maybe [] (\(MkSCtor ps _ _ _) -> ps) ctor
     <> concat [ps | MkSMod _ ps _ <- mods]
     <> [(x, t) | SsDecl t x _ <- progStmts c]
+    <> [(x, t) | SsDeclTup ds _ <- progStmts c, Just (x, t) <- ds]
 
 -- * Travessias
 
@@ -184,7 +191,12 @@ stmtExprs = \case
   SsExt a _ v as -> a : maybe [] pure v <> as
   SsLow _ a v -> a : maybe [] pure v
   SsTry a _ v as _ _ _ _ _ -> a : maybe [] pure v <> as
+  SsDeclTup _ src -> tupExprs src
+  SsAssignTup _ src -> tupExprs src
+  SsReturnTup es -> es
   _ -> []
+  where
+    tupExprs = \case TuCall e -> [e]; TuList es -> es
 
 -- | A expressão e todas as subexpressões.
 subExprs :: Sexpr -> [Sexpr]
@@ -259,7 +271,16 @@ canonical = map contract
       SsTry a f v as rs body cerr cpanic call ->
         SsTry (ex a) f (fmap ex v) (map ex as) rs (map st body) (fmap (map st) <$> cerr)
           (fmap (map st) <$> cpanic) (map st <$> call)
+      SsDeclTup ds src -> SsDeclTup ds (tup src)
+      SsAssignTup xs src -> SsAssignTup xs (tup src)
+      SsReturnTup [e] -> SsReturn (Just (ex e))
+      SsReturnTup es -> SsReturnTup (map ex es)
       s -> s
+    -- Uma tupla de um componente é impressa como @(e)@, que é só @e@.
+    tup = \case
+      TuCall e -> TuCall (ex e)
+      TuList [e] -> TuCall (ex e)
+      TuList es -> TuList (map ex es)
     ex = \case
       SxNum z | z < 0 -> SxUn UNeg (SxNum (negate z))
       SxUn o a -> SxUn o (ex a)

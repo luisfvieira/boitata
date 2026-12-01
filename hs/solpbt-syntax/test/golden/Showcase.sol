@@ -3,6 +3,8 @@ pragma solidity ^0.8.27;
 
 interface IRunner {
     function run(uint256 v) external payable returns (uint256 out);
+
+    function pair() external view returns (uint256, bool);
 }
 
 contract Showcase {
@@ -129,5 +131,19 @@ contract Showcase {
             require(code != 0, Bad(code));
         } catch {}
         r.run(address(this).balance);
+    }
+
+    function minmax(uint256 x, uint256 y) internal pure returns (uint256, uint256) {
+        if (x < y)
+            return (x, y);
+        return (y, x);
+    }
+
+    function tuples(IRunner r) public view returns (uint256 lo, bool ok) {
+        (uint256 a, ) = minmax(3, 1);
+        (uint8 b, uint256 c) = (7, a);
+        (lo, ok) = r.pair();
+        (a, , c) = (c, uint256(b), a);
+        return (a + lo, ok);
     }
 }

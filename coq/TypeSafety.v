@@ -1903,6 +1903,22 @@ Proof.
     rewrite Hg. eauto.
 Qed.
 
+(** As locais novas de [SCall], [SExt] e [try] só estendem Γ. *)
+Lemma tenv_opt_mono : forall xs ts G x t,
+  ~ In x (somes xs) -> SMap.get G x = Some t -> SMap.get (tenv_opt G xs ts) x = Some t.
+Proof.
+  intros xs. induction xs as [|o xs IH]; intros ts G x t Hn Hx; [exact Hx|].
+  destruct o as [y|], ts as [|t' ts]; simpl in Hn |- *; [exact Hx| |exact Hx|].
+  - apply IH; [tauto|]. rewrite SMap.get_set_neq; [exact Hx|]. intro E; subst; tauto.
+  - apply IH; [tauto | exact Hx].
+Qed.
+
+Lemma fresh_not_in : forall P C G xs x t,
+  Forall (fresh P C G) (somes xs) -> SMap.get G x = Some t -> ~ In x (somes xs).
+Proof.
+  intros P C G xs x t Hf Hx Hin. rewrite Forall_forall in Hf. destruct (Hf x Hin). congruence.
+Qed.
+
 (** Os comandos só estendem Γ. *)
 Lemma wt_ext : forall P C,
   (forall k G s G' mu, wt_stmt P C k G s G' mu ->
@@ -1913,6 +1929,8 @@ Proof.
   intros P C. apply wt_mutind; intros; auto.
   - destruct f as [Hf _]. rewrite SMap.get_set_neq; auto. intro; subst; congruence.
   - destruct f as [Hf _]. rewrite SMap.get_set_neq; auto. intro; subst; congruence.
+  - (* W_Call *) eapply tenv_opt_mono; [eapply fresh_not_in|]; eauto.
+  - (* W_Ext *) eapply tenv_opt_mono; [eapply fresh_not_in|]; eauto.
   - (* W_Low *)
     match goal with Hl : lt_ok _ _ _ ?kt _ |- _ =>
       destruct kt as [|y|y]; simpl in Hl;
@@ -2774,7 +2792,7 @@ Section Safety.
         constructor; [eapply val_ok_hext; eauto | exact Hvs].
     (* chamadas internas *)
     - intros F sg f vs fd Hwf Hf Hvs Hi. simpl. rewrite Hf.
-      destruct (frame_fun_wt F f fd Hwf Hf) as [Hn [Hpt [Hrt [Hlen [Hval [G' [mu [Hb Hm]]]]]]]].
+      destruct (frame_fun_wt F f fd Hwf Hf) as [Hn [Hpt [Hrt [Hval [G' [mu [Hb Hm]]]]]]].
       destruct (afford n (rets_cost (fd_rets fd))); [|exact I].
       assert (Hrt' : Forall (fun p => decl0_ok (snd p) = true) (fd_rets fd)).
       { rewrite Forall_forall in Hrt |- *. intros p Hp. eapply ret_ty_decl0. apply Hrt, Hp. }
@@ -2810,11 +2828,11 @@ Section Safety.
       assert (Hnb : forall o, o <> OBrk -> o <> OCont -> out_ok k o) by (intros; split; auto).
       destruct Hs as [k G t x Hfr Hw|k G t x e mu0 Hfr Hw Ht Heff
                      |k G lv e t te kd mu1 mu2 Hlv Hvt Ht Heff Hsim
-                     |k G f args fd mu0 Hf Hx Ha Hg Heff
+                     |k G f args xs fd mu0 Hf Hx Ha Hg Heff Hxl Hxn Hxf
                      |k G ss G1 mu0 Hss|k G ss G1 mu0 Hu Hss
                      |k G e s1 s2 mu0 G1 mu1 G2 mu2 Ht Heff Hd1 Hd2 H1 H2
                      |k G e s1 mu0 G1 mu1 Ht Heff Hd H1
-                     |k G Hl|k G Hl|k G Hk|k G y t e mu0 Hk Ht Heff
+                     |k G Hl|k G Hl|k G|k G y t e mu0 Hk Ht Heff
                      |k G e m mu1 mu2 Ht Ha Hg Heff|k G m mu0 Ha Heff|k G e mu0 Ht Heff
                      |k G lv t kd mu0 Hlv Hdk Hnm|k G lv et kd mu0 Hlv
                      |k G lv et te kd mu0 e mu' Hlv Hcp Ht Heff Hsim|k G lv et kd mu0 Hlv
@@ -2822,7 +2840,7 @@ Section Safety.
                      |k G e er args ed mu1 mu2 Ht Hf Ha Hg Heff
                      |k G ps args body mu1 G1 mu2 Hnd Hfr Hwl Ha Hg Heff Hb
                      |k G ss rs c G1 mu0 Hm Hl Hu Hss
-                     |k G e0 d f ps rs m ev args mu0 Ha Hps Hrs Hev Hlen Heff
+                     |k G e0 d f ps rs m ev args xs mu0 Ha Hps Hrs Hev Heff Hxl Hxn Hxf
                      |k G kt ea ev mu0 G2 Ha Hg Heff Hlt
                      |k G e0 d f ps rs m ev args rets body cerr cpanic call mu0 G1 mu1 Ge mue Gp mup
                       Ga mua Ha Hps Hrs Hev Heff Hrl Hnd Hfr Hb Hpe Hce Hpf Hcp Hca Hcl
@@ -2871,7 +2889,14 @@ Section Safety.
         * destruct IHa as [Hvs [Hi1 Hx1]].
           specialize (IHc F sg1 f vs fd Hwf Hf Hvs Hi1) as IHf.
           destruct (call P n F sg1 f vs) as [[[rets|err] sg2]| |]; simpl in *; try tauto; try solve [rev_close].
-          -- destruct IHf as [_ [Hi2 Hx2]]. fin.
+          -- destruct IHf as [Hrv [Hi2 Hx2]].
+             pose proof (env_ok_hext _ _ _ _ _ (hext_trans _ _ _ Hx1 Hx2) He) as He2.
+             assert (Hfr' : forall x, In x (somes xs) -> SMap.get G x = None).
+             { intros x Hin. rewrite Forall_forall in Hxf. apply (Hxf x Hin). }
+             destruct (bind_opt_ok _ _ xs _ rets G rho Hrv Hxn Hfr'
+                         ltac:(rewrite length_map; exact Hxl) He2) as [He3 Hext].
+             refine (conj (env_ok_mono _ _ _ _ _ Hext He3) (conj (fun _ => He3)
+                       (conj _ (conj Hi2 (hext_trans _ _ _ Hx1 Hx2))))); out_tac.
           -- destruct IHf as [Hi2 Hx2]. fin.
         * destruct IHa as [Hi1 Hx1]. fin.
       + specialize (IHss F ys rho sg k G ss G1 mu0 Hwf Hss He Hr Hi) as IHb.
@@ -3098,8 +3123,15 @@ Section Safety.
                       (hext_refl _) Hi) as IH1.
         destruct (ext_c P n F rho sg e0 f ps rs m ev args) as [[[us|err|err] sg1]| |];
           simpl in *; try tauto.
-        all: try (destruct IH1 as [_ [Hi1 Hx1]]; fin).
-        all: try (destruct IH1 as [Hi1 Hx1]; fin).
+        * destruct IH1 as [Hus [Hi1 Hx1]].
+          pose proof (env_ok_hext _ _ _ _ _ Hx1 He) as He1.
+          assert (Hfr' : forall x, In x (somes xs) -> SMap.get G x = None).
+          { intros x Hin. rewrite Forall_forall in Hxf. apply (Hxf x Hin). }
+          destruct (bind_opt_ok _ _ xs rs us G rho Hus Hxn Hfr' Hxl He1) as [He2 Hext].
+          refine (conj (env_ok_mono _ _ _ _ _ Hext He2) (conj (fun _ => He2)
+                    (conj _ (conj Hi1 Hx1)))); out_tac.
+        * destruct IH1 as [Hi1 Hx1]; fin.
+        * destruct IH1 as [Hi1 Hx1]; fin.
       + (* S-Low *)
         specialize (IHl F rho sg _ G [ea; ev] _ mu0 (ms_heap sg) Hwf Ha He (hext_refl _) Hi) as IHa.
         destruct (eval_l P n F rho sg [ea; ev]) as [[[vs|err] sg1]| |]; simpl in *; try tauto.
@@ -3325,7 +3357,7 @@ Section Safety.
           - right. rewrite <- Halt. exact Haf. }
         assert (Hwfd : wt_fun P C fd /\ fd_params fd = [] /\ fd_rets fd = [])
           by (destruct Hfw as [[A [B [D _]]]|[A [B [D _]]]]; auto).
-        destruct Hwfd as [[_ [_ [_ [_ [_ [G' [mu' [Hbd _]]]]]]]] [Hp Hr]].
+        destruct Hwfd as [[_ [_ [_ [_ [G' [mu' [Hbd _]]]]]]] [Hp Hr]].
         rewrite Hp, Hr in Hbd. simpl in Hbd.
         assert (Hi0 : minv P F' (mkMS empty_heap (transfer st (m_from msg0) (m_to msg0) (m_value msg0)) lg)).
         { split; [split; [apply (transfer_frame P); exact Hfo | exact Htr] | apply heap_ok_empty]. }

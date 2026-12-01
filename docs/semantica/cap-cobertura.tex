@@ -118,6 +118,9 @@ As pendências que a Parte~I deixou para outras fases foram resolvidas assim:
         literais (também em $\tbytes{M}$), mensagens de \texttt{require} e \texttt{revert} vindas de
         qualquer expressão \texttt{string} e \texttt{catch Error(string memory $x$)} com o nome
         ligado. Restrição nova: \rref{R-STRING-STORAGE}.
+  \item \textbf{F13b} (ADR~0032). Tuplas: funções com vários retornos, \kw{return} de tupla e
+        desestruturações em declarações e atribuições, a partir de tuplas e de chamadas internas e
+        externas, com componentes omitidos. Restrição nova: \rref{R-TUPLE-REF}.
 \end{itemize}
 
 \noindent Limitações que continuam. Fazem parte do MiniSol desta especificação, mas ainda não têm
@@ -125,8 +128,6 @@ forma concreta em Rocq, então o parser (ADR~0022) os rejeita como ``não suport
 EDSL não os escreve. Os casos do corpus que os usam estão listados em
 \texttt{hs/solpbt-syntax/test/Corpus.hs}.
 \begin{itemize}[nosep]
-  \item tuplas: múltiplos retornos, \kw{return} de tupla e desestruturações, exceto
-        \texttt{(bool ok, ) = $e$.call\{\dots\}("")};
   \item declarações de nível de arquivo, e com elas eventos e erros de nível de arquivo ou
         qualificados, e nomes qualificados;
   \item tamanho de array fixo dado por uma constante ou expressão (\texttt{uint256[N]});

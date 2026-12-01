@@ -42,6 +42,7 @@ module SolPbt.EDSL.Code
   , block
   , ret
   , ret_
+  , rets
   , require
   , requireS
   , require_
@@ -63,6 +64,18 @@ module SolPbt.EDSL.Code
   , extAs
   , extVAs
   , CallValue (..)
+    -- * Tuplas
+  , VarsTup
+  , callTup
+  , extTup
+  , Skip (..)
+  , Target
+  , TargetsOf
+  , TupSrc
+  , fromCall
+  , fromExt
+  , tupleOf
+  , assignTup
   , lowCall_
   , lowCallAs
   , lowCallInto
@@ -94,7 +107,7 @@ import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.Type.Bool (If, Not, type (||))
 import GHC.TypeLits (ErrorMessage (..), TypeError)
-import SolPbt.Core.Interp (Binop (..), Ltarget (..), Sexpr (..), Sstmt (..), Sty)
+import SolPbt.Core.Interp (Binop (..), Ltarget (..), Sexpr (..), Sstmt (..), Stup (..), Sty)
 import SolPbt.Core.Utf8 (encodeUtf8)
 import SolPbt.EDSL.Exp hiding ((+), (-), (*), (/), (%), (**), (==), (/=), (<), (<=), (>), (>=), (&&), (||), not)
 import SolPbt.EDSL.Types
@@ -318,11 +331,15 @@ block body = nested body >>= emitStmt . SsBlock
 type family ReturnOk (rs :: [Type]) (t :: Type) :: Constraint where
   ReturnOk '[r] t = r ~ t
   ReturnOk '[] _ = TypeError ('Text "a função não tem retorno: use ret_")
-  ReturnOk _ _ = TypeError ('Text "no máximo um retorno")
+  ReturnOk _ _ = TypeError ('Text "a função tem vários retornos: use rets")
 
 type family Return0Ok (rs :: [Type]) :: Constraint where
   Return0Ok '[] = ()
-  Return0Ok _ = TypeError ('Text "a função tem um retorno: use ret com o valor")
+  Return0Ok _ = TypeError ('Text "a função tem retorno: use ret ou rets com os valores")
+
+type family RetsTupOk (rs :: [Type]) :: Constraint where
+  RetsTupOk (_ ': _ ': _) = ()
+  RetsTupOk _ = TypeError ('Text "rets devolve dois ou mais valores: use ret ou ret_")
 
 -- | @return e;@
 ret :: (ReturnOk (RetS s) t, EffOk e s) => Exp (CtrS s) e l t -> Code s ()
@@ -331,6 +348,12 @@ ret e = erase e >>= emitStmt . SsReturn . Just
 -- | @return;@ numa função sem retorno ou num modificador.
 ret_ :: Return0Ok (RetS s) => Code s ()
 ret_ = emitStmt (SsReturn Nothing)
+
+-- | @return (e1, ..., en);@ numa função com vários retornos (F13b, ADR 0032).
+-- Os componentes formam um grupo, sem efeitos por construção.
+rets :: forall s tup. (RetsTupOk (RetS s), ArgsOf (CtrS s) (RetS s) tup, EffOk (ArgsEff tup) s)
+     => tup -> Code s ()
+rets xs = liftEr (eraseArgs @(CtrS s) @(RetS s) xs) >>= emitStmt . SsReturnTup
 
 -- | @require(c, "m")@, com a mensagem literal.
 require :: EffOk e s => Exp (CtrS s) e l Bool -> String -> Code s ()
@@ -460,6 +483,133 @@ extVAs hint target f value args = do
   t <- ty @r
   emitStmt (SsDecl t x (Just (SxExt st (fnName f) (Just sv) as)))
   pure (EVar x)
+
+-- * Tuplas (F13b, ADR 0032)
+
+-- | As locais novas de uma desestruturação, uma por tipo de @rs@.
+class SolTypes rs => VarsTup (rs :: [Type]) where
+  varsTup :: [String] -> Tup (Exp ctr PureE 'LLocal) rs
+
+instance VarsTup '[] where
+  varsTup _ = ()
+
+instance SolType a => VarsTup '[a] where
+  varsTup xs = EVar (xs !! 0)
+
+instance (SolType a, SolType b) => VarsTup '[a, b] where
+  varsTup xs = (EVar (xs !! 0), EVar (xs !! 1))
+
+instance (SolType a, SolType b, SolType c) => VarsTup '[a, b, c] where
+  varsTup xs = (EVar (xs !! 0), EVar (xs !! 1), EVar (xs !! 2))
+
+instance (SolType a, SolType b, SolType c, SolType d) => VarsTup '[a, b, c, d] where
+  varsTup xs = (EVar (xs !! 0), EVar (xs !! 1), EVar (xs !! 2), EVar (xs !! 3))
+
+declTup :: forall rs s. VarsTup rs => [String] -> Sexpr -> Code s (Tup (Exp (CtrS s) PureE 'LLocal) rs)
+declTup hints call = do
+  ts <- liftEr (erLocTys (Proxy @rs))
+  xs <- mapM freshName (take (length ts) (hints <> repeat "r"))
+  emitStmt (SsDeclTup [Just (x, t) | (x, t) <- zip xs ts] (TuCall call))
+  pure (varsTup @rs @(CtrS s) xs)
+
+-- | @(T1 x1, ..., Tn xn) = f(args);@: uma local nova para cada retorno de uma
+-- função interna, com os nomes sugeridos.
+callTup :: forall s ps rs v m tup. (ArgsOf (CtrS s) ps tup, EffOk (ArgsEff tup) s, NotExternal v,
+                                    CallPermOk m s, VarsTup rs)
+        => [String] -> Fn (CtrS s) ps rs v m -> tup -> Code s (Tup (Exp (CtrS s) PureE 'LLocal) rs)
+callTup hints f args = do
+  as <- liftEr (eraseArgs @(CtrS s) @ps args)
+  declTup @rs hints (SxCall (fnName f) as)
+
+-- | @(T1 x1, ..., Tn xn) = t.f(args);@
+extTup :: forall s ps rs v m d tup e0 l0. (ExtCallOk s ps rs v m d tup e0, VarsTup rs)
+       => [String] -> Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> tup
+       -> Code s (Tup (Exp (CtrS s) PureE 'LLocal) rs)
+extTup hints target f args = do
+  (st, as) <- extParts @s @ps target args
+  declTup @rs hints (SxExt st (fnName f) Nothing as)
+
+-- | Um componente omitido numa atribuição com desestruturação: @(x, , y)@.
+data Skip = Skip
+
+-- | O alvo de um componente de tipo @t@: uma variável que aceita @t@ ou 'Skip'.
+-- Que o alvo é o nome de uma variável, e não um caminho, só a montagem confere
+-- (R-TUPLE).
+class Target (s :: SCtx) (t :: Type) a where
+  eraseTarget :: a -> Er (Maybe String)
+
+instance {-# OVERLAPPING #-} Target s t Skip where
+  eraseTarget Skip = pure Nothing
+
+instance {-# OVERLAPPABLE #-} (a ~ Exp (CtrS s) e k u, AssignOk k u s, Src k u ~ t) => Target s t a where
+  eraseTarget x = eraseE x >>= \case
+    SxName n -> pure (Just n)
+    _ -> erErr "os alvos de uma atribuição com desestruturação são nomes de variáveis (R-TUPLE)"
+
+class TargetsOf (s :: SCtx) (ts :: [Type]) tgts where
+  eraseTargets :: tgts -> Er [Maybe String]
+
+instance (Target s t1 a, Target s t2 b) => TargetsOf s '[t1, t2] (a, b) where
+  eraseTargets (a, b) = sequence [eraseTarget @s @t1 a, eraseTarget @s @t2 b]
+
+instance (Target s t1 a, Target s t2 b, Target s t3 c) => TargetsOf s '[t1, t2, t3] (a, b, c) where
+  eraseTargets (a, b, c) = sequence [eraseTarget @s @t1 a, eraseTarget @s @t2 b, eraseTarget @s @t3 c]
+
+instance (Target s t1 a, Target s t2 b, Target s t3 c, Target s t4 d)
+    => TargetsOf s '[t1, t2, t3, t4] (a, b, c, d) where
+  eraseTargets (a, b, c, d) =
+    sequence [eraseTarget @s @t1 a, eraseTarget @s @t2 b, eraseTarget @s @t3 c, eraseTarget @s @t4 d]
+
+-- | O lado direito de uma atribuição com desestruturação, com os tipos dos
+-- componentes.
+newtype TupSrc (s :: SCtx) (ts :: [Type]) = TupSrc (Er Stup)
+
+-- | Os retornos de uma função interna.
+fromCall :: forall s ps rs v m tup. (ArgsOf (CtrS s) ps tup, EffOk (ArgsEff tup) s, NotExternal v,
+                                     CallPermOk m s)
+         => Fn (CtrS s) ps rs v m -> tup -> TupSrc s rs
+fromCall f args = TupSrc (TuCall . SxCall (fnName f) <$> eraseArgs @(CtrS s) @ps args)
+
+-- | Os retornos de uma chamada externa.
+fromExt :: forall s ps rs v m d tup e0 l0. ExtCallOk s ps rs v m d tup e0
+        => Exp (CtrS s) e0 l0 (Contract d) -> Fn d ps rs v m -> tup -> TupSrc s rs
+fromExt target f args = TupSrc $ do
+  st <- eraseE target
+  as <- eraseArgs @(CtrS s) @ps args
+  pure (TuCall (SxExt st (fnName f) Nothing as))
+
+-- | Tuplas de expressões @(e1, ..., en)@, com os tipos delas.
+class ExpsTup ctr tup (ts :: [Type]) | tup -> ts where
+  eraseExps :: tup -> Er [Sexpr]
+
+instance (c1 ~ ctr, c2 ~ ctr) => ExpsTup ctr (Exp c1 e1 l1 t1, Exp c2 e2 l2 t2) '[t1, t2] where
+  eraseExps (a, b) = sequence [eraseE a, eraseE b]
+
+instance (c1 ~ ctr, c2 ~ ctr, c3 ~ ctr)
+    => ExpsTup ctr (Exp c1 e1 l1 t1, Exp c2 e2 l2 t2, Exp c3 e3 l3 t3) '[t1, t2, t3] where
+  eraseExps (a, b, c) = sequence [eraseE a, eraseE b, eraseE c]
+
+instance (c1 ~ ctr, c2 ~ ctr, c3 ~ ctr, c4 ~ ctr)
+    => ExpsTup ctr (Exp c1 e1 l1 t1, Exp c2 e2 l2 t2, Exp c3 e3 l3 t3, Exp c4 e4 l4 t4) '[t1, t2, t3, t4] where
+  eraseExps (a, b, c, d) = sequence [eraseE a, eraseE b, eraseE c, eraseE d]
+
+-- | Uma tupla de expressões de tipos valor sem @string@ (R-TUPLE-REF): todos
+-- os componentes são avaliados antes de qualquer gravação, como em
+-- @(x, y) = (y, x)@. Os componentes formam um grupo, sem efeitos por construção.
+tupleOf :: forall s tup ts. (ExpsTup (CtrS s) tup ts, EffOk (ArgsEff tup) s, TupleComps ts)
+        => tup -> TupSrc s ts
+tupleOf xs = TupSrc (TuList <$> eraseExps @(CtrS s) xs)
+
+-- | @(x1, , x3) = src;@: alvos distintos (R-TUPLE).
+assignTup :: forall s ts tgts. TargetsOf s ts tgts => tgts -> TupSrc s ts -> Code s ()
+assignTup tgts (TupSrc src) = do
+  xs <- liftEr (eraseTargets @s @ts tgts)
+  let ns = [x | Just x <- xs]
+  if length (Set.fromList ns) /= length ns
+    then liftEr (erErr "os alvos de uma atribuição com desestruturação são distintos (R-TUPLE)")
+    else pure ()
+  sr <- liftEr src
+  emitStmt (SsAssignTup xs sr)
 
 -- | O valor de uma chamada de baixo nível.
 data CallValue (ctr :: Type) (e :: Eff) where

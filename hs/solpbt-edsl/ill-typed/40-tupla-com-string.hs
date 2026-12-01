@@ -1,5 +1,5 @@
--- erro: no máximo um retorno
--- dois retornos
+-- erro: R-TUPLE-REF
+-- atribuição a partir de uma tupla com componentes string (R-TUPLE-REF, ADR 0032)
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE RecursiveDo #-}
@@ -35,5 +35,7 @@ one c = [anyContract c]
 prog :: [AnyContract]
 prog =
   one $ contract $ do
-    _ <- fn public pureFn "f" () (arg @UInt8 "a", arg @UInt8 "b") $ \() _ -> pure ()
+    a <- stateVar @Str public "a"
+    b <- stateVar @Str public "b"
+    _ <- fn public nonpayable "f" () () $ \() () -> assignTup (a, b) (tupleOf (b, a))
     pure ()
