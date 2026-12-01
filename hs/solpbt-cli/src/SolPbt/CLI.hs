@@ -363,8 +363,8 @@ failureLines seed cx ls =
   where
     note
       | cxCandidates cx == 0 = " (o estado inicial já viola a propriedade)"
-      | otherwise = " (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> ", reduzida de "
-                    <> plural (cxOriginalLength cx) "passo" <> ")"
+      | otherwise = " (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> " após "
+                    <> plural (cxCalls cx) "passo" <> ", reduzida de " <> plural (cxOriginalLength cx) "passo" <> ")"
 
 plural :: Int -> String -> String
 plural n w = show n <> " " <> w <> if n == 1 then "" else "s"

@@ -80,6 +80,11 @@ Estão feitas as Fases 1 a 9
   overflow em `unchecked`, controle de acesso) e um contrato de teste. `solpbt test`, no
   diretório, passa nas versões corretas e acha as 11 variantes, e os contraexemplos exportados
   falham no EVM. Os exemplos também têm contratos de teste com os seus invariantes.
+- Os experimentos da F11c ([`experiments/`](experiments/), [ADR 0029](docs/decisoes/0029-f11c-mutacao-comparacao.md))
+  comparam o solpbt com Echidna, Medusa e Foundry nos estudos de caso, com o mesmo número de
+  chamadas: um harness gerado faz as outras ferramentas rodarem a mesma campanha, e mutantes das
+  versões corretas medem o que cada ferramenta acha. Os resultados estão em
+  [`experiments/RESULTADOS.md`](experiments/RESULTADOS.md).
 - O benchmark do checkpoint do M1 mede cerca de 194 mil tx/s, contra o limite de 1 000. O CI falha
   abaixo de 5 000 tx/s
   ([ADR 0003](docs/decisoes/0003-limite-desempenho-m1.md)).
@@ -113,6 +118,7 @@ tests/semantica/run-both.sh  # fatos de execução da semântica (legado e via-I
 scripts/check-pbt-export.py  # contraexemplos exportados do motor PBT no EVM
 (cd case-studies && cabal run -v0 solpbt -- test)  # estudos de caso (F11b)
 scripts/check-difftest.py    # teste diferencial: interpretador × solc + EVM
+experiments/run.py prepare   # experimentos da F11c (ver experiments/README.md)
 make -C docs/semantica    # especificação em PDF
 ```
 
@@ -128,9 +134,11 @@ O código extraído é gerado, não versionado e nunca editado à mão
 | `hs/solpbt-pbt/` | Motor PBT: geradores, execução de sequências, shrinking, relatórios, exportação para o Foundry |
 | `hs/solpbt-difftest/` | Teste diferencial (só CI): casos aleatórios exportados como testes Foundry |
 | `hs/solpbt-cli/` | Executável `solpbt` |
+| `hs/solpbt-experiments/` | Mutador e harness das outras ferramentas (`solpbt-exp`, F11c) |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
 | `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |
 | `examples/` | Contratos de exemplo em MiniSol (Adoption, MyToken, Bank, as versões M1 e as variantes com bugs plantados), com contratos de teste |
 | `case-studies/` | Estudos de caso (BlackJack, ERC-20, Bank): versão correta, variantes com defeitos e contrato de teste |
+| `experiments/` | Mutantes e comparação com Echidna, Medusa e Foundry: driver, resultados (CSV) e relatório |
 | `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
 | `docs/` | Plano, decisões (ADRs), especificação do MiniSol em LaTeX |

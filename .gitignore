@@ -56,3 +56,6 @@ case-studies/out/
 case-studies/out-via-ir/
 case-studies/cache/
 case-studies/cache-via-ir/
+
+# experimentos da F11c (ADR 0029): diretórios gerados por experiments/run.py prepare
+experiments/work/

@@ -55,7 +55,7 @@ tests/pbt/Auction.sol
   FALHOU  Auction
           implantado: auction = Auction(duration = 1000)
           chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 3 passos (semente 1, sequência 139, reduzida de 5 passos):
+          contraexemplo com 3 passos (semente 1, sequência 139 após 617 passos, reduzida de 5 passos):
             1. warp +1000 s  ⇒ ok
             2. ator1 → Auction(auction).settle()  ⇒ ok
             3. ator1 → SolpbtAttacker(solpbtAttacker).call_bid(0)  ⇒ revert Panic(0x1): assert falhou
@@ -64,7 +64,7 @@ tests/pbt/Average.sol
   FALHOU  Average
           implantado: average = Average()
           propriedade falsa: Average.property_averageBetween
-          contraexemplo com 1 passo (semente 1, sequência 68, reduzida de 3 passos):
+          contraexemplo com 1 passo (semente 1, sequência 68 após 151 passos, reduzida de 3 passos):
             1. ator1 → Average(average).property_averageBetween(1, 1)  ⇒ ok (false)
 
 tests/pbt/BankSolvency.sol
@@ -73,7 +73,7 @@ tests/pbt/BankSolvency.sol
           implantado: vulnerableBank = VulnerableBank()
           implantado: bankSolvencyTest = BankSolvencyTest(b = vulnerableBank)
           invariante quebrado: BankSolvencyTest.invariant_solvent()
-          contraexemplo com 4 passos (semente 1, sequência 102, reduzida de 12 passos):
+          contraexemplo com 4 passos (semente 1, sequência 102 após 353 passos, reduzida de 12 passos):
             1. ator1 → VulnerableBank(vulnerableBank).deposit{value: 1}()  ⇒ ok
             2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
             3. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
@@ -84,7 +84,7 @@ tests/pbt/TokenSupply.sol
           implantado: myTokenM1SelfTransfer = MyTokenM1SelfTransfer(initialSupply = 100)
           implantado: tokenSupplyTest = TokenSupplyTest(t = myTokenM1SelfTransfer)
           invariante quebrado: TokenSupplyTest.invariant_actorsWithinSupply()
-          contraexemplo com 1 passo (semente 1, sequência 134, reduzida de 8 passos):
+          contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
 resumo: 17 passaram, 4 falharam, 1 com erro (21 arquivos)
