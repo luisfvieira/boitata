@@ -50,6 +50,7 @@ module SolPbt.Core.Examples
   , coinFlipSource
   , profilesSource
   , poolSource
+  , marketSource
   ) where
 
 import SolPbt.Core.Build
@@ -684,6 +685,7 @@ coinFlipSource = withModifiers
 -- mundo com 'SolPbt.Core.World.newWorldFromSource'.
 profilesSource :: Sprogram
 profilesSource =
+  programOf
   [ withEvents [event "Registered" [(addressT, True), (stringT, True), (stringT, False)]]
       [customError "NameTaken" [stringT, addressT]]
     $ contractT "Profiles"
@@ -735,6 +737,7 @@ profilesSource =
 -- interface; crie o mundo com 'SolPbt.Core.World.newWorldFromSource'.
 vaultSource :: Sprogram
 vaultSource =
+  programOf
   [ interface "IReceiver" [extFun "onWithdraw" [("amount", uint256)] [] Payable]
   , withEvents [event "Withdrawn" [(addressT, True), (uint256, False)]]
       [customError "Insufficient" [uint256, uint256]]
@@ -793,6 +796,7 @@ vaultWithdraw rest = fun "withdraw" [("amount", uint256)] [] External Nonpayable
 -- atacante, que reentra a partir de @receive@.
 bankSource :: Sprogram
 bankSource =
+  programOf
   [ interface "IBank" [extFun "deposit" [] [] Payable, extFun "withdraw" [] [] Nonpayable]
   , bank "Bank" True
   , bank "VulnerableBank" False
@@ -834,6 +838,7 @@ bankSource =
 -- omitidos e @return@ de tupla.
 poolSource :: Sprogram
 poolSource =
+  programOf
   [ withEvents [event "Swapped" [(addressT, True), (uint256, False), (uint256, False), (boolT, False)]]
       [customError "Empty" [], customError "TooLarge" [uint256]]
     $ contractT "Pool"
@@ -918,3 +923,83 @@ poolSource =
     u112 = uintN 112
     u32 = uintN 32
     mine = st "positions" ! sender
+
+-- | @examples/Market.sol@ (F13c, ADR 0033): a struct, o enum, o evento e o
+-- erro são de nível de arquivo, e a interface usa a struct nas assinaturas.
+marketSource :: Sprogram
+marketSource =
+  fileProgram
+  [struct "Offer" [("maker", addressT), ("side", named "Side"), ("amount", u64), ("price", u64)]]
+  [enum "Side" ["Buy", "Sell"]]
+  [event "Posted" [(uint256, True), (addressT, True), (named "Side", False), (u64, False)]]
+  [customError "NotMaker" [uint256, addressT]]
+  [ interface "IBook"
+      [ extFun "post" [("o", memory offer)] [("id", uint256)] Nonpayable
+      , extFun "offerOf" [("id", uint256)] [("o", memory offer)] View
+      , extFun "cancel" [("id", uint256)] [] Nonpayable ]
+  , contract "Book"
+      [ stateVar Public (mapping uint256 offer) "offers" Nothing
+      , stateVar Public uint256 "count" Nothing
+      , stateVar Public uint256 "openBuy" Nothing
+      , stateVar Public uint256 "openSell" Nothing
+      , stateVar Public uint256 "posted" Nothing
+      , stateVar Public uint256 "cancelled" Nothing
+      ]
+      [ fun "post" [("o", memory offer)] [("id", uint256)] External Nonpayable
+          [ ifThen (ne (field (var "o") "maker") sender) [revertE "NotMaker" [st "count", sender]]
+          , requireMsg (gt (field (var "o") "amount") (lit 0)) "empty offer"
+          , var "id" =: st "count"
+          , st "offers" ! var "id" =: var "o"
+          , st "count" +=: lit 1
+          , st "posted" +=: field (var "o") "amount"
+          , ifS (eq (field (var "o") "side") (enumVal "Side" "Buy"))
+              [st "openBuy" +=: field (var "o") "amount"]
+              [st "openSell" +=: field (var "o") "amount"]
+          , emit "Posted" [var "id", sender, field (var "o") "side", field (var "o") "amount"]
+          ]
+      , fun "offerOf" [("id", uint256)] [("o", memory offer)] External View
+          [var "o" =: st "offers" ! var "id"]
+      , fun "cancel" [("id", uint256)] [] External Nonpayable
+          [ decl offer "o" (st "offers" ! var "id")
+          , ifThen (ne (field (var "o") "maker") sender) [revertE "NotMaker" [var "id", sender]]
+          , ifS (eq (field (var "o") "side") (enumVal "Side" "Buy"))
+              [st "openBuy" -=: field (var "o") "amount"]
+              [st "openSell" -=: field (var "o") "amount"]
+          , st "cancelled" +=: field (var "o") "amount"
+          , delete (st "offers" ! var "id")
+          ]
+      ]
+      Nothing
+  , contract "Trader"
+      [ stateVar Public (named "IBook") "book" Nothing
+      , stateVar Public uint256 "lastId" Nothing
+      ]
+      [ fun "buy" [("amount", u64), ("price", u64)] [("id", uint256)] External Nonpayable
+          [ var "id" =: extCall (st "book") "post"
+              [structE "Offer" [self, enumVal "Side" "Buy", var "amount", var "price"]]
+          , st "lastId" =: var "id" ]
+      , fun "sell" [("amount", u64), ("price", u64)] [("id", uint256)] External Nonpayable
+          [ var "id" =: extCall (st "book") "post"
+              [structE "Offer" [self, enumVal "Side" "Sell", var "amount", var "price"]]
+          , st "lastId" =: var "id" ]
+      , fun "cancelLast" [] [] External Nonpayable [extS (st "book") "cancel" [st "lastId"]]
+      , fun "sideOf" [("id", uint256)] [("s", named "Side")] External View
+          [ decl (memory offer) "o" (extCall (st "book") "offerOf" [var "id"])
+          , var "s" =: field (var "o") "side" ]
+      , fun "value" [("id", uint256)] [("v", uint256)] External View
+          [ decl (memory offer) "o" (extCall (st "book") "offerOf" [var "id"])
+          , var "v" =: mul (conv uint256 (field (var "o") "amount")) (conv uint256 (field (var "o") "price")) ]
+      ]
+      (Just (ctor [("b", named "IBook")] [st "book" =: var "b"]))
+  , contract "BookTest"
+      [stateVar Public (named "Book") "book" Nothing]
+      [ fun "invariant_conservation" [] [("r", boolT)] External View
+          [ ret (eq (add (add (extCall (st "book") "openBuy" []) (extCall (st "book") "openSell" []))
+                         (extCall (st "book") "cancelled" []))
+                    (extCall (st "book") "posted" [])) ]
+      ]
+      (Just (ctor [("b", named "Book")] [st "book" =: var "b"]))
+  ]
+  where
+    u64 = uintN 64
+    offer = named "Offer"

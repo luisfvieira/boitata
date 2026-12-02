@@ -147,7 +147,8 @@ renderTypeError (IllTypedContract c []) =
   "contrato " <> c <> ": nomes de membros repetidos ou iguais ao de um contrato"
 renderTypeError (IllTypedContract c ds) = "contrato " <> c <> ": declarações mal tipadas: "
   <> unwords ds
-renderTypeError (InvalidInterfaces []) = "um membro de contrato tem o nome de uma interface"
+renderTypeError (InvalidInterfaces []) =
+  "um membro de contrato tem o nome de uma interface ou de uma declaração de nível de arquivo"
 renderTypeError (InvalidInterfaces is) = "interfaces mal formadas: " <> unwords is
 
 -- | Cria o mundo vazio para um programa, se ele for bem tipado.
@@ -176,13 +177,20 @@ newWorld p
 -- interfaces não entram no programa anotado.
 newWorldFromSource :: Sprogram -> Either TypeError World
 newWorldFromSource sp
-  | not (progOk sp) =
-      if length (nub names) /= length names
-        then Left (DuplicateContracts (nub [n | n <- names, length (filter (== n) names) > 1]))
-        else Left (InvalidInterfaces [n | c@(MkSContract n _ _ _ _ _ _ _ _ True _ _) <- sp, not (ifaceOk x c)])
-  | otherwise = traverse elab (filter isContract sp) >>= newWorld
+  | not (progOk sp) = Left $ case () of
+      _ | length (nub names) /= length names ->
+            DuplicateContracts (nub [n | n <- names, length (filter (== n) names) > 1])
+        | (n : _) <- [n | c@(MkSContract n _ _ _ _ _ _ _ _ False _ _) <- cs, not (tdeclsOk c)] ->
+            ElaborationFailed n ["tipos"]
+        | otherwise ->
+            InvalidInterfaces [n | c@(MkSContract n _ _ _ _ _ _ _ _ True _ _) <- cs, not (ifaceOk sp c)]
+  | otherwise = traverse elab (scopedContracts sp) >>= newWorld
   where
-    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- sp]
+    cs = contractsOf sp
+    MkSProgram fss fes fevs fers _ = sp
+    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- cs]
+      <> [n | MkSStruct n _ <- fss] <> [n | MkSEnum n _ <- fes]
+      <> [n | MkSEvent n _ <- fevs] <> [n | MkSError n _ <- fers]
     x = xtableOf sp
     elab c@(MkSContract n _ _ vs0 _ _ _ _ _ _ _ _) = case elabContractIn x c of
       Just c' -> Right c'

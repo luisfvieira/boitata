@@ -19,6 +19,7 @@ module SolPbt.PBT.Setup
   , SetupStep (..)
   , SetupM
   , runSetup
+  , addContracts
   , setupFile
     -- * Passos do roteiro
   , deployContract
@@ -39,7 +40,7 @@ module SolPbt.PBT.Setup
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
 import qualified Data.Text.IO as T
-import SolPbt.Core.Interp (Sprogram)
+import SolPbt.Core.Interp (Sprogram, addContracts)
 import SolPbt.Core.World
 import SolPbt.PBT.Call (Labels)
 import SolPbt.Syntax (parseProgram, renderDiagnostic)

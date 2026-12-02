@@ -18,8 +18,11 @@
 -- * Rejeita, com o identificador da especificação, os recursos fora do MiniSol
 --   e as restrições que dependem só da sintaxe e dos nomes declarados; e, como
 --   "não suportado ainda", o que é MiniSol mas não tem forma em @Surface.v@
---   (declarações de nível de arquivo, nomes qualificados, tamanho de array
---   dado por constante).
+--   (tamanho de array dado por constante).
+-- * Nomes qualificados (F13c, ADR 0033): @D.T@, com @D@ um contrato ou uma
+--   interface do programa, vira o identificador com ponto @"D.T"@ (tipo,
+--   construtor de struct, evento, erro, @D.E.V@); a elaboração confere que
+--   @T@ é declarado em @D@.
 module SolPbt.Syntax.Lower
   ( lowerProgram
   , predefinedNames
@@ -48,7 +51,7 @@ import SolPbt.Core.Interp
   , Sexpr (..)
   , Sfun_decl (..)
   , Smod_decl (..)
-  , Sprogram
+  , Sprogram (..)
   , Sstmt (..)
   , Stup (..)
   , Sstruct_decl (..)
@@ -63,11 +66,23 @@ import SolPbt.Syntax.Cst
 data Env = Env
   { envSource :: Text                   -- ^ para escolher nomes novos
   , envContracts :: Set.Set Ident       -- ^ contratos e interfaces do programa
-  , envStructs :: Map.Map Ident [Ident] -- ^ structs do contrato e seus campos
-  , envEnums :: Set.Set Ident
+  , envStructs :: Map.Map Ident [Ident] -- ^ structs visíveis (do contrato e de arquivo) e seus campos
+  , envEnums :: Set.Set Ident           -- ^ enums visíveis
   , envFuns :: Set.Set Ident            -- ^ funções do contrato
+  , envScopes :: Map.Map Ident Scope    -- ^ as structs e enums de cada contrato e interface
   , envPos :: Pos                       -- ^ posição do comando ou declaração atual
   }
+
+-- | As structs (com os campos) e os enums declarados num contrato ou numa
+-- interface, para os nomes qualificados.
+data Scope = Scope (Map.Map Ident [Ident]) (Set.Set Ident)
+
+scopeOf :: [Member] -> Scope
+scopeOf ms = Scope (Map.fromList [(n, map snd fs) | Member _ (MStruct n fs) <- ms])
+                   (Set.fromList [n | Member _ (MEnum n _) <- ms])
+
+qual :: Ident -> Ident -> Ident
+qual d x = d <> "." <> x
 
 type L = ReaderT Env (StateT Int (Either Diagnostic))
 
@@ -113,24 +128,38 @@ declName x =
 -- * Programa
 
 lowerProgram :: Text -> [TopDecl] -> Either Diagnostic Sprogram
-lowerProgram src ds = evalStateT (runReaderT (mapM top ds) env0) 0
+lowerProgram src ds = evalStateT (runReaderT prog env0) 0
   where
-    env0 = Env src (Set.fromList [ctName c | TContract c <- ds]) Map.empty Set.empty Set.empty (Pos 1 1)
-    top (TOther p what) = at p (pendingL what)
-    top (TContract c) = lowerContract c
+    cts = [c | TContract c <- ds]
+    Scope fileStructs fileEnums = scopeOf fms
+    fms = [m | TDecl m <- ds]
+    env0 = Env src (Set.fromList (map ctName cts)) fileStructs fileEnums Set.empty
+               (Map.fromList [(ctName c, scopeOf (ctMembers c)) | c <- cts]) (Pos 1 1)
+    prog = do
+      (sts, ens, evs, ers) <- typeDecls fms
+      MkSProgram sts ens evs ers <$> mapM lowerContract cts
+
+-- | As structs, os enums, os eventos e os erros declarados (num contrato,
+-- numa interface ou no nível do arquivo).
+typeDecls :: [Member] -> L ([Sstruct_decl], [Senum_decl], [Sevent_decl], [Serror_decl])
+typeDecls ms = do
+  sts <- sequence [at q (declName n >> MkSStruct n <$> mapM field fs) | Member q (MStruct n fs) <- ms]
+  ens <- sequence [at q (declName n >> pure (MkSEnum n xs)) | Member q (MEnum n xs) <- ms]
+  evs <- sequence [ at q (declName n >> MkSEvent n <$> mapM (\(t, ix) -> (,ix) <$> lowerTy t) ps)
+                  | Member q (MEvent n ps) <- ms ]
+  ers <- sequence [at q (declName n >> MkSError n <$> mapM lowerTy ts) | Member q (MError n ts) <- ms]
+  pure (sts, ens, evs, ers)
+  where
+    field (t, x) = (x,) <$> lowerTy t
 
 lowerContract :: Contract -> L Scontract
 lowerContract (Contract p iface name ms) = at p $ do
   declName name
-  let structs = Map.fromList [(n, map snd fs) | Member _ (MStruct n fs) <- ms]
-      enums = Set.fromList [n | Member _ (MEnum n _) <- ms]
-      funs = Set.fromList [n | Member _ (MFunction n _ _ _ _) <- ms]
-  local (\e -> e {envStructs = structs, envEnums = enums, envFuns = funs}) $ do
-    sts <- sequence [at q (declName n >> MkSStruct n <$> mapM field fs) | Member q (MStruct n fs) <- ms]
-    ens <- sequence [at q (declName n >> pure (MkSEnum n xs)) | Member q (MEnum n xs) <- ms]
-    evs <- sequence [ at q (declName n >> MkSEvent n <$> mapM (\(t, ix) -> (,ix) <$> lowerTy t) ps)
-                    | Member q (MEvent n ps) <- ms ]
-    ers <- sequence [at q (declName n >> MkSError n <$> mapM lowerTy ts) | Member q (MError n ts) <- ms]
+  let Scope structs enums = scopeOf ms
+      funNames = Set.fromList [n | Member _ (MFunction n _ _ _ _) <- ms]
+  local (\e -> e { envStructs = Map.union structs (envStructs e), envEnums = Set.union enums (envEnums e)
+                 , envFuns = funNames }) $ do
+    (sts, ens, evs, ers) <- typeDecls ms
     vars <- sequence [at q (lowerVar t as n i) | Member q (MVar t as n i) <- ms]
     mods <- sequence [at q (lowerModifier n ps b) | Member q (MModifier n ps b) <- ms]
     ctors <- sequence [at q (lowerCtor ps pay mi b) | Member q (MCtor ps pay mi b) <- ms]
@@ -145,7 +174,6 @@ lowerContract (Contract p iface name ms) = at p $ do
     when (iface && not (null mods)) $ syntaxL "interfaces cannot declare modifiers"
     pure (MkSContract name sts ens vars funs ctor evs ers mods iface recv fb)
   where
-    field (t, x) = (x,) <$> lowerTy t
     atMostOne what xs = case xs of
       [] -> pure Nothing
       [x] -> pure (Just x)
@@ -214,8 +242,7 @@ lowerTy = \case
   TyElem t -> pure t
   TyString -> pure SyString
   TyBytes -> outL "OUT-BYTES" "dynamic `bytes`"
-  TyName [x] -> pure (SyNamed x)
-  TyName _ -> pendingL "qualified names (`D.T`)"
+  TyName xs -> pure (SyNamed (T.unpack (T.intercalate "." (map T.pack xs))))
   TyMapping k v -> SyMapping <$> lowerTy k <*> lowerTy v
   TyArray t Nothing -> SyDArray <$> lowerTy t
   TyArray t (Just e) -> do
@@ -303,7 +330,11 @@ lowerMember e m = do
         | otherwise -> syntaxL ("`block` has no member `" <> T.pack m <> "`")
     EId x
       | x `Set.member` enums -> pure (SxEnumVal x m)
-      | x `Set.member` contracts -> pendingL "qualified names (`D.T`)"
+      -- @D.m@ fora de uma chamada: só tipos, eventos e erros são membros
+      -- visíveis de um contrato, e a elaboração rejeita o nome.
+      | x `Set.member` contracts -> pure (SxName (qual x m))
+    EMember (EId d) en
+      | d `Set.member` contracts -> pure (SxEnumVal (qual d en) m)
     ETypeOf t -> case m of
       "min" -> SxMin <$> lowerTy t
       "max" -> SxMax <$> lowerTy t
@@ -333,11 +364,20 @@ one what = \case
   [a] -> pure a
   _ -> syntaxL (what <> " takes exactly one argument")
 
+-- | Um construtor de struct com argumentos nomeados, na ordem dos campos.
+structNamed :: Ident -> [Ident] -> [(Ident, Expr)] -> L Sexpr
+structNamed x fields nas = do
+  let names = map fst nas
+  when (sort names /= sort fields || length (nub names) /= length names) $
+    syntaxL ("named arguments of `" <> T.pack x <> "` must give each field exactly once")
+  SxCall x <$> mapM (\fl -> lowerE (fromMaybe (EBool False) (lookup fl nas))) fields
+
 lowerCall :: Expr -> [(Ident, Expr)] -> Args -> L Sexpr
 lowerCall f opts args = do
   contracts <- asks envContracts
   enums <- asks envEnums
   structs <- asks envStructs
+  scopes <- asks envScopes
   let noOpts = unless (null opts) $ syntaxL "call options (`{value: ...}`) are only allowed in external calls"
   case f of
     EMember (EId "abi") _ -> outL "OUT-ABI" "ABI encoding (`abi`) outside `keccak256(abi.encode*(...))`"
@@ -345,16 +385,25 @@ lowerCall f opts args = do
       "low-level calls are only allowed as statements or in `(bool ok, ) = a.call{value: v}(\"\")`"
     EMember _ m | m `elem` ["delegatecall", "staticcall"] ->
       outL "OUT-ADDRESS-MEMBER" ("`" <> T.pack m <> "`")
+    -- @D.S(...)@ e @D.E(...)@ com @D@ um contrato ou uma interface: o
+    -- construtor ou a conversão qualificados (F13c).
+    EMember (EId d) x | Just (Scope dstructs denums) <- Map.lookup d scopes -> do
+      noOpts
+      case (Map.lookup x dstructs, args) of
+        (Just fields, Named nas) -> structNamed (qual d x) fields nas
+        _ | x `Set.member` denums -> do
+              as <- positional args
+              SxConv (SyNamed (qual d x)) <$> (one ("the conversion `" <> T.pack (qual d x) <> "(...)`") as >>= lowerE)
+          | otherwise -> do
+              as <- positional args
+              SxCall (qual d x) <$> mapM lowerE as
     EMember e m -> do
       v <- callValue opts
       as <- positional args
       SxExt <$> lowerE e <*> pure m <*> pure v <*> mapM lowerE as
     EId x | Just fields <- Map.lookup x structs, Named nas <- args -> do
       noOpts
-      let names = map fst nas
-      when (sort names /= sort fields || length (nub names) /= length names) $
-        syntaxL ("named arguments of `" <> T.pack x <> "` must give each field exactly once")
-      SxCall x <$> mapM (\fl -> lowerE (fromMaybe (EBool False) (lookup fl nas))) fields
+      structNamed x fields nas
     EId x | x `Set.member` contracts || x `Set.member` enums -> do
       noOpts
       as <- positional args
@@ -469,11 +518,14 @@ lowerS (Stmt p s) = at p $ case s of
     wrap [] loop = loop
     wrap ds loop = SsBlock (ds <> [loop])
 
--- | O nome de um evento ou erro; nomes qualificados ainda não.
+-- | O nome de um evento ou erro: @E@, ou @D.E@ com @D@ um contrato ou uma
+-- interface (F13c).
 simpleName :: Text -> Expr -> L Ident
 simpleName what = \case
   EId x -> pure x
-  EMember _ _ -> pendingL "qualified names (`D.T`)"
+  EMember (EId d) x -> do
+    cts <- asks envContracts
+    if d `Set.member` cts then pure (qual d x) else syntaxL ("expected the name of an " <> what)
   _ -> syntaxL ("expected the name of an " <> what)
 
 -- | O lado direito de uma desestruturação (F13b, ADR 0032): uma tupla ou uma

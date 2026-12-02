@@ -126,6 +126,9 @@ module SolPbt.Core.Build
   , contract
   , contractT
   , interface
+  , interfaceT
+  , fileProgram
+  , qualified
   , extFun
   , withReceive
   , withFallback
@@ -495,6 +498,21 @@ contractT n ss es vs fs k = MkSContract n ss es vs fs k [] [] [] False Nothing N
 -- | @interface I { function f(...) external ...; ... }@ (ADR 0018).
 interface :: String -> [Sfun_decl] -> Scontract
 interface n fs = MkSContract n [] [] [] fs Nothing [] [] [] True Nothing Nothing
+
+-- | Interface com structs e enums (F13c, ADR 0033); eventos e erros vêm de
+-- 'withEvents'.
+interfaceT :: String -> [Sstruct_decl] -> [Senum_decl] -> [Sfun_decl] -> Scontract
+interfaceT n ss es fs = MkSContract n ss es [] fs Nothing [] [] [] True Nothing Nothing
+
+-- | Um programa com structs, enums, eventos e erros de nível de arquivo
+-- (F13c, ADR 0033).
+fileProgram :: [Sstruct_decl] -> [Senum_decl] -> [Sevent_decl] -> [Serror_decl] -> [Scontract] -> Sprogram
+fileProgram = MkSProgram
+
+-- | O nome qualificado @D.T@ (F13c): um identificador com ponto, que serve
+-- em 'named', 'enumVal', 'structE', 'emit', 'revertE' e 'requireE'.
+qualified :: String -> String -> String
+qualified d x = d <> "." <> x
 
 -- | @receive() external payable { corpo }@ (ADR 0019).
 withReceive :: [Sstmt] -> Scontract -> Scontract

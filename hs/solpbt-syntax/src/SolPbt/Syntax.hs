@@ -52,7 +52,9 @@ loadProgram file src = do
 typeError :: Sprogram -> Diagnostic
 typeError p = Diagnostic Nothing KType code (T.intercalate " " ("the program is rejected by the type checker" : notes))
   where
-    hints = nub (concatMap hint (concatMap progExprs p) <> concatMap stmtHint (concatMap progStmts p))
+    -- Os contratos com as declarações que veem e os nomes canônicos (F13c).
+    cs = map (scopeContract p) (contractsOf p)
+    hints = nub (concatMap hint (concatMap progExprs cs) <> concatMap stmtHint (concatMap progStmts cs))
     code = case [c | (Just c, _) <- hints] of
       c : _ -> Just c
       [] -> Nothing
@@ -65,34 +67,34 @@ typeError p = Diagnostic Nothing KType code (T.intercalate " " ("the program is 
                         [(Just "R-PUSH", "`push` and `pop` are statements, and the value of `push()` is not used")]
       SxKeccak packed as ->
         [ (Just "R-KECCAK-VALUE", "the arguments of `abi.encode` and `abi.encodePacked` in `keccak256` have value types; structs, arrays and strings are not accepted")
-        | any (\a -> refArg p a || stringArg p a) as ]
+        | any (\a -> refArg cs a || stringArg cs a) as ]
           <> [ (Nothing, "a literal in `abi.encodePacked` has no type; convert it, as in `uint256(1)`")
              | packed, any literalExpr as ]
           <> [ (Nothing, "a literal in `abi.encode` must fit in 256 bits")
              | not packed, any (\case SxNum z -> z >= 2 ^ (256 :: Int); _ -> False) as ]
-      SxCond _ a b | stringArg p a || stringArg p b ->
+      SxCond _ a b | stringArg cs a || stringArg cs b ->
         [(Just "R-TERNARY-REF", "the branches of `?:` have value types; strings are not accepted")]
-      SxBin op a b | op `elem` [BEq, BNe], stringArg p a || stringArg p b ->
+      SxBin op a b | op `elem` [BEq, BNe], stringArg cs a || stringArg cs b ->
         [(Nothing, "strings are not compared with `==` or `!=` (R-STRING)")]
       SxStr x | invalidUtf8 x ->
         [(Nothing, "a string literal converts to `string` only if its bytes are valid UTF-8")]
       SxLength (SxName x) | bytesName x ->
         [(Nothing, "`b.length` of a `bytesM` is not supported yet")]
       _ -> []
-    bytesName x = x `elem` [y | c <- p, (y, t) <- declsOf c, isBytes t]
+    bytesName x = x `elem` [y | c <- cs, (y, t) <- declsOf c, isBytes t]
     isBytes = \case SyBytes _ -> True; _ -> False
     stmtHint = \case
       SsExt _ m _ _ | m `elem` ["send", "transfer"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
-      SsAssignTup _ (TuList es) | any (\a -> refArg p a || stringArg p a) es ->
+      SsAssignTup _ (TuList es) | any (\a -> refArg cs a || stringArg cs a) es ->
         [(Just "R-TUPLE-REF", "in an assignment from a tuple, the components have value types; structs, arrays and strings are not accepted")]
       _ -> []
 
 -- | Uma expressão @string@, pelo que se vê na forma concreta: um literal ou
 -- um nome declarado em algum lugar do programa como @string@.
-stringArg :: Sprogram -> Sexpr -> Bool
-stringArg p = \case
+stringArg :: [Scontract] -> Sexpr -> Bool
+stringArg cs = \case
   SxStr _ -> True
-  SxName x -> x `elem` [y | c <- p, (y, t) <- declsOf c, t `elem` [SyString, SyMem SyString]]
+  SxName x -> x `elem` [y | c <- cs, (y, t) <- declsOf c, t `elem` [SyString, SyMem SyString]]
   _ -> False
 
 -- | Bytes que não formam UTF-8 válido.
@@ -111,13 +113,13 @@ literalExpr = \case
 -- | Um argumento de @keccak256@ de tipo referência, pelo que se vê na forma
 -- concreta: uma construção de struct ou um nome declarado em algum lugar do
 -- programa com um tipo referência (R-KECCAK-VALUE).
-refArg :: Sprogram -> Sexpr -> Bool
-refArg p = \case
+refArg :: [Scontract] -> Sexpr -> Bool
+refArg cs = \case
   SxCall f _ -> f `elem` structs
   SxName x -> x `elem` refNames
   _ -> False
   where
-    structs = [n | c <- p, MkSContract _ sts _ _ _ _ _ _ _ _ _ _ <- [c], MkSStruct n _ <- sts]
+    structs = [n | c <- cs, MkSContract _ sts _ _ _ _ _ _ _ _ _ _ <- [c], MkSStruct n _ <- sts]
     refTy = \case
       SyMapping _ _ -> True
       SyArray _ _ -> True
@@ -125,7 +127,7 @@ refArg p = \case
       SyMem _ -> True
       SyNamed n -> n `elem` structs
       _ -> False
-    refNames = [x | (x, t) <- concatMap declsOf p, refTy t]
+    refNames = [x | (x, t) <- concatMap declsOf cs, refTy t]
 
 -- | Os nomes declarados num contrato, com os tipos.
 declsOf :: Scontract -> [(String, Sty)]
@@ -231,7 +233,7 @@ subExprs e = e : concatMap subExprs (children e)
 -- pela elaboração); @e.push(...)@ e @e.pop()@ como comandos são 'SsPush' e
 -- 'SsPop'; @receive@ e @fallback@ não têm nome nem retornos.
 canonical :: Sprogram -> Sprogram
-canonical = map contract
+canonical (MkSProgram sts ens evs ers cs) = MkSProgram sts ens evs ers (map contract cs)
   where
     contract (MkSContract n sts ens vars funs ctor evs ers mods iface recv fb) =
       MkSContract n sts ens (map var vars) (map fun funs) (fmap ctorC ctor) evs ers (map modC mods) iface

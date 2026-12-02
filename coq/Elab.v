@@ -687,21 +687,12 @@ Definition karg (packed : bool) (r : eres) : option (ty * expr) :=
     [C] dá os tipos das variáveis de estado e as assinaturas das funções; na
     elaboração de um contrato, é o seu cabeçalho ([header]). *)
 
-(** Tipos sem structs nem enums: os de outro contrato não têm nome no
-    contrato chamador (nomes qualificados [D.S] ainda não estão no fragmento,
-    ADR 0018). *)
-Fixpoint unnamed (t : ty) : bool :=
-  match t with
-  | TStruct _ _ | TEnum _ _ => false
-  | TMapping k v => unnamed k && unnamed v
-  | TArray t1 _ | TDArray t1 | TMem t1 => unnamed t1
-  | _ => true
-  end.
-
-(** A assinatura de [D.f] vista do contrato [C]. *)
+(** A assinatura de [D.f] vista do contrato [C]: parâmetros e retornos
+    admissíveis. Desde a F13c (ADR 0033), structs e enums têm nome canônico
+    em todo o programa ([scope_c]), e uma assinatura de outro contrato pode
+    usá-los. *)
 Definition ext_ok (C : contract) (d : ident) (ps rs : list ty) : bool :=
-  (String.eqb d (c_name C) || forallb unnamed (ps ++ rs))
-  && forallb decl0_ok ps && forallb decl0_ok rs.
+  forallb decl0_ok ps && forallb decl0_ok rs.
 
 Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr -> eres -> mut -> Prop :=
 | EL_Bool : forall b,
@@ -3817,13 +3808,11 @@ Proof.
   - simpl in H. eapply T_Field; eauto.
   - apply T_Conv; try reflexivity. apply (T_Env C u G EvThis).
   - subst rs. match goal with Hk : ext_ok _ _ _ _ = true |- _ =>
-      unfold ext_ok in Hk; apply andb_true_iff in Hk as [Hk Hr];
-      apply andb_true_iff in Hk as [_ Hp] end.
+      unfold ext_ok in Hk; apply andb_true_iff in Hk as [Hp Hr] end.
     eapply T_Ext; [| exact Hp | exact Hr | left; reflexivity | reflexivity].
     constructor; [exact H|]. constructor; [apply T_Lit; reflexivity | assumption].
   - subst rs. match goal with Hk : ext_ok _ _ _ _ = true |- _ =>
-      unfold ext_ok in Hk; apply andb_true_iff in Hk as [Hk Hr];
-      apply andb_true_iff in Hk as [_ Hp] end.
+      unfold ext_ok in Hk; apply andb_true_iff in Hk as [Hp Hr] end.
     eapply T_Ext; [| exact Hp | exact Hr | right; reflexivity | reflexivity].
     constructor; [exact H|]. constructor; [eapply coerce_typed; eauto | assumption].
   - destruct H as [Ha Hw]. now apply T_Keccak.
@@ -3918,34 +3907,200 @@ Definition ext_sigs (H : contract) : list xsig :=
                          | _ => []
                          end) (c_vars H).
 
-Definition names0 (P : sprogram) : xtable := map (fun c => (sc_name c, [])) P.
+(** ** Declarações de nível de arquivo e nomes qualificados (F13c, ADR 0033)
+
+    Antes da elaboração, cada contrato recebe as declarações que vê, com
+    nomes canônicos, e fica autocontido ([scope_c]):
+    - as structs e enums do próprio contrato [C] passam a se chamar [C.S],
+      e os usos sem qualificação no contrato também. Assim um tipo tem o
+      mesmo nome anotado em todo o programa: [D.S] em [C] é o mesmo tipo que
+      [S] em [D];
+    - as structs, enums, eventos e erros de nível de arquivo entram com o
+      nome simples, e os dos outros contratos e interfaces com o nome
+      qualificado [D.N];
+    - os eventos e erros do próprio contrato ficam com o nome simples, e um
+      uso qualificado [C.E] passa ao nome simples: eles não são tipos, e a
+      assinatura ABI usa o nome simples ([base_name]).
+
+    Um nome qualificado que não denota uma declaração do contrato ou da
+    interface não é declarado no contrato, e a elaboração o rejeita. *)
+
+Definition qual (d x : ident) : ident := String.append d (String.append "." x).
+
+Section Qualify.
+Variable r : ident -> ident.     (** structs e enums *)
+Variable re : ident -> ident.    (** eventos e erros *)
+
+Fixpoint q_ty (t : sty) : sty :=
+  match t with
+  | SyMapping k v => SyMapping (q_ty k) (q_ty v)
+  | SyNamed x => SyNamed (r x)
+  | SyArray t1 n => SyArray (q_ty t1) n
+  | SyDArray t1 => SyDArray (q_ty t1)
+  | SyMem t1 => SyMem (q_ty t1)
+  | _ => t
+  end.
+
+Fixpoint q_e (e : sexpr) : sexpr :=
+  match e with
+  | SxBool _ | SxNum _ | SxHex _ _ | SxName _ | SxEnv _ | SxThis | SxStr _ => e
+  | SxUn op e1 => SxUn op (q_e e1)
+  | SxBin op e1 e2 => SxBin op (q_e e1) (q_e e2)
+  | SxAnd e1 e2 => SxAnd (q_e e1) (q_e e2)
+  | SxOr e1 e2 => SxOr (q_e e1) (q_e e2)
+  | SxCond e0 e1 e2 => SxCond (q_e e0) (q_e e1) (q_e e2)
+  | SxIndex e1 e2 => SxIndex (q_e e1) (q_e e2)
+  | SxConv t e1 => SxConv (q_ty t) (q_e e1)
+  | SxMin t => SxMin (q_ty t)
+  | SxMax t => SxMax (q_ty t)
+  | SxField e1 fl => SxField (q_e e1) fl
+  | SxEnumVal en v => SxEnumVal (r en) v
+  | SxLength e1 => SxLength (q_e e1)
+  | SxCall f args => SxCall (r f) (map q_e args)
+  | SxNew t e1 => SxNew (q_ty t) (q_e e1)
+  | SxConst x t e1 => SxConst x (q_ty t) (q_e e1)
+  | SxPayable e1 => SxPayable (q_e e1)
+  | SxBalance e1 => SxBalance (q_e e1)
+  | SxExt e0 f ev args => SxExt (q_e e0) f (option_map q_e ev) (map q_e args)
+  | SxKeccak p args => SxKeccak p (map q_e args)
+  end.
+
+Definition q_t (src : stup) : stup :=
+  match src with TuCall e => TuCall (q_e e) | TuList es => TuList (map q_e es) end.
+
+Definition q_p (p : ident * sty) : ident * sty := (fst p, q_ty (snd p)).
+
+Fixpoint q_s (s : sstmt) : sstmt :=
+  match s with
+  | SsDecl t x i => SsDecl (q_ty t) x (option_map q_e i)
+  | SsAssign lv e => SsAssign (q_e lv) (q_e e)
+  | SsOpAssign op lv e => SsOpAssign op (q_e lv) (q_e e)
+  | SsCall f args => SsCall f (map q_e args)
+  | SsBlock ss => SsBlock (map q_s ss)
+  | SsUnchecked ss => SsUnchecked (map q_s ss)
+  | SsIf e s1 s2 => SsIf (q_e e) (q_s s1) (q_s s2)
+  | SsWhile e s1 => SsWhile (q_e e) (q_s s1)
+  | SsBreak | SsContinue | SsPlaceholder => s
+  | SsRevert m => SsRevert (option_map q_e m)
+  | SsReturn o => SsReturn (option_map q_e o)
+  | SsRequire e m => SsRequire (q_e e) (option_map q_e m)
+  | SsAssert e => SsAssert (q_e e)
+  | SsDelete lv => SsDelete (q_e lv)
+  | SsPush lv o => SsPush (q_e lv) (option_map q_e o)
+  | SsPop lv => SsPop (q_e lv)
+  | SsEmit ev args => SsEmit (re ev) (map q_e args)
+  | SsRevertErr er args => SsRevertErr (re er) (map q_e args)
+  | SsRequireErr e er args => SsRequireErr (q_e e) (re er) (map q_e args)
+  | SsMod ps args body => SsMod (map q_p ps) (map q_e args) (map q_s body)
+  | SsPlace ss => SsPlace (map q_s ss)
+  | SsExt e0 f ev args => SsExt (q_e e0) f (option_map q_e ev) (map q_e args)
+  | SsLow kt ea ev => SsLow kt (q_e ea) (option_map q_e ev)
+  | SsTry e0 f ev args rets body cerr cpanic call =>
+      SsTry (q_e e0) f (option_map q_e ev) (map q_e args)
+        (map (fun p => (fst p, q_ty (snd p))) rets) (map q_s body)
+        (option_map (fun p => (fst p, map q_s (snd p))) cerr)
+        (option_map (fun p => (fst p, map q_s (snd p))) cpanic)
+        (option_map (map q_s) call)
+  | SsDeclTup ds src => SsDeclTup (map (option_map q_p) ds) (q_t src)
+  | SsAssignTup xs src => SsAssignTup xs (q_t src)
+  | SsReturnTup es => SsReturnTup (map q_e es)
+  end.
+
+Definition q_fun (f : sfun_decl) : sfun_decl :=
+  mkSFun (sf_name f) (map q_p (sf_params f)) (map q_p (sf_rets f)) (sf_vis f) (sf_mut f)
+    (map q_s (sf_body f)) (map (fun m => (fst m, map q_e (snd m))) (sf_mods f)).
+
+Definition q_struct (n : ident -> ident) (d : sstruct_decl) : sstruct_decl :=
+  mkSStruct (n (st_name d)) (map q_p (st_fields d)).
+
+Definition q_event (n : ident -> ident) (d : sevent_decl) : sevent_decl :=
+  mkSEvent (n (sev_name d)) (map (fun p => (q_ty (fst p), snd p)) (sev_params d)).
+
+Definition q_error (n : ident -> ident) (d : serror_decl) : serror_decl :=
+  mkSError (n (ser_name d)) (map q_ty (ser_params d)).
+
+End Qualify.
+
+(** Os renomeadores do contrato [c]: [S ↦ c.S] para as suas structs e
+    enums, e [c.E ↦ E] para os seus eventos e erros. *)
+Definition own_ty (c : scontract) (x : ident) : ident :=
+  if existsb (String.eqb x) (type_names c) then qual (sc_name c) x else x.
+
+Definition own_ev (c : scontract) (x : ident) : ident :=
+  match find (fun y => String.eqb x (qual (sc_name c) y))
+             (map sev_name (sc_events c) ++ map ser_name (sc_errors c)) with
+  | Some y => y
+  | None => x
+  end.
+
+(** As declarações do contrato ou interface [d] vistas de outro contrato. *)
+Definition foreign_structs (d : scontract) : list sstruct_decl :=
+  map (q_struct (own_ty d) (qual (sc_name d))) (sc_structs d).
+
+Definition foreign_enums (d : scontract) : list senum_decl :=
+  map (fun e => mkSEnum (qual (sc_name d) (en_name e)) (en_members e)) (sc_enums d).
+
+Definition foreign_events (d : scontract) : list sevent_decl :=
+  map (q_event (own_ty d) (qual (sc_name d))) (sc_events d).
+
+Definition foreign_errors (d : scontract) : list serror_decl :=
+  map (q_error (own_ty d) (qual (sc_name d))) (sc_errors d).
+
+Definition others (P : sprogram) (c : scontract) : list scontract :=
+  filter (fun d => negb (String.eqb (sc_name d) (sc_name c))) (sp_contracts P).
+
+Definition scope_c (P : sprogram) (c : scontract) : scontract :=
+  let r := own_ty c in
+  let re := own_ev c in
+  let os := others P c in
+  mkSContract (sc_name c)
+    (map (q_struct r r) (sc_structs c) ++ sp_structs P ++ flat_map foreign_structs os)
+    (map (fun e => mkSEnum (r (en_name e)) (en_members e)) (sc_enums c) ++ sp_enums P
+       ++ flat_map foreign_enums os)
+    (map (fun v => mkSVar (sv_name v) (q_ty r (sv_type v)) (sv_vis v)
+                          (option_map (q_e r) (sv_init v)) (sv_kind v)) (sc_vars c))
+    (map (q_fun r re) (sc_funs c))
+    (option_map (fun k => mkSCtor (map (q_p r) (sk_params k)) (map (q_s r re) (sk_body k))
+                            (map (fun m => (fst m, map (q_e r) (snd m))) (sk_mods k))
+                            (sk_payable k)) (sc_ctor c))
+    (map (q_event r (fun x => x)) (sc_events c) ++ sp_events P ++ flat_map foreign_events os)
+    (map (q_error r (fun x => x)) (sc_errors c) ++ sp_errors P ++ flat_map foreign_errors os)
+    (map (fun m => mkSMod (smd_name m) (map (q_p r) (smd_params m)) (map (q_s r re) (smd_body m)))
+         (sc_mods c))
+    (sc_iface c) (option_map (q_fun r re) (sc_receive c)) (option_map (q_fun r re) (sc_fallback c)).
+
+Definition names0 (P : sprogram) : xtable := map (fun c => (sc_name c, [])) (sp_contracts P).
 
 Definition sigs_of (P : sprogram) (c : scontract) : list xsig :=
-  match prep c with
+  match prep (scope_c P c) with
   | Some c0 => match header (names0 P) c0 with Some H => ext_sigs H | None => [] end
   | None => []
   end.
 
-Definition xtable_of (P : sprogram) : xtable := map (fun c => (sc_name c, sigs_of P c)) P.
+Definition xtable_of (P : sprogram) : xtable :=
+  map (fun c => (sc_name c, sigs_of P c)) (sp_contracts P).
 
-(** F-Interface: só assinaturas de funções [external], sem corpo e sem
-    modificadores, com nomes distintos, parâmetros e retornos admissíveis em
-    memória (desde a F13b, qualquer número de retornos); nenhuma outra declaração (tipos, eventos
-    e erros em interfaces ainda não estão no fragmento). *)
-Definition iface_ok (X : xtable) (c : scontract) : bool :=
-  match sc_structs c, sc_enums c, sc_vars c, sc_ctor c, sc_events c, sc_errors c, sc_mods c,
-        sc_receive c, sc_fallback c with
-  | [], [], [], None, [], [], [], None, None =>
-      nodupb (map sf_name (sc_funs c))
+(** F-Interface: assinaturas de funções [external], sem corpo e sem
+    modificadores, com parâmetros e retornos admissíveis em memória (desde a
+    F13b, qualquer número de retornos), e declarações de structs, enums,
+    eventos e erros (F13c); nomes distintos, campos e membros distintos.
+    Nada mais: variáveis, construtor, modificadores, [receive], [fallback]. *)
+Definition iface_ok (P : sprogram) (c : scontract) : bool :=
+  match sc_vars c, sc_ctor c, sc_mods c, sc_receive c, sc_fallback c with
+  | [], None, [], None, None =>
+      nodupb (type_names c ++ map sf_name (sc_funs c) ++ map sev_name (sc_events c)
+              ++ map ser_name (sc_errors c))
+      && forallb (fun d => nodupb (map fst (st_fields d))) (sc_structs c)
+      && forallb (fun d => nodupb (en_members d)) (sc_enums c)
       && forallb (fun f => ext_only (sf_vis f)
                            && match sf_body f with [] => true | _ => false end
                            && match sf_mods f with [] => true | _ => false end) (sc_funs c)
-      && match header X c with
+      && match header (xtable_of P) (scope_c P c) with
          | Some H => forallb (fun fd => forallb (fun p => decl0_ok (snd p)) (fd_params fd ++ fd_rets fd))
                        (c_funs H)
          | None => false
          end
-  | _, _, _, _, _, _, _, _, _ => false
+  | _, _, _, _, _ => false
   end.
 
 Definition is_contract (c : scontract) : bool := negb (sc_iface c).
@@ -3954,23 +4109,39 @@ Definition decl_member_names (c : scontract) : list ident :=
   type_names c ++ map sv_name (sc_vars c) ++ map sf_name (sc_funs c)
   ++ map sev_name (sc_events c) ++ map ser_name (sc_errors c) ++ map smd_name (sc_mods c).
 
-(** Nomes de contratos e interfaces distintos, interfaces bem formadas, e
-    nenhum membro de contrato com o nome de uma interface. *)
+Definition file_names (P : sprogram) : list ident :=
+  map st_name (sp_structs P) ++ map en_name (sp_enums P) ++ map sev_name (sp_events P)
+  ++ map ser_name (sp_errors P).
+
+Definition fresh_in (ls : list ident) (x : ident) : bool := negb (existsb (String.eqb x) ls).
+
+(** F-Programa: nomes de nível de arquivo (contratos, interfaces, structs,
+    enums, eventos e erros) distintos, interfaces bem formadas, nenhum
+    membro de contrato com o nome de uma interface, nenhum membro com o nome
+    de uma declaração de nível de arquivo (R-SHADOW) e, em cada contrato, as
+    declarações de tipos conferidas antes da qualificação ([tdecls_ok]: uma
+    local com o nome de uma struct do contrato é R-SHADOW). *)
 Definition prog_ok (P : sprogram) : bool :=
-  let inames := map sc_name (filter sc_iface P) in
-  nodupb (map sc_name P) && forallb (iface_ok (xtable_of P)) (filter sc_iface P)
-  && forallb (fun c => forallb (fun x => negb (existsb (String.eqb x) inames)) (decl_member_names c))
-       (filter is_contract P).
+  let cs := sp_contracts P in
+  let inames := map sc_name (filter sc_iface cs) in
+  nodupb (map sc_name cs ++ file_names P) && forallb (iface_ok P) (filter sc_iface cs)
+  && forallb (fun c => forallb (fresh_in inames) (decl_member_names c)) (filter is_contract cs)
+  && forallb (fun c => forallb (fresh_in (file_names P)) (decl_member_names c)) cs
+  && forallb tdecls_ok (filter is_contract cs).
+
+(** Os contratos elaborados: os contratos do programa depois de [scope_c]. *)
+Definition scoped (P : sprogram) : list scontract :=
+  map (scope_c P) (filter is_contract (sp_contracts P)).
 
 Definition elab_prog (P : sprogram) (P' : program) : Prop :=
-  prog_ok P = true /\ Forall2 (elab_contract_rel (xtable_of P)) (filter is_contract P) P'.
+  prog_ok P = true /\ Forall2 (elab_contract_rel (xtable_of P)) (scoped P) P'.
 
 (** Tipagem da forma concreta: o programa se elabora, e a elaboração é bem
     tipada. *)
 Definition concrete_wt (P : sprogram) : Prop := exists P', elab_prog P P' /\ wt_program P'.
 
 Definition elab_program (P : sprogram) : option program :=
-  if prog_ok P then map_opt (elab_contract (xtable_of P)) (filter is_contract P) else None.
+  if prog_ok P then map_opt (elab_contract (xtable_of P)) (scoped P) else None.
 
 (** A elaboração extraída: o programa anotado, se o programa concreto é bem
     tipado. As interfaces não aparecem no programa anotado: as chamadas

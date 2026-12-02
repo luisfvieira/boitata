@@ -39,7 +39,7 @@ module SolPbt.PBT.Attacker
 import Data.Char (isAlphaNum)
 import Data.List (find)
 import SolPbt.Core.Build
-import SolPbt.Core.Interp (Scontract (..), Sprogram, Sty (..))
+import SolPbt.Core.Interp (Scontract (..), Sprogram, Sty (..), contractsOf)
 import SolPbt.Core.World
 import SolPbt.PBT.Call (EntryRole (..), entryRole)
 
@@ -50,7 +50,7 @@ attackerName sp = case [n | n <- "SolpbtAttacker" : ["SolpbtAttacker" <> show i 
   n : _ -> n
   [] -> "SolpbtAttacker"
   where
-    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- sp]
+    names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- contractsOf sp]
 
 -- | As funções de cada alvo que o atacante envolve: nome, tipos dos
 -- parâmetros e se é @payable@.

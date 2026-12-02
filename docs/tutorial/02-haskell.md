@@ -170,7 +170,7 @@ savingsSetup variant = do
   prog <- compileProgram [anyContract (savings variant)]
   atk <- attackerFor prog ["Savings"]
   let atkName = attackerName prog
-  runSetup (prog <> [atk]) $ do
+  runSetup (addContracts prog [atk]) $ do
     markGenerated atkName
     mapM_ (\a -> fund a (100 P.* 10 P.^ (18 :: Int))) defaultActors
     s <- deployContract actor1 "Savings" [W.uint 86400, W.uint 50]

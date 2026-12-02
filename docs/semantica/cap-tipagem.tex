@@ -444,8 +444,9 @@ assinaturas de funções \kw{external} sem corpo. Ela não tem variáveis de est
 construtor, modificadores, \texttt{receive} ou \texttt{fallback}
 (\rref{R-INTERFACE-RECEIVE}).
 
-\paragraph{F-Programa.} Um programa é bem tipado quando os nomes de nível de arquivo são
-distintos, os tipos são bem formados (seção~\ref{sec:boa-formacao}), cada evento tem no
+\paragraph{F-Programa.} Um programa é bem tipado quando os nomes de nível de arquivo
+(contratos, interfaces, structs, enums, eventos e erros) são distintos
+(\texttt{type/file-level-duplicate}, \texttt{type/file-level-contract-name}), os tipos são bem formados (seção~\ref{sec:boa-formacao}), cada evento tem no
 máximo três parâmetros \kw{indexed} (\texttt{type/four-indexed}), parâmetros de eventos e
 erros são admissíveis em $\lmem$ (sem mapeamentos: \texttt{type/event-param-mapping},
 \texttt{type/error-param-mapping}), cada contrato e interface é bem tipado e o programa satisfaz a disciplina de efeitos

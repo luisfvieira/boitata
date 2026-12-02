@@ -59,11 +59,34 @@ events = ["Ev1", "Ev2"]
 errors = ["Er1", "Er2"]
 modNames = ["onlyA", "guard"]
 
+-- | Declarações de nível de arquivo (F13c): o enum é sempre declarado (@FE.V@
+-- só é um membro de enum se @FE@ é declarado); os demais, às vezes.
+fileStruct, fileEnum, fileEvent, fileError :: Ident
+fileStruct = "FS"
+fileEnum = "FE"
+fileEvent = "FEv"
+fileError = "FEr"
+
+-- | Nomes qualificados @D.T@ (F13c). Todo contrato e interface declara os
+-- enums, então @D.E@ é sempre um enum; @D.S@ é lido como construtor de
+-- struct mesmo que @D@ não declare @S@.
+qualify :: [Ident] -> Gen Ident
+qualify xs = (\d x -> d <> "." <> x) <$> elements (contracts <> interfaces) <*> elements xs
+
+qualStructs, qualEnums, enumNames, structNames :: Gen Ident
+qualStructs = qualify structs
+qualEnums = qualify enums
+enumNames = frequency [(4, elements enums), (1, pure fileEnum), (2, qualEnums)]
+structNames = frequency [(4, elements structs), (1, pure fileStruct), (2, qualStructs)]
+
 genSurface :: Gen Sprogram
 genSurface = do
   cs <- mapM genContract contracts
   i <- genInterface "I1"
-  pure (take 1 cs <> [i] <> drop 1 cs)
+  fsts <- sublistOf [fileStruct] >>= mapM (\s -> MkSStruct s <$> (pure <$> ((,) "fa" <$> genTy 1)))
+  fevs <- sublistOf [fileEvent] >>= mapM (\x -> MkSEvent x <$> small ((,) <$> genTy 1 <*> arbitrary))
+  fers <- sublistOf [fileError] >>= mapM (\x -> MkSError x <$> small (genTy 1))
+  pure (MkSProgram fsts [MkSEnum fileEnum members] fevs fers (take 1 cs <> [i] <> drop 1 cs))
 
 small :: Gen a -> Gen [a]
 small g = do
@@ -86,13 +109,13 @@ genTy d
   | d <= 0 = base
   | otherwise = frequency
       [ (4, base)
-      , (1, SyMapping <$> oneof [genElem, pure SyString, SyNamed <$> elements (enums <> contracts)]
+      , (1, SyMapping <$> oneof [genElem, pure SyString, SyNamed <$> oneof [enumNames, elements contracts]]
                <*> genTy (d - 1))
       , (1, SyArray <$> genTy (d - 1) <*> choose (1, 5))
       , (1, SyDArray <$> genTy (d - 1))
       ]
   where base = frequency [ (4, genElem), (1, pure SyString)
-                         , (2, SyNamed <$> elements (structs <> enums <> contracts <> interfaces)) ]
+                         , (2, SyNamed <$> oneof [structNames, enumNames, elements (contracts <> interfaces)]) ]
 
 -- | Tipo de local, parâmetro ou retorno: pode estar em @memory@; uma
 -- @string@ está sempre (R-STRING-STORAGE).
@@ -120,13 +143,13 @@ genE d
       , (1, SxCond <$> sub <*> sub <*> sub)
       , (2, SxIndex <$> sub <*> sub)
       , (1, SxConv <$> genElem <*> sub)
-      , (1, SxConv . SyNamed <$> elements (enums <> contracts <> interfaces) <*> sub)
+      , (1, SxConv . SyNamed <$> oneof [enumNames, elements (contracts <> interfaces)] <*> sub)
       , (1, pure (SxConv SyAddress SxThis))
       , (1, SxMin <$> genElem)
-      , (1, SxMax <$> genElem)
+      , (1, SxMax <$> oneof [genElem, SyNamed <$> enumNames])
       , (2, SxField <$> sub <*> elements fields)
       , (1, SxLength <$> sub)
-      , (1, SxCall <$> elements (funs <> structs) <*> small sub)
+      , (1, SxCall <$> oneof [elements funs, structNames] <*> small sub)
       , (1, SxNew <$> genTy 1 <*> sub)
       , (1, SxPayable <$> sub)
       , (1, SxBalance <$> sub)
@@ -143,7 +166,7 @@ genE d
                pure (SxHex z d'))
       , (4, SxName <$> genName)
       , (1, SxEnv <$> elements [EvSender, EvTimestamp, EvNumber, EvPrevrandao, EvValue, EvThis])
-      , (1, SxEnumVal <$> elements enums <*> elements members)
+      , (1, SxEnumVal <$> enumNames <*> elements members)
       , (1, pure SxThis)
       , (1, SxStr <$> genBytes)
       ]
@@ -190,9 +213,9 @@ genS d = frequency $
   , (1, SsDelete <$> genLv)
   , (1, SsPush <$> genLv <*> opt e)
   , (1, SsPop <$> genLv)
-  , (1, SsEmit <$> elements events <*> small e)
-  , (1, SsRevertErr <$> elements errors <*> small e)
-  , (1, SsRequireErr <$> e <*> elements errors <*> small e)
+  , (1, SsEmit <$> eventNames <*> small e)
+  , (1, SsRevertErr <$> errorNames <*> small e)
+  , (1, SsRequireErr <$> e <*> errorNames <*> small e)
   , (1, pure SsPlaceholder)
   , (1, SsExt <$> e <*> elements funs <*> opt e <*> small e)
   , (1, SsLow <$> elements [LtNone, LtDecl "ok", LtSet "ok"] <*> e <*> opt e)
@@ -215,6 +238,8 @@ genS d = frequency $
   where
     e = genE 3
     sub = genS (d - 1)
+    eventNames = frequency [(4, elements events), (1, pure fileEvent), (1, qualify events)]
+    errorNames = frequency [(4, elements errors), (1, pure fileError), (1, qualify errors)]
     genTry = do
       (ce, cp, ca) <- catches
       SsTry <$> e <*> elements funs <*> opt e <*> small e
@@ -276,7 +301,10 @@ genInterface n = do
   fs <- sublistOf' funs >>= mapM (\f -> MkSFun f <$> genParams <*> genParams <*> pure External <*> genMut
                                           <*> pure [] <*> small genModInv)
   evs <- sublistOf' events >>= mapM (\x -> MkSEvent x <$> small ((,) <$> genTy 1 <*> arbitrary))
-  pure (MkSContract n [] allEnums [] fs Nothing evs [] [] True Nothing Nothing)
+  -- Desde a F13c, interfaces declaram structs, enums, eventos e erros.
+  sts <- sublistOf' structs >>= mapM (\s -> MkSStruct s <$> (pure <$> ((,) "fa" <$> genTy 1)))
+  ers <- sublistOf' errors >>= mapM (\x -> MkSError x <$> small (genTy 1))
+  pure (MkSContract n sts allEnums [] fs Nothing evs ers [] True Nothing Nothing)
 
 allEnums :: [Senum_decl]
 allEnums = [MkSEnum x members | x <- enums]

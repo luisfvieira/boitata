@@ -131,7 +131,9 @@ MiniSol usa uma ABI \emph{abstrata} sobre valores profundos.
 $\taddr$ para $\taddrp$ e contratos; $\tuint{8}$ para enums; tuplas para structs;
 componente a componente para arrays; e o próprio tipo nos demais casos. A assinatura de uma
 função, getter ou erro é $\mathsf{sig}(f) = f(\mathsf{can}(\tau_1), \dots, \mathsf{can}(\tau_n))$
-[Events: \texttt{test\_customErrorSignature}].
+[Events: \texttt{test\_customErrorSignature}]. O nome de um erro ou evento qualificado ($D.E$)
+ou de nível de arquivo entra na assinatura sem qualificação [FileLevel:
+\texttt{test\_qualifiedErrorSelector}, \texttt{test\_qualifiedEventTopic}].
 Duas funções com a mesma assinatura têm o mesmo seletor, e o despacho compara assinaturas
 (a colisão de seletores de 4 bytes não é modelada).
 
@@ -159,6 +161,8 @@ decodificador ABI. Consequências confirmadas:
         \texttt{uint256} igual a $2$ esperado como \texttt{bool} falha [ExternalCalls:
         \texttt{test\_crossTypeDecoding}];
   \item retorno ausente quando se espera um valor falha;
+  \item retorno \texttt{uint8} igual a 2 esperado como um enum de 2 membros de outro contrato
+        falha; o chamador reverte sem dados [FileLevel: \texttt{test\_enumReturnDecoding}];
   \item {[}\texttt{test\_argumentDecoding}{]} argumento 5 para um parâmetro enum de 2 membros
         falha no chamado;
   \item um componente inválido de um argumento profundo (elemento de array, campo de struct,

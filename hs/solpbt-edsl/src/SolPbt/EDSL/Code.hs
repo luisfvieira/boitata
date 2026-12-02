@@ -385,31 +385,36 @@ assert c = erase c >>= emitStmt . SsAssert
 
 -- * Eventos e erros
 
--- | Um evento do contrato @ctr@; os parâmetros podem ser 'Indexed'.
-newtype Event (ctr :: Type) (ps :: [Type]) = Event String
+-- | Um evento do contrato @ctr@; os parâmetros podem ser 'Indexed'. A ação
+-- registra a declaração de um evento de nível de arquivo quando ele é usado
+-- (F13c); a de um evento do contrato não faz nada.
+data Event (ctr :: Type) (ps :: [Type]) = Event String (Er ())
 
--- | Um erro customizado do contrato @ctr@.
-newtype ErrorH (ctr :: Type) (ps :: [Type]) = ErrorH String
+-- | Um erro customizado do contrato @ctr@ (ou de nível de arquivo).
+data ErrorH (ctr :: Type) (ps :: [Type]) = ErrorH String (Er ())
 
 -- | @emit E(args);@: os argumentos de tipo referência são objetos em memória
 -- (use @copy@ para um objeto em storage).
 emit :: forall s ps tup. (WriteOk s, ArgsOf (CtrS s) (MemOfs (UnIdxs ps)) tup, EffOk (ArgsEff tup) s)
      => Event (CtrS s) ps -> tup -> Code s ()
-emit (Event n) args = do
+emit (Event n reg) args = do
+  liftEr reg
   as <- liftEr (eraseArgs @(CtrS s) @(MemOfs (UnIdxs ps)) args)
   emitStmt (SsEmit n as)
 
 -- | @revert E(args);@
 revertWith :: forall s ps tup. (ArgsOf (CtrS s) (MemOfs ps) tup, EffOk (ArgsEff tup) s)
            => ErrorH (CtrS s) ps -> tup -> Code s ()
-revertWith (ErrorH n) args = do
+revertWith (ErrorH n reg) args = do
+  liftEr reg
   as <- liftEr (eraseArgs @(CtrS s) @(MemOfs ps) args)
   emitStmt (SsRevertErr n as)
 
 -- | @require(c, E(args));@
 requireWith :: forall s ps tup e l. (ArgsOf (CtrS s) (MemOfs ps) tup, EffOk (ArgsEff tup) s, EffOk e s)
             => Exp (CtrS s) e l Bool -> ErrorH (CtrS s) ps -> tup -> Code s ()
-requireWith c (ErrorH n) args = do
+requireWith c (ErrorH n reg) args = do
+  liftEr reg
   sc <- erase c
   as <- liftEr (eraseArgs @(CtrS s) @(MemOfs ps) args)
   emitStmt (SsRequireErr sc n as)

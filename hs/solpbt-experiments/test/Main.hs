@@ -5,7 +5,7 @@ module Main (main) where
 
 import Data.List (isInfixOf, nub)
 import qualified Data.Text as T
-import SolPbt.Core.Interp (Scontract (..))
+import SolPbt.Core.Interp (Scontract (..), contractsOf, programOf)
 import SolPbt.Core.World (newWorldFromSource)
 import SolPbt.Experiments
 import SolPbt.Experiments.Harness
@@ -57,7 +57,7 @@ main = defaultMain $ case parseProgram "Vault.sol" source of
   Right sp -> testGroup "solpbt-experiments"
     [ testGroup "mutantes"
         [ testCase "todos os operadores aparecem" $ do
-            let ms = concat [contractMutants k | k@(MkSContract "Vault" _ _ _ _ _ _ _ _ _ _ _) <- sp]
+            let ms = concat [contractMutants k | k@(MkSContract "Vault" _ _ _ _ _ _ _ _ _ _ _) <- contractsOf sp]
                 ops = nub (map mOperator ms)
             mapM_ (\o -> assertBool ("operador " <> o) (o `elem` ops)) ["AOR", "ROR", "LOR", "NEG", "SDL", "LIT"]
         , testCase "válidos: elaborados, distintos, só no alvo" $ do
@@ -99,4 +99,4 @@ main = defaultMain $ case parseProgram "Vault.sol" source of
         ]
     ]
   where
-    keep n p = [renderProgram [k] | k@(MkSContract m _ _ _ _ _ _ _ _ _ _ _) <- p, m == n]
+    keep n p = [renderProgram (programOf [k]) | k@(MkSContract m _ _ _ _ _ _ _ _ _ _ _) <- contractsOf p, m == n]

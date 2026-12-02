@@ -44,8 +44,16 @@ renderDoc = renderStrict . layoutPretty (LayoutOptions Unbounded)
 solidityHeader :: Doc ann
 solidityHeader = vsep ["// SPDX-License-Identifier: UNLICENSED", "pragma solidity ^0.8.27;"]
 
+-- | As declarações de nível de arquivo (F13c) vêm antes dos contratos.
 prettyProgram :: Sprogram -> Doc ann
-prettyProgram cs = vcat (intersperse emptyLine (solidityHeader : map prettyContract cs)) <> hardline
+prettyProgram (MkSProgram sts ens evs ers cs) =
+  vcat (intersperse emptyLine (solidityHeader : fileDecls <> map (prettyContractIn known) cs)) <> hardline
+  where
+    fileDecls = map vsep (filter (not . null) [map struct sts, map enum ens, map event evs, map err ers])
+    -- As structs visíveis de fora do contrato: as de nível de arquivo e as
+    -- qualificadas @D.S@.
+    known = Set.fromList ([n | MkSStruct n _ <- sts]
+                          <> [d <> "." <> n | MkSContract d dsts _ _ _ _ _ _ _ _ _ _ <- cs, MkSStruct n _ <- dsts])
 
 emptyLine :: Doc ann
 emptyLine = mempty
@@ -360,11 +368,16 @@ stmt c cl = \case
 
 -- * Declarações
 
+-- | Um contrato isolado (sem declarações de nível de arquivo).
 prettyContract :: Scontract -> Doc ann
-prettyContract (MkSContract name structs enums vars funs ctor events errors mods iface recv fb) =
+prettyContract = prettyContractIn Set.empty
+
+-- | Um contrato, dadas as structs de fora dele que ele pode nomear.
+prettyContractIn :: Set.Set Ident -> Scontract -> Doc ann
+prettyContractIn known (MkSContract name structs enums vars funs ctor events errors mods iface recv fb) =
   kw <+> str name <+> "{" <> nest 4 members <> hardline <> "}"
   where
-    c = Ctx (Set.fromList [n | MkSStruct n _ <- structs])
+    c = Ctx (Set.union known (Set.fromList [n | MkSStruct n _ <- structs]))
     kw = if iface then "interface" else "contract"
     groups = filter (not . null)
       [ map struct structs

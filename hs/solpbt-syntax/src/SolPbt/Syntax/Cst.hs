@@ -190,5 +190,5 @@ data Contract = Contract
 -- | Declarações de nível de arquivo.
 data TopDecl
   = TContract Contract
-  | TOther Pos Text   -- ^ struct, enum, event ou error de nível de arquivo (o recurso)
+  | TDecl Member      -- ^ struct, enum, event ou error de nível de arquivo (F13c)
   deriving (Eq, Show)

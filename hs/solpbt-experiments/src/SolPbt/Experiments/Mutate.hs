@@ -31,7 +31,7 @@ import qualified Data.Set as Set
 import qualified Data.Text as T
 import SolPbt.Core.Interp
   ( Binop (..), Scontract (..), Sctor_decl (..), Sexpr (..), Sfun_decl (..), Smod_decl (..)
-  , Sprogram, Sstmt (..), Svar_decl (..), Unop (..) )
+  , Sprogram (..), Sstmt (..), Svar_decl (..), Unop (..) )
 import SolPbt.Core.World (newWorldFromSource)
 import SolPbt.Syntax (renderProgram)
 
@@ -197,8 +197,9 @@ contractMutants (MkSContract n sts ens vs fs k evs ers ms iface rcv fb) =
 validMutants :: Sprogram -> String -> ([(Mutant, Sprogram)], Int)
 validMutants sp target = go (Set.singleton (printed sp)) [] 0 candidates
   where
-    candidates = concat [contractMutants c | c@(MkSContract n _ _ _ _ _ _ _ _ _ _ _) <- sp, n == target]
-    replace m = [if name c == target then mContract m else c | c <- sp]
+    MkSProgram fsts fens fevs fers cs = sp
+    candidates = concat [contractMutants c | c@(MkSContract n _ _ _ _ _ _ _ _ _ _ _) <- cs, n == target]
+    replace m = MkSProgram fsts fens fevs fers [if name c == target then mContract m else c | c <- cs]
     name (MkSContract n _ _ _ _ _ _ _ _ _ _ _) = n
     printed = renderProgram
     go _ acc rej [] = (reverse acc, rej)

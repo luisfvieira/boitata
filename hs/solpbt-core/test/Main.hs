@@ -40,8 +40,10 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "CoinFlip (F11a: keccak256)" coinFlipTests
   , testGroup "Profiles (F13a: string)" profilesTests
   , testGroup "Pool (F13b: tuplas)" poolTests
+  , testGroup "Market (F13c: nível de arquivo)" marketTests
   , testGroup "string: fatos de execução (Strings.t.sol)" stringFactTests
   , testGroup "tuplas: fatos de execução (Tuples.t.sol)" tupleFactTests
+  , testGroup "nível de arquivo: fatos de execução (FileLevel.t.sol)" fileLevelFactTests
   , testGroup "atribuição composta (ADR 0027): fatos de execução" compoundTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
@@ -474,7 +476,7 @@ payrollTests =
   where
     (a, w0) = payrollWorld
     q f args = query alice a f args
-    fanoutWorld = either (error . renderTypeError) id (newWorldFromSource [fanout])
+    fanoutWorld = either (error . renderTypeError) id (fromSrc [fanout])
 
 -- * Catalog (examples/Catalog.sol; confirmados em ExamplesF3bCatalogTest)
 
@@ -536,7 +538,7 @@ catalogTests =
   where
     (a, w0) = catalogWorld
     q f args = query alice a f args
-    fanoutEmitWorld = either (error . renderTypeError) id (newWorldFromSource [fanoutEmit])
+    fanoutEmitWorld = either (error . renderTypeError) id (fromSrc [fanoutEmit])
 
 -- | Emite um array de @n@ referências ao mesmo array de @n@ zeros.
 fanoutEmit :: Scontract
@@ -677,7 +679,7 @@ constTests =
         `rejects` ElaborationFailed "C" ["f"]
   , testCase "divisões que o solc não avalia: operando não constante ou com conversão explícita" $ do
       let ok fs = either (assertFailure . renderTypeError) (const (pure ()))
-                    (newWorldFromSource [contract "C" [konst uint256 "Z" (lit 0)] fs Nothing])
+                    (fromSrc [contract "C" [konst uint256 "Z" (lit 0)] fs Nothing])
       ok [fun "f" [("x", uint256)] [("", uint256)] Public Pure [ret (divE (var "x") (var "Z"))]]
       ok [pureF (divE (lit 1) (conv uint256 (var "Z")))]
       ok [pureF (cond (litBool True) (lit 1) (divE (lit 1) (cond (litBool True) (var "Z") (lit 1))))]
@@ -697,7 +699,7 @@ constTests =
   , testCase "type/immutable-assigned-in-function e immutable-assigned-in-called-function" $ do
       src [immutable Internal uint256 "x" Nothing] [fun "f" [] [] Public Nonpayable [var "x" =: lit 1]]
         `rejects` IllTypedContract "C" ["f"]
-      newWorldFromSource [contract "C" [immutable Internal uint256 "x" Nothing]
+      fromSrc [contract "C" [immutable Internal uint256 "x" Nothing]
           [fun "set" [] [] Internal Nonpayable [var "x" =: lit 1]]
           (Just (ctor [] [callS "set" []]))]
         `rejects` IllTypedContract "C" ["set"]
@@ -708,7 +710,7 @@ constTests =
   where
     u8 = uint8
     konst = constant Internal
-    src vs fs = newWorldFromSource [contract "C" vs fs Nothing]
+    src vs fs = fromSrc [contract "C" vs fs Nothing]
     pureF e = pureFS [ret e]
     pureFS = fun "f" [] [("", uint256)] Public Pure
     rejects r err = case r of
@@ -820,9 +822,9 @@ modTests =
       q "seenByModifier" [] w6 @?= Success [uint 7]
       q "twice" [] w @?= Success [uint 2]
   , testCase "accept/33-modifiers" $
-      either (assertFailure . renderTypeError) (const (pure ())) (newWorldFromSource [modifiersAccept])
+      either (assertFailure . renderTypeError) (const (pure ())) (fromSrc [modifiersAccept])
   , testCase "accept: argumento lê retorno; mesmos nomes no modificador e na função" $ do
-      let ok c = either (assertFailure . renderTypeError) (const (pure ())) (newWorldFromSource [c])
+      let ok c = either (assertFailure . renderTypeError) (const (pure ())) (fromSrc [c])
       ok $ withModifiers [modifier "m" [("a", uint256)] [decl uint256 "z" (var "a"), placeholder]]
          $ contract "C" []
            [ mods [("m", [var "r"]), ("m", [var "a"])]
@@ -844,18 +846,18 @@ modTests =
       src [modifier "m" [] [ret (lit 1), placeholder]] []
         `rejects` ElaborationFailed "C" ["modifier m"]
   , testCase "type/view-modifier-writes" $
-      newWorldFromSource [withModifiers [modifier "m" [] [var "x" =: lit 1, placeholder]]
+      fromSrc [withModifiers [modifier "m" [] [var "x" =: lit 1, placeholder]]
           (contract "C" [stateVar Internal uint256 "x" Nothing]
              [mods [("m", [])] (fun "f" [] [] Public View [])] Nothing)]
         `rejects` IllTypedContract "C" ["f"]
   , testCase "type/immutable-in-modifier" $
-      newWorldFromSource [withModifiers [modifier "m" [] [var "x" =: lit 1, placeholder]]
+      fromSrc [withModifiers [modifier "m" [] [var "x" =: lit 1, placeholder]]
           (contract "C" [immutable Internal uint256 "x" Nothing] []
              (Just (ctorMods [("m", [])] (ctor [] []))))]
         `rejects` IllTypedContract "C" ["modifier m", "constructor"]
   , testCase "type/placeholder-in-function, modifier-uses-function-param, aridade e nome desconhecido" $ do
       src [] [fun "f" [] [] Public Nonpayable [placeholder]] `rejects` ElaborationFailed "C" ["f"]
-      newWorldFromSource [withModifiers [modifier "m" [] [require (gt (var "x") (lit 0)), placeholder]]
+      fromSrc [withModifiers [modifier "m" [] [require (gt (var "x") (lit 0)), placeholder]]
           (contract "C" [] [mods [("m", [])] (fun "f" [("x", uint256)] [] Public Pure [])] Nothing)]
         `rejects` ElaborationFailed "C" ["modifier m"]
       src [modifier "m" [("a", uint256)] [placeholder]] [applied] `rejects` ElaborationFailed "C" ["f"]
@@ -865,13 +867,13 @@ modTests =
         `rejects` ElaborationFailed "C" ["tipos"]
       src [modifier "m" [] [placeholder]] [fun "f" [] [] Public Pure [decl uint256 "m" (lit 1)]]
         `rejects` ElaborationFailed "C" ["tipos"]
-      newWorldFromSource [withModifiers [modifier "m" [("s", uint256)] [placeholder]]
+      fromSrc [withModifiers [modifier "m" [("s", uint256)] [placeholder]]
           (contract "C" [stateVar Internal uint256 "s" Nothing] [] Nothing)]
         `rejects` IllTypedContract "C" ["modifier m"]
   ]
   where
     applied = mods [("m", [])] (fun "f" [] [] Public Pure [])
-    src ms fs = newWorldFromSource [withModifiers ms (contract "C" [] fs Nothing)]
+    src ms fs = fromSrc [withModifiers ms (contract "C" [] fs Nothing)]
     rejects r err = case r of
       Left e -> e @?= err
       Right _ -> assertFailure "esperava erro"
@@ -1108,6 +1110,60 @@ poolTests =
       (Success _, w') -> w'
       (o, _) -> error ("passo falhou: " <> renderOutcome o)
 
+-- * Market: examples/Market.sol (F13c), confirmado em ExamplesF13.t.sol
+
+marketTests :: [TestTree]
+marketTests =
+  [ testCase "valores iniciais" $ do
+      q b "count" [] w0 @?= Success [uint 0]
+      totals w0 @?= [uint 0, uint 0, uint 0, uint 0]
+      q b "offerOf" [uint 0] w0 @?= Success [structV [address 0, uint 0, uint 0, uint 0]]
+      q tr "sideOf" [uint 0] w0 @?= Success [uint 0]
+      q t "invariant_conservation" [] w0 @?= Success [bool True]
+  , testCase "post: evento, getter e erros de nível de arquivo" $ do
+      let (o, w) = call alice b "post" [offer alice 1 5 100] w0
+      o @?= Success [uint 0]
+      lastEvents w @?= [Event b "Posted" [uint 0, address alice, uint 1, uint 5]]
+      q b "count" [] w @?= Success [uint 1]
+      totals w @?= [uint 0, uint 5, uint 5, uint 0]
+      q b "offers" [uint 0] w @?= Success [address alice, uint 1, uint 5, uint 100]
+      fst (call bob b "post" [offer alice 0 1 1] w)
+        @?= Reverted (RevertCustom "NotMaker(uint256,address)" [uint 1, address bob])
+      fst (call alice b "post" [offer alice 0 0 1] w) @?= Reverted (RevertError "empty offer")
+  , testCase "Trader: a struct e o enum passam pela interface" $ do
+      let w = steps w0 [(alice, tr, "buy", [uint 7, uint 30]), (alice, tr, "sell", [uint 3, uint 50])]
+      fst (call alice tr "buy" [uint 7, uint 30] w0) @?= Success [uint 0]
+      q tr "sideOf" [uint 0] w @?= Success [uint 0]
+      q tr "sideOf" [uint 1] w @?= Success [uint 1]
+      q tr "value" [uint 0] w @?= Success [uint 210]
+      q tr "value" [uint 1] w @?= Success [uint 150]
+      q tr "lastId" [] w @?= Success [uint 1]
+      totals w @?= [uint 7, uint 3, uint 10, uint 0]
+  , testCase "cancel: o erro do livro chega ao chamador" $ do
+      let w = steps w0 [ (alice, tr, "buy", [uint 7, uint 30]), (alice, tr, "sell", [uint 3, uint 50])
+                       , (alice, tr, "cancelLast", []) ]
+      totals w @?= [uint 7, uint 0, uint 10, uint 3]
+      fst (call alice tr "cancelLast" [] w)
+        @?= Reverted (RevertCustom "NotMaker(uint256,address)" [uint 1, address tr])
+      fst (call alice b "cancel" [uint 0] w)
+        @?= Reverted (RevertCustom "NotMaker(uint256,address)" [uint 0, address alice])
+      q t "invariant_conservation" [] w @?= Success [bool True]
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource marketSource)
+    dep n args w = case deploy carol n args w of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    (b, wa) = dep "Book" [] src
+    (tr, wb) = dep "Trader" [address b] wa
+    (t, w0) = dep "BookTest" [address b] wb
+    offer m side amount price = structV [address m, uint side, uint amount, uint price]
+    q a f args w = query carol a f args w
+    totals w = concat [ds | f <- ["openBuy", "openSell", "posted", "cancelled"], Success ds <- [q b f [] w]]
+    steps = foldl (\w (who, a, f, args) -> case call who a f args w of
+                                           (Success _, w') -> w'
+                                           (o, _) -> error ("passo falhou: " <> renderOutcome o))
+
 -- * Tuplas: o alvo de tests/semantica/test/Tuples.t.sol (TupleTarget)
 
 tupleTarget :: Scontract
@@ -1161,10 +1217,63 @@ tupleFactTests =
       q "namedReturns" [] @?= Success [uint 2, uint 1]
   ]
   where
-    src = either (error . renderTypeError) id (newWorldFromSource [tupleTarget])
+    src = either (error . renderTypeError) id (fromSrc [tupleTarget])
     (t, w0) = case deploy alice "TupleTarget" [] src of
       (Success [], a', w') -> (a', w')
       (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    q f args = query alice t f args w0
+
+-- * Nível de arquivo e nomes qualificados: tests/semantica/test/FileLevel.t.sol (F13c)
+
+fileLevelFacts :: Sprogram
+fileLevelFacts = fileProgram [] [] [] [customError "Denied" [uint256]]
+  [ withEvents [event "Seen" [(uint256, True), (uint8, False)]] [customError "Missing" [uint256]]
+      $ interfaceT "IFacts" [] [enum "Kind" ["A", "B"]]
+          [extFun "kind" [] [("", named (qualified "IFacts" "Kind"))] View]
+  , contract "WideKind" [stateVar Public uint8 "k" Nothing]
+      [ fun "setK" [("v", uint8)] [] External Nonpayable [st "k" =: var "v"]
+      , fun "kind" [] [("", uint8)] External View [ret (st "k")] ]
+      Nothing
+  , withEvents [] [customError "Missing" [addressT]]
+      $ contract "FileLevelTarget" []
+          [ fun "revertQualified" [("id", uint256)] [] External Pure
+              [revertE (qualified "IFacts" "Missing") [var "id"]]
+          , fun "requireQualified" [("id", uint256)] [] External Pure
+              [requireE (eq (var "id") (lit 0)) (qualified "IFacts" "Missing") [var "id"]]
+          , fun "revertFile" [("c", uint256)] [] External Pure [revertE "Denied" [var "c"]]
+          , fun "revertOwn" [] [] External View [revertE "Missing" [sender]]
+          , fun "emitQualified" [("id", uint256)] [] External Nonpayable
+              [emit (qualified "IFacts" "Seen") [var "id", lit 7]]
+          , fun "readKind" [("w", named "IFacts")] [("", uint256)] External View
+              [ret (conv uint256 (extCall (var "w") "kind" []))] ]
+          Nothing ]
+
+fileLevelFactTests :: [TestTree]
+fileLevelFactTests =
+  [ testCase "FileLevel.t.sol: test_qualifiedErrorSelector" $ do
+      q "revertQualified" [uint 5] @?= Reverted (RevertCustom "Missing(uint256)" [uint 5])
+      q "requireQualified" [uint 6] @?= Reverted (RevertCustom "Missing(uint256)" [uint 6])
+      q "revertFile" [uint 7] @?= Reverted (RevertCustom "Denied(uint256)" [uint 7])
+      q "revertOwn" [] @?= Reverted (RevertCustom "Missing(address)" [address alice])
+  , testCase "FileLevel.t.sol: test_qualifiedEventTopic" $ do
+      let (o, w1) = call alice t "emitQualified" [uint 9] w0
+      o @?= Success []
+      lastEvents w1 @?= [Event t "IFacts.Seen" [uint 9, uint 7]]
+      -- a assinatura do evento (primeiro tópico) usa o nome simples
+      I.baseName "IFacts.Seen" @?= "Seen"
+  , testCase "FileLevel.t.sol: test_enumReturnDecoding" $ do
+      let (wk, w1) = dep "WideKind" w0
+          (_, w2) = call alice wk "setK" [uint 1] w1
+          (_, w3) = call alice wk "setK" [uint 2] w2
+      query alice t "readKind" [address wk] w2 @?= Success [uint 1]
+      query alice t "readKind" [address wk] w3 @?= Reverted RevertEmpty
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource fileLevelFacts)
+    dep n w = case deploy alice n [] w of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    (t, w0) = dep "FileLevelTarget" src
     q f args = query alice t f args w0
 
 -- * string: o alvo de tests/semantica/test/Strings.t.sol (StringTarget)
@@ -1252,7 +1361,7 @@ stringFactTests =
       q "list" [uint 0] w0 @?= Reverted RevertEmpty
   ]
   where
-    (t, w0) = case deploy alice "StringTarget" [] (either (error . renderTypeError) id (newWorldFromSource [stringTarget])) of
+    (t, w0) = case deploy alice "StringTarget" [] (either (error . renderTypeError) id (fromSrc [stringTarget])) of
       (Success [], a', w') -> (a', w')
       (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
     q f args = query alice t f args
@@ -1354,15 +1463,15 @@ extCallTests =
       query alice ec "sigNarrow" [address sg] w1 @?= Reverted RevertEmpty
       query alice ec "sigContract" [address sg] w1 @?= Success [address sg]
   , testCase "corpus: accept/35-external-calls.sol" $
-      assertRight (newWorldFromSource corpusExt)
+      assertRight (fromSrc corpusExt)
   , testCase "corpus: tipos de outro contrato, interface mal formada" $ do
-      rejectsElab (newWorldFromSource [otherStruct, useOther])
-      errOf (newWorldFromSource [interface "I" [fun "g" [] [] Public Nonpayable []]])
+      rejectsElab (fromSrc [otherStruct, useOther])
+      errOf (fromSrc [interface "I" [fun "g" [] [] Public Nonpayable []]])
         @?= Just (InvalidInterfaces ["I"])
-      errOf (newWorldFromSource [interface "I" [extFun "g" [] [] Nonpayable], contract "I" [] [] Nothing])
+      errOf (fromSrc [interface "I" [extFun "g" [] [] Nonpayable], contract "I" [] [] Nothing])
         @?= Just (DuplicateContracts ["I"])
   , testCase "corpus: type/contract-*, pure-calls-external-view, external-unknown-function" $
-      mapM_ (\(n, src) -> assertBool n (isLeft (newWorldFromSource (iface2 : src))))
+      mapM_ (\(n, src) -> assertBool n (isLeft (fromSrc (iface2 : src))))
         [ ("contract-from-uint160", [g [("a", uintN 160)] (named "I") (conv (named "I") (var "a"))])
         , ("contract-to-uint160", [g [("a", named "I")] (uintN 160) (conv (uintN 160) (var "a"))])
         , ("contract-implicit-address", [g [("a", named "I")] addressT (var "a")])
@@ -1373,13 +1482,13 @@ extCallTests =
         , ("pure-calls-external-view", [g [("a", named "I")] uint256 (extCall (var "a") "v" [])])
         , ("external-unknown-function", [g [("a", named "I")] uint256 (extCall (var "a") "h" [])]) ]
   , testCase "type checker: valor exige payable, view não chama função que escreve" $ do
-      rejectsTc (newWorldFromSource [iface, caller [extS (conv (named "I") sender) "w" []] View])
-      rejectsElab (newWorldFromSource [iface, caller [extSV (conv (named "I") sender) "w" (lit 1) []]
+      rejectsTc (fromSrc [iface, caller [extS (conv (named "I") sender) "w" []] View])
+      rejectsElab (fromSrc [iface, caller [extSV (conv (named "I") sender) "w" (lit 1) []]
                                                  Nonpayable])
-      assertRight (newWorldFromSource [iface, caller [extS (conv (named "I") sender) "w" []] Nonpayable])
+      assertRight (fromSrc [iface, caller [extS (conv (named "I") sender) "w" []] Nonpayable])
   ]
   where
-    src = either (error . renderTypeError) id (newWorldFromSource extFacts)
+    src = either (error . renderTypeError) id (fromSrc extFacts)
     (ec, w0) = deployedAt alice "ExtCaller" [] (deal alice 1000 src)
     assertRight r = case r of
       Right _ -> pure ()
@@ -1404,7 +1513,7 @@ extCallTests =
 
 -- | Os contratos de tests/semantica/test/ExternalCalls.t.sol (sem a herança de interface,
 -- que não está no MiniSol).
-extFacts :: Sprogram
+extFacts :: [Scontract]
 extFacts =
   [ contract "Wide" []
       [ fun "neg" [] [("", intN 8)] External Pure [ret (neg (lit 1))]
@@ -1494,7 +1603,7 @@ extFacts =
   ]
 
 -- | tests/minisol/accept/35-external-calls.sol.
-corpusExt :: Sprogram
+corpusExt :: [Scontract]
 corpusExt =
   [ interface "ICounter"
       [ extFun "increment" [] [] Nonpayable, extFun "deposit" [] [] Payable
@@ -1613,7 +1722,7 @@ lowTryTests =
       let (o2, _, _) = deploy alice "ConstructorTry" [] w0
       o2 @?= Reverted RevertEmpty
   , testCase "corpus: accept/36-receive-low-level-try.sol" $ do
-      let w = either (error . renderTypeError) id (newWorldFromSource walletProg)
+      let w = either (error . renderTypeError) id (fromSrc walletProg)
           (wl, w1) = deployedAt alice "Wallet" [] (deal alice 100 w)
           (o1, w2) = send 5 alice wl w1
       o1 @?= Success []
@@ -1624,7 +1733,7 @@ lowTryTests =
       query alice wl "pings" [] w3 @?= Success [uint 1]
   , testCase "corpus: type/msg-value-fallback-nonpayable, view-low-level-call, try-returns-count;\
              \ restrict/shadow-try-return" $
-      mapM_ (\(n, p) -> assertBool n (either (const True) (const False) (newWorldFromSource p)))
+      mapM_ (\(n, p) -> assertBool n (either (const True) (const False) (fromSrc p)))
         [ ("msg-value-fallback-nonpayable",
             [withFallback False [st "x" =: msgValue] $ contract "C" [stateVar Internal uint256 "x" Nothing] [] Nothing])
         , ("view-low-level-call",
@@ -1649,13 +1758,13 @@ lowTryTests =
       lastEvents w3 @?= [Event e "Ping" [uint 2]]
   ]
   where
-    src = either (error . renderTypeError) id (newWorldFromSource callFacts)
+    src = either (error . renderTypeError) id (fromSrc callFacts)
     (t, w1') = deployedAt alice "Callee" [] (deal alice (100 * 10 ^ (18 :: Int)) src)
     (c, w2') = deployedAt alice "Caller" [address t] w1'
     w0 = deal c 10 w2'
 
 -- | tests/minisol/accept/36-receive-low-level-try.sol.
-walletProg :: Sprogram
+walletProg :: [Scontract]
 walletProg =
   [ interface "IRisky" [extFun "run" [("v", uint256)] [("", uint256)] Nonpayable]
   , withRecv
@@ -1682,7 +1791,7 @@ walletProg =
 -- | Os contratos de tests/semantica/test/Calls.t.sol usados por 'lowTryTests', no
 -- fragmento formalizado (as mensagens de revert são literais: strings ainda não
 -- estão no fragmento).
-callFacts :: Sprogram
+callFacts :: [Scontract]
 callFacts =
   [ withReceive [st "receiveHits" +=: lit 1]
     $ withFallback True [st "fallbackHits" +=: lit 1]
@@ -1826,21 +1935,21 @@ etherTests =
       o @?= Invalid
       etherBalance alice w1 @?= 97
   , testCase "accept/34-ether" $
-      either (assertFailure . renderTypeError) (const (pure ())) (newWorldFromSource [etherAccept])
+      either (assertFailure . renderTypeError) (const (pure ())) (fromSrc [etherAccept])
   , testCase "type/msg-value-nonpayable, msg-value-view, msg-value-modifier-arg e internal-payable" $ do
       src [] [fun "f" [] [("", uint256)] Public Nonpayable [ret msgValue]]
         `rejects` IllTypedContract "C" ["f"]
       src [] [fun "f" [] [("", uint256)] External View [ret msgValue]]
         `rejects` IllTypedContract "C" ["f"]
-      newWorldFromSource [withModifiers [modifier "m" [("v", uint256)] [placeholder]]
+      fromSrc [withModifiers [modifier "m" [("v", uint256)] [placeholder]]
           (contract "C" [] [mods [("m", [msgValue])] (fun "f" [] [] Public Nonpayable [])] Nothing)]
         `rejects` IllTypedContract "C" ["f"]
       src [] [fun "g" [] [] Internal Payable []] `rejects` IllTypedContract "C" ["g"]
   , testCase "type/msg-value-ctor-nonpayable e msg-value-modifier-ctor" $ do
-      newWorldFromSource [contract "C" [stateVar Internal uint256 "x" Nothing] []
+      fromSrc [contract "C" [stateVar Internal uint256 "x" Nothing] []
           (Just (ctor [] [var "x" =: msgValue]))]
         `rejects` IllTypedContract "C" ["constructor"]
-      newWorldFromSource [withModifiers [modifier "m" [] [require (gt msgValue (lit 0)), placeholder]]
+      fromSrc [withModifiers [modifier "m" [] [require (gt msgValue (lit 0)), placeholder]]
           (contract "C" [] [] (Just (ctorMods [("m", [])] (ctor [] []))))]
         `rejects` IllTypedContract "C" ["constructor"]
   , testCase "type/payable-from-uint160, payable-literal, address-to-payable e payable-to-uint160" $ do
@@ -1857,12 +1966,12 @@ etherTests =
         `rejects` IllTypedContract "C" ["f"]
       src [] [fun "f" [] [("", addressT)] Public Pure [ret self]]
         `rejects` IllTypedContract "C" ["f"]
-      newWorldFromSource [contract "C" [stateVar Internal (mapping addressPayable uint256) "m" Nothing] [] Nothing]
+      fromSrc [contract "C" [stateVar Internal (mapping addressPayable uint256) "m" Nothing] [] Nothing]
         `rejects` ElaborationFailed "C" ["tipos"]
   ]
   where
     w0 = deal alice 100 (worldS [etherFacts, nonPayableCtor, noCtor])
-    src vs fs = newWorldFromSource [contract "C" vs fs Nothing]
+    src vs fs = fromSrc [contract "C" vs fs Nothing]
     rejects r err = case r of
       Left e -> e @?= err
       Right _ -> assertFailure "esperava erro"
@@ -2006,7 +2115,7 @@ modifierFacts = withModifiers
   (Just (ctorMods [("record", [st "seenInit"])] (ctor [] [])))
 
 worldS :: [Scontract] -> World
-worldS p = either (error . renderTypeError) id (newWorldFromSource p)
+worldS p = either (error . renderTypeError) id (fromSrc p)
 
 -- | @tests/minisol/accept/32-constant-immutable.sol@.
 constImmut :: Scontract
@@ -2112,7 +2221,7 @@ elabRet ps t e = case elabContract (contract "T" [] [fun "f" ps [("", t)] Public
 
 -- | Elabora e cria o mundo para um contrato com uma única função.
 oneFun :: [(String, Sty)] -> [(String, Sty)] -> [Sstmt] -> Either TypeError World
-oneFun ps rs body = newWorldFromSource [contract "T" [] [fun "f" ps rs Public Pure body] Nothing]
+oneFun ps rs body = fromSrc [contract "T" [] [fun "f" ps rs Public Pure body] Nothing]
 
 -- | Um contrato com a struct @P { uint8 x; bool ok; }@, o enum @S { A, B, C }@ e um
 -- array dinâmico de @P@ em storage, mais a função dada.
@@ -2183,7 +2292,7 @@ elabTests =
   , testCase "sem tipo comum: int8 + 200" $
       elabRet [("a", intN 8)] (intN 16) (add (var "a") (lit 200)) @?= Nothing
   , testCase "unchecked dá modo Wrap" $
-      case newWorldFromSource [contract "T" []
+      case fromSrc [contract "T" []
              [fun "f" [("a", uint8)] [("r", uint8)] Public Pure
                [unchecked [var "r" =: add (var "a") (lit 1)]]] Nothing] of
         Right w -> case worldProgram w of
@@ -2195,7 +2304,7 @@ elabTests =
       oneFun [("b", bytesN 2)] [("r", bytesN 1)] [var "r" =: var "b" ! lit 2]
         `rejectsWith` ElaborationFailed "T" ["f"]
   , testCase "a elaboração aceita, o type checker rejeita: função pure que lê o estado" $
-      newWorldFromSource [contract "T" [stateVar Public uint256 "x" Nothing]
+      fromSrc [contract "T" [stateVar Public uint256 "x" Nothing]
         [fun "f" [] [("r", uint256)] Public Pure [ret (st "x")]] Nothing]
         `rejectsWith` IllTypedContract "T" ["f"]
   , testCase "a elaboração rejeita e aponta a função" $
@@ -2203,8 +2312,8 @@ elabTests =
         `rejectsWith` ElaborationFailed "T" ["f"]
     -- incremento 3a: structs, arrays e enums em storage
   , testCase "campo pelo nome, enum pelo membro e comprimento" $ do
-      let pT = TStruct "P" [a8, TBool]
-          sT = TEnum "S" 3
+      let pT = TStruct "T.P" [a8, TBool]
+          sT = TEnum "T.S" 3
       case elabContract (withTypes
              [ fun "f" [("i", uint256)] [("", uint8)] Public View
                  [ret (field (st "ps" ! var "i") "x")]
@@ -2220,34 +2329,34 @@ elabTests =
           pure ()
         other -> assertFailure ("forma inesperada: " <> show other)
   , testCase "o contrato com tipos é bem tipado" $
-      assertRightW (newWorldFromSource [withTypes []])
+      assertRightW (fromSrc [withTypes []])
   , testCase "índice literal fora de um array fixo é rejeitado" $
-      newWorldFromSource [withTypes [fun "f" [] [("", uint8)] Public View
+      fromSrc [withTypes [fun "f" [] [("", uint8)] Public View
         [ret (st "fixed" ! lit 3)]]]
         `rejectsWith` ElaborationFailed "T" ["f"]
   , testCase "push com o tipo do elemento" $ do
-      assertRightW (newWorldFromSource [withTypes [fun "f" [] [] Public Nonpayable
+      assertRightW (fromSrc [withTypes [fun "f" [] [] Public Nonpayable
         [push0 (st "ps")]]])
-      newWorldFromSource [withTypes [fun "f" [] [] Public Nonpayable [push (st "ps") (lit 1)]]]
+      fromSrc [withTypes [fun "f" [] [] Public Nonpayable [push (st "ps") (lit 1)]]]
         `rejectsWith` ElaborationFailed "T" ["f"]
   , testCase "literal converte para enum só dentro da faixa" $ do
-      assertRightW (newWorldFromSource [withTypes [fun "f" [] [("", named "S")] Public Pure
+      assertRightW (fromSrc [withTypes [fun "f" [] [("", named "S")] Public Pure
         [ret (conv (named "S") (lit 2))]]])
-      newWorldFromSource [withTypes [fun "f" [] [("", named "S")] Public Pure
+      fromSrc [withTypes [fun "f" [] [("", named "S")] Public Pure
         [ret (conv (named "S") (lit 3))]]]
         `rejectsWith` ElaborationFailed "T" ["f"]
   , testCase "struct recursiva e nomes de tipos repetidos são rejeitados" $ do
-      newWorldFromSource [contractT "T" [struct "R" [("next", named "R")]] []
+      fromSrc [contractT "T" [struct "R" [("next", named "R")]] []
         [stateVar Internal (named "R") "r" Nothing] [] Nothing]
         `rejectsWith` ElaborationFailed "T" ["tipos"]
-      newWorldFromSource [contractT "T" [struct "X" [("a", uint8)]] [enum "X" ["A"]] [] [] Nothing]
+      fromSrc [contractT "T" [struct "X" [("a", uint8)]] [enum "X" ["A"]] [] [] Nothing]
         `rejectsWith` ElaborationFailed "T" ["tipos"]
   , testCase "R-SHADOW: local com o nome de um tipo" $
-      newWorldFromSource [withTypes [fun "f" [("P", uint8)] [] Public Pure []]]
+      fromSrc [withTypes [fun "f" [("P", uint8)] [] Public Pure []]]
         `rejectsWith` ElaborationFailed "T" ["tipos"]
     -- Memória (incremento 3b): os casos do corpus tests/minisol.
   , testCase "accept/29-memory: memória em função pure e cópia de ponteiro de storage" $
-      assertRightW (newWorldFromSource [memCase
+      assertRightW (fromSrc [memCase
         [ fun "sum" [("xs", memory (dynArray uint256))] [("s", uint256)] Internal Pure
             [ decl uint256 "i" (lit 0)
             , while (lt (var "i") (lengthE (var "xs")))
@@ -2270,11 +2379,11 @@ elabTests =
         , fun "fromStorage" [] [("", uint256)] Public View [ret (callE "aliased" [st "stored"])]
         ]])
   , testCase "type/pure-storage-pointer: membro pelo ponteiro exige view" $
-      newWorldFromSource [memCase [fun "g" [("p", outer)] [("", uint256)] Internal Pure
+      fromSrc [memCase [fun "g" [("p", outer)] [("", uint256)] Internal Pure
         [decl (memory inner) "m" (field (var "p") "inner"), ret (field (var "m") "a")]]]
         `rejectsWith` IllTypedContract "C" ["g"]
   , testCase "restrict/effects-memory-alias: parâmetro em memory tem efeito" $
-      newWorldFromSource [memCase
+      fromSrc [memCase
         [ fun "bump" [("p", memory inner)] [("", uint256)] Internal Pure
             [field (var "p") "a" +=: lit 1, ret (field (var "p") "a")]
         , fun "h" [] [("", uint256)] Public Pure
@@ -2284,25 +2393,25 @@ elabTests =
         ]]
         `rejectsWith` IllTypedContract "C" ["h"]
   , testCase "restrict/struct-array-copy: array de structs de memória para storage" $ do
-      newWorldFromSource [memCase [fun "g" [("m", memory (dynArray inner))] [] Internal Nonpayable
+      fromSrc [memCase [fun "g" [("m", memory (dynArray inner))] [] Internal Nonpayable
         [st "items" =: var "m"]]]
         `rejectsWith` IllTypedContract "C" ["g"]
-      assertRightW (newWorldFromSource [memCase [fun "g" [] [] Internal Nonpayable
+      assertRightW (fromSrc [memCase [fun "g" [] [] Internal Nonpayable
         [decl (memory outer) "o" (st "stored"), st "stored" =: var "o"]]])
   , testCase "type/memory-push: push em array de memória" $
-      newWorldFromSource [memCase [fun "f" [] [] Public Pure
+      fromSrc [memCase [fun "f" [] [] Public Pure
         [decl (memory (dynArray uint256)) "a" (new uint256 (lit 2)), push (var "a") (lit 1)]]]
         `rejectsWith` IllTypedContract "C" ["f"]
   , testCase "type/memory-to-storage-pointer: memória atribuída a ponteiro de storage" $
-      newWorldFromSource [memCase [fun "f" [] [] Public Nonpayable
+      fromSrc [memCase [fun "f" [] [] Public Nonpayable
         [decl0 (memory inner) "m", decl inner "s" (var "m")]]]
         `rejectsWith` ElaborationFailed "C" ["f"]
   , testCase "type/struct-with-mapping-in-memory" $
-      newWorldFromSource [contractT "C" [struct "S" [("m", mapping uint256 uint256), ("a", uint256)]]
+      fromSrc [contractT "C" [struct "S" [("m", mapping uint256 uint256), ("a", uint256)]]
         [] [] [fun "f" [] [] Public Pure [decl0 (memory (named "S")) "s"]] Nothing]
         `rejectsWith` IllTypedContract "C" ["f"]
   , testCase "type/delete-storage-pointer" $
-      newWorldFromSource [memCase [fun "f" [] [] Public Nonpayable
+      fromSrc [memCase [fun "f" [] [] Public Nonpayable
         [decl outer "p" (st "stored"), delete (var "p")]]]
         `rejectsWith` IllTypedContract "C" ["f"]
   , testCase "a cópia de storage para memória é explícita na forma anotada" $
@@ -2313,7 +2422,7 @@ elabTests =
         r -> assertFailure (show r)
     -- Valores profundos na fronteira ABI (incremento 3c).
   , testCase "accept/30-abi: memory em funções public/external, construtor e getters" $
-      assertRightW (newWorldFromSource [contractT "Abi"
+      assertRightW (fromSrc [contractT "Abi"
         [ struct "Inner" [("w", uint256), ("list", dynArray uint256)]
         , struct "Outer" [("v", uint256), ("inner", named "Inner"), ("skipped", dynArray uint256)]
         ] []
@@ -2330,23 +2439,23 @@ elabTests =
         (Just (ctor [("i", memory (named "Inner")), ("row", memory (dynArray uint8))]
           [field (st "outer") "inner" =: var "i", push (st "grid") (var "row")]))])
   , testCase "type/storage-param-public: parâmetro storage em função pública" $
-      newWorldFromSource [memCase [fun "g" [("p", inner)] [] Public Nonpayable
+      fromSrc [memCase [fun "g" [("p", inner)] [] Public Nonpayable
         [field (var "p") "a" =: lit 1]]]
         `rejectsWith` IllTypedContract "C" ["g"]
   , testCase "type/getter-nested-mapping: o getter devolveria um mapeamento" $
-      newWorldFromSource [contractT "C"
+      fromSrc [contractT "C"
         [ struct "In" [("a", uint256), ("m", mapping uint256 uint256)]
         , struct "Out" [("b", uint256), ("inner", named "In")] ] []
         [stateVar Public (named "Out") "o" Nothing] [] Nothing]
         `rejectsWith` IllTypedContract "C" ["o"]
   , testCase "type/getter-all-members-omitted: o getter não devolveria nada" $
-      newWorldFromSource [contractT "C"
+      fromSrc [contractT "C"
         [struct "S" [("xs", dynArray uint256), ("m", mapping uint256 uint256)]] []
         [stateVar Public (named "S") "s" Nothing] [] Nothing]
         `rejectsWith` IllTypedContract "C" ["s"]
     -- Eventos e erros customizados (incremento 4): os casos do corpus tests/minisol.
   , testCase "accept/31-events-errors: structs e arrays, indexed, construtor, storage copiado" $
-      assertRightW (newWorldFromSource [withEvents
+      assertRightW (fromSrc [withEvents
         [ event "Created" [(addressT, True)]
         , event "Stored" [(uint256, True), (named "Item", False), (arrayOf uint8 2, False)]
         , event "Keys" [(dynArray uint256, True)]
@@ -2368,23 +2477,23 @@ elabTests =
             [ emit "Keys" [var "ks"], emit "Nothing" [] ] ]
         (Just (ctor [] [emit "Created" [sender]]))])
   , testCase "type/four-indexed: no máximo três parâmetros indexed" $
-      newWorldFromSource [evCase [event "E" (replicate 4 (uint256, True))] [] []]
+      fromSrc [evCase [event "E" (replicate 4 (uint256, True))] [] []]
         `rejectsWith` IllTypedContract "C" ["E"]
   , testCase "type/event-param-mapping e type/error-param-mapping" $ do
       let s = [struct "S" [("m", mapping uint256 uint256)]]
-      newWorldFromSource [withEvents [event "E" [(named "S", False)]] [] (contractT "C" s [] [] [] Nothing)]
+      fromSrc [withEvents [event "E" [(named "S", False)]] [] (contractT "C" s [] [] [] Nothing)]
         `rejectsWith` IllTypedContract "C" ["E"]
-      newWorldFromSource [withEvents [] [customError "Er" [named "S"]] (contractT "C" s [] [] [] Nothing)]
+      fromSrc [withEvents [] [customError "Er" [named "S"]] (contractT "C" s [] [] [] Nothing)]
         `rejectsWith` IllTypedContract "C" ["Er"]
   , testCase "type/event-function-same-name e type/event-error-same-name" $ do
-      newWorldFromSource [evCase [event "f" []] [] [fun "f" [] [] Public Nonpayable []]]
+      fromSrc [evCase [event "f" []] [] [fun "f" [] [] Public Nonpayable []]]
         `rejectsWith` ElaborationFailed "C" ["tipos"]
-      newWorldFromSource [evCase [event "E" []] [customError "E" []] []]
+      fromSrc [evCase [event "E" []] [customError "E" []] []]
         `rejectsWith` ElaborationFailed "C" ["tipos"]
   , testCase "type/emit-error e type/view-emits" $ do
-      newWorldFromSource [evCase [] [customError "Er" []] [fun "f" [] [] Public Nonpayable [emit "Er" []]]]
+      fromSrc [evCase [] [customError "Er" []] [fun "f" [] [] Public Nonpayable [emit "Er" []]]]
         `rejectsWith` ElaborationFailed "C" ["f"]
-      newWorldFromSource [evCase [event "E" []] [] [fun "f" [] [] Public View [emit "E" []]]]
+      fromSrc [evCase [event "E" []] [] [fun "f" [] [] Public View [emit "E" []]]]
         `rejectsWith` IllTypedContract "C" ["f"]
   , testCase "restrict/indexed-reference-effect: R-INDEXED-REF" $ do
       let bumpF = fun "bump" [("a", memory (dynArray (uintN 64)))] [("", uint256)] Internal Pure
@@ -2392,16 +2501,16 @@ elabTests =
           body args = [ decl (memory (dynArray (uintN 64))) "a" (new (uintN 64) (lit 1))
                       , emit "E" args ]
           withIdx ix = evCase [event "E" [(dynArray (uintN 64), ix), (uint256, False)]] []
-      newWorldFromSource [withIdx True [bumpF, fun "f" [] [] Public Nonpayable
+      fromSrc [withIdx True [bumpF, fun "f" [] [] Public Nonpayable
           (body [var "a", callE "bump" [var "a"]])]]
         `rejectsWith` IllTypedContract "C" ["f"]
       -- sem indexed, ou sem efeito no irmão, o programa é aceito
-      assertRightW (newWorldFromSource [withIdx False [bumpF, fun "f" [] [] Public Nonpayable
+      assertRightW (fromSrc [withIdx False [bumpF, fun "f" [] [] Public Nonpayable
           (body [var "a", callE "bump" [var "a"]])]])
-      assertRightW (newWorldFromSource [withIdx True [bumpF, fun "f" [] [] Public Nonpayable
+      assertRightW (fromSrc [withIdx True [bumpF, fun "f" [] [] Public Nonpayable
           (body [var "a", lit 1])]])
   , testCase "restrict/shadow-event: local com o nome de um evento" $
-      newWorldFromSource [evCase [event "E" []] []
+      fromSrc [evCase [event "E" []] []
           [fun "f" [] [("", uint256)] Public Pure [decl uint256 "E" (lit 1), ret (var "E")]]]
         `rejectsWith` IllTypedContract "C" ["f"]
   ]
@@ -2409,8 +2518,8 @@ elabTests =
     evCase evs ers fs = withEvents evs ers (contract "C" [] fs Nothing)
     inner = named "Inner"
     outer = named "Outer"
-    innerT = TStruct "Inner" [TUint 256]
-    outerT = TStruct "Outer" [TUint 256, innerT]
+    innerT = TStruct "C.Inner" [TUint 256]
+    outerT = TStruct "C.Outer" [TUint 256, innerT]
     -- O contrato de accept/29-memory e restrict/struct-array-copy, com as funções dadas.
     memCase fs = contractT "C"
       [struct "Inner" [("a", uint256)], struct "Outer" [("a", uint256), ("inner", inner)]] []
@@ -2516,4 +2625,8 @@ compoundTests =
   ]
   where
     (a, w0) = deployedAt alice "CompoundTarget" []
-      (either (error . renderTypeError) id (newWorldFromSource [compoundTarget]))
+      (either (error . renderTypeError) id (fromSrc [compoundTarget]))
+
+-- | Um programa sem declarações de nível de arquivo.
+fromSrc :: [Scontract] -> Either TypeError World
+fromSrc = newWorldFromSource . I.programOf

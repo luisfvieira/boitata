@@ -51,7 +51,8 @@ module SolPbt.EDSL
   , Indexed
   , FieldK (..)
   , SolStruct (..)
-  , SolEnum
+  , SolEnum (..)
+  , Scope (..)
   , SolType
   , ValueType (toDval, fromDval)
     -- * Índices de tipo
@@ -273,6 +274,8 @@ module SolPbt.EDSL
   , fallback
   , event
   , customError
+  , fileEvent
+  , fileError
   , modifier
   , modifierV
   , IfaceM

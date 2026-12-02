@@ -379,10 +379,11 @@ instance ( KeccakArg ctr a, KeccakArg ctr b, KeccakArg ctr c, KeccakArg ctr d, K
              , eraseKeccak1 @ctr x4, eraseKeccak1 @ctr x5, eraseKeccak1 @ctr x6 ]
 
 -- | Uma chamada externa ao contrato @d@ a partir de @ctr@: para outro
--- contrato, os tipos não têm structs nem enums ([ext_ok]).
+-- contrato, as structs e os enums dos tipos são de nível de arquivo (F13c):
+-- os declarados em cada contrato são tipos diferentes em cada um.
 type ExtTypesOk (ctr :: Type) (d :: Type) (ps :: [Type]) (rs :: [Type]) =
-  Require ((ctr == d) || (AllUnnamed ps && AllUnnamed rs))
-    ('Text "uma chamada a outro contrato não passa structs nem enums")
+  Require ((ctr == d) || (AllShared ps && AllShared rs))
+    ('Text "uma chamada a outro contrato só passa structs e enums de nível de arquivo (StructScope/EnumScope = FileScope)")
 
 -- * Literais e variáveis
 

@@ -5,7 +5,7 @@ import EdslExamples (exampleTests)
 import F8 (f8Tests)
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram, contractsOf, programOf)
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Gen (GenEnv (..), genValue, uintEdges)
@@ -226,7 +226,7 @@ engineTests =
       renderArg labels TAddress (DVal (VInt bob)) @?= "bob"
   , testCase "mutabilidade: funções view também são chamadas" $ do
       let c = contract "V" [] [fun "peek" [] [] Public View []] Nothing
-      case newWorldFromSource [c] of
+      case newWorldFromSource (programOf [c]) of
         Left e -> assertFailure (renderTypeError e)
         Right w0 -> case deploy alice "V" [] w0 of
           (Success [], a, w) ->
@@ -473,7 +473,7 @@ etherTests =
 -- | O Vault com a ordem trocada: paga pelo gancho antes de debitar, e o
 -- débito usa o saldo lido antes da chamada (reentrância).
 vaultReentrant :: Sprogram
-vaultReentrant = map swap vaultSource
+vaultReentrant = programOf (map swap (contractsOf vaultSource))
   where
     swap (MkSContract "Vault" ss es vs fs k evs ers ms i rv fb) =
       MkSContract "Vault" ss es vs (map late fs) k evs ers ms i rv fb

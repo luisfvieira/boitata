@@ -26,7 +26,10 @@ data G
 data Color = Red | Green | Blue
   deriving (Eq, Show, Enum, Bounded)
 
-instance SolEnum Color
+-- | De nível de arquivo (F13c, ADR 0033), como o erro @Er@: os programas
+-- gerados também exercitam as declarações de nível de arquivo.
+instance SolEnum Color where
+  type EnumScope Color = 'FileScope
 
 data Point
 
@@ -984,7 +987,7 @@ buildContract plans = contract $ mdo
   ci <- constant @Int8 public "CI" (-7)
   cdiv <- constant @UInt256 internal "CDIV" (cu / 7)
   ev <- event @'[Indexed Address, UInt256] "Ev"
-  er <- customError @'[UInt256] "Er"
+  let er = fileError @'[UInt256] "Er"
   nz <- modifier pureFn "nonzero" (arg @UInt256 "v") $ \v -> before (require (v /= 0) "zero")
   ns <- modifier view "notSelf" () $ \() -> before (require (sender /= self) "self")
   let vars :: forall t. TyW t -> Exp G ViewE 'LStore t

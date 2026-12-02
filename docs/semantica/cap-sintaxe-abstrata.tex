@@ -146,7 +146,14 @@ A elaboração leva a sintaxe concreta ao núcleo. Ela consiste nas seguintes tr
         vira $\sx{require}(c, \mathit{er}(\dots))$.
   \item \texttt{$a$.push($e$)}, \texttt{$a$.pop()}, chamadas de baixo nível e
         desestruturações viram os comandos correspondentes.
-  \item Nomes são resolvidos (item anterior) e tipos qualificados são normalizados.
+  \item Nomes são resolvidos (item anterior) e tipos qualificados são normalizados: na forma
+        anotada, uma struct ou um enum declarado no contrato $C$ se chama $C.S$, em $C$ e fora
+        dele, e um de nível de arquivo tem o nome simples. Assim $D.S$ e $S$ em $D$ são o mesmo
+        tipo, e structs de mesmo nome em contratos diferentes são tipos diferentes
+        (\texttt{type/same-name-structs-distinct}). Só tipos, eventos e erros são membros
+        visíveis de um contrato pelo nome qualificado (\texttt{type/qualified-constant}), e um
+        nome sem qualificação não alcança as declarações de outro contrato
+        (\texttt{type/unqualified-foreign-struct}, \texttt{type/unqualified-interface-event}).
   \item Cada uso de uma constante é substituído pela expressão dela, com as constantes desta
         também substituídas, convertida implicitamente para o tipo declarado. A expressão é
         avaliada no contexto do uso: num bloco \kw{unchecked}, as operações dela truncam

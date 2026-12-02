@@ -38,8 +38,6 @@ data Expect = EOk | EType | ECode T.Text
 pendingCases :: [(FilePath, T.Text)]
 pendingCases =
   [ ("accept/04-fixed-bytes.sol", "`bytesM`")
-  , ("accept/13-errors.sol", "file-level errors")
-  , ("accept/15-events.sol", "file-level events")
   , ("type/array-length-too-large.sol", "array lengths")
   ]
 

@@ -43,9 +43,15 @@ module SolPbt.Core.Interp
   , E.Smod_decl (..)
   , E.Smod_inv
   , E.Scontract (..)
-  , E.Sprogram
+  , E.Sprogram (..)
+  , programOf
+  , contractsOf
+  , addContracts
   , E.Xtable
   , elaborate
+  , scopeContract
+  , scopedContracts
+  , baseName
   , xtableOf
   , progOk
   , ifaceOk
@@ -182,6 +188,8 @@ deriving instance Show E.Serror_decl
 deriving instance Show E.Smod_decl
 deriving instance Eq E.Scontract
 deriving instance Show E.Scontract
+deriving instance Eq E.Sprogram
+deriving instance Show E.Sprogram
 deriving instance Eq a => Eq (E.Xres a)
 deriving instance Show a => Show (E.Xres a)
 
@@ -223,6 +231,34 @@ typecheck = E.typecheck
 elaborate :: E.Sprogram -> Maybe E.Program
 elaborate = E.elaborate
 
+-- | Um programa sem declarações de nível de arquivo.
+programOf :: [E.Scontract] -> E.Sprogram
+programOf = E.MkSProgram [] [] [] []
+
+-- | Os contratos e interfaces do programa.
+contractsOf :: E.Sprogram -> [E.Scontract]
+contractsOf = E.sp_contracts
+
+-- | O programa com mais contratos, depois dos que ele tem.
+addContracts :: E.Sprogram -> [E.Scontract] -> E.Sprogram
+addContracts (E.MkSProgram sts ens evs ers cs) cs' = E.MkSProgram sts ens evs ers (cs <> cs')
+
+-- | O contrato com as declarações que vê no programa, com nomes canônicos
+-- (F13c, ADR 0033): as structs e enums dele como @C.S@, os de nível de
+-- arquivo com o nome simples e os dos outros contratos como @D.S@.
+scopeContract :: E.Sprogram -> E.Scontract -> E.Scontract
+scopeContract = E.scope_c
+
+-- | Os contratos (sem as interfaces) depois de 'scopeContract': os que a
+-- elaboração elabora.
+scopedContracts :: E.Sprogram -> [E.Scontract]
+scopedContracts = E.scoped
+
+-- | O nome simples de um nome qualificado (@D.E@ ↦ @E@), que a assinatura
+-- ABI de eventos e erros usa.
+baseName :: String -> String
+baseName = E.base_name
+
 -- | A interface externa de cada contrato e interface do programa, que a
 -- elaboração consulta nas chamadas externas (ADR 0018).
 xtableOf :: E.Sprogram -> E.Xtable
@@ -232,7 +268,7 @@ xtableOf = E.xtable_of
 progOk :: E.Sprogram -> Bool
 progOk = E.prog_ok
 
-ifaceOk :: E.Xtable -> E.Scontract -> Bool
+ifaceOk :: E.Sprogram -> E.Scontract -> Bool
 ifaceOk = E.iface_ok
 
 -- | Contrato (e não interface).
@@ -242,7 +278,8 @@ isContract = E.is_contract
 -- | Elaboração de um contrato isolado (um programa só com ele), sem a
 -- checagem de tipos final.
 elabContract :: E.Scontract -> Maybe E.Contract
-elabContract c = E.elab_contract (E.xtable_of [c]) c
+elabContract c = E.elab_contract (E.xtable_of p) (E.scope_c p c)
+  where p = programOf [c]
 
 -- | Elaboração de um contrato com a tabela de interfaces do programa. Com as
 -- funções abaixo, localiza a declaração que não se elabora.

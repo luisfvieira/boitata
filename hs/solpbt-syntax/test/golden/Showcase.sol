@@ -1,10 +1,34 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.27;
 
+struct Box {
+    Phase phase;
+    IRunner.Job job;
+}
+
+enum Phase { Init, Done }
+
+event Boxed(address indexed, Phase);
+
+error Full(uint256);
+
 interface IRunner {
+    struct Job {
+        Kind kind;
+        uint256 n;
+    }
+
+    enum Kind { Slow, Fast }
+
+    event Ran(uint256);
+
+    error Busy(uint256);
+
     function run(uint256 v) external payable returns (uint256 out);
 
     function pair() external view returns (uint256, bool);
+
+    function job() external view returns (Job memory);
 }
 
 contract Showcase {
@@ -145,5 +169,17 @@ contract Showcase {
         (lo, ok) = r.pair();
         (a, , c) = (c, uint256(b), a);
         return (a + lo, ok);
+    }
+
+    function qualified(IRunner r) public returns (uint256) {
+        IRunner.Job memory j = r.job();
+        Box memory bx = Box(Phase.Done, IRunner.Job(IRunner.Kind.Fast, j.n));
+        if (bx.job.kind == IRunner.Kind.Slow)
+            revert IRunner.Busy(j.n);
+        require(bx.phase == Phase.Done, Full(1));
+        emit IRunner.Ran(j.n);
+        emit Boxed(msg.sender, type(Phase).max);
+        Showcase.Mode m = Showcase.Mode.On;
+        return uint256(type(IRunner.Kind).max) + uint256(m);
     }
 }

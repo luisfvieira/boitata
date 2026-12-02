@@ -56,7 +56,9 @@ module SolPbt.EDSL.Types
   , FieldK (..)
   , SolStruct (..)
   , KnownFields (..)
-  , SolEnum
+  , SolEnum (..)
+  , Scope (..)
+  , KnownScope (..)
   , enumMembers
   , enumIndex
   , typeName
@@ -88,8 +90,8 @@ module SolPbt.EDSL.Types
   , GetterKeys
   , GetterRets
   , GetterOk
-  , Unnamed
-  , AllUnnamed
+  , Shared
+  , AllShared
   , IntType
   , UIntType
   , SignedType
@@ -173,7 +175,7 @@ import Data.Type.Bool (If, Not, type (&&), type (||))
 import Data.Type.Equality (type (==))
 import Data.Typeable (Typeable, tyConName, typeRep, typeRepTyCon)
 import GHC.TypeLits
-import SolPbt.Core.Interp (Dval (..), Mutability (..), Senum_decl (..), Sexpr (..), Sstruct_decl (..),
+import SolPbt.Core.Interp (Serror_decl, Sevent_decl, Dval (..), Mutability (..), Senum_decl (..), Sexpr (..), Sstruct_decl (..),
                            Sty (..), Unop (..), Value (..), Visibility (..))
 import SolPbt.Core.Utf8 (decodeUtf8, encodeUtf8)
 
@@ -256,14 +258,35 @@ data FieldK = Symbol ::: Type
 
 infixr 6 :::
 
+-- | Onde uma struct ou um enum é declarado (F13c, ADR 0033): em cada
+-- contrato que o usa (o padrão) ou uma vez, no nível do arquivo. Só os de
+-- nível de arquivo passam de um contrato a outro (chamadas externas e
+-- interfaces), porque têm o mesmo nome em todo o programa.
+data Scope = ContractScope | FileScope
+
+class KnownScope (sc :: Scope) where
+  scopeVal :: Proxy sc -> Scope
+
+instance KnownScope 'ContractScope where
+  scopeVal _ = ContractScope
+
+instance KnownScope 'FileScope where
+  scopeVal _ = FileScope
+
 -- | Uma struct: os campos, na ordem da declaração. O nome Solidity é o nome do
--- tipo Haskell.
-class (Typeable s, KnownFields (Fields s)) => SolStruct s where
+-- tipo Haskell. @type StructScope S = 'FileScope@ a declara no nível do
+-- arquivo.
+class (Typeable s, KnownFields (Fields s), KnownScope (StructScope s)) => SolStruct s where
   type Fields s :: [FieldK]
+  type StructScope s :: Scope
+  type StructScope s = 'ContractScope
 
 -- | Um enum: os construtores do tipo Haskell, na ordem de 'Enum', são os
--- membros; o nome Solidity é o nome do tipo.
-class (Typeable e, Show e, Enum e, Bounded e) => SolEnum e
+-- membros; o nome Solidity é o nome do tipo. @type EnumScope E = 'FileScope@
+-- o declara no nível do arquivo.
+class (Typeable e, Show e, Enum e, Bounded e, KnownScope (EnumScope e)) => SolEnum e where
+  type EnumScope e :: Scope
+  type EnumScope e = 'ContractScope
 
 enumMembers :: forall e. SolEnum e => Proxy e -> [String]
 enumMembers _ = map show [minBound .. maxBound :: e]
@@ -279,18 +302,25 @@ typeName _ = tyConName (typeRepTyCon (typeRep (Proxy @a)))
 
 -- | As declarações que um tipo exige no contrato: structs, enums e contratos
 -- referenciados, e os erros encontrados (struct recursiva, enum inválido).
+-- As de nível de arquivo (F13c) ficam à parte: structs, enums, e os eventos
+-- e erros de nível de arquivo emitidos.
 data TyInfo = TyInfo
   { tiStructs :: [Sstruct_decl]
   , tiEnums :: [Senum_decl]
   , tiContracts :: [String]
   , tiErrors :: [String]
+  , tiFileStructs :: [Sstruct_decl]
+  , tiFileEnums :: [Senum_decl]
+  , tiFileEvents :: [Sevent_decl]
+  , tiFileErrors :: [Serror_decl]
   }
 
 instance Semigroup TyInfo where
-  TyInfo a b c d <> TyInfo a' b' c' d' = TyInfo (a <> a') (b <> b') (c <> c') (d <> d')
+  TyInfo a b c d e f g h <> TyInfo a' b' c' d' e' f' g' h' =
+    TyInfo (a <> a') (b <> b') (c <> c') (d <> d') (e <> e') (f <> f') (g <> g') (h <> h')
 
 instance Monoid TyInfo where
-  mempty = TyInfo [] [] [] []
+  mempty = TyInfo [] [] [] [] [] [] [] []
 
 tyInfoStruct :: Sstruct_decl -> TyInfo
 tyInfoStruct d = mempty { tiStructs = [d] }
@@ -476,7 +506,9 @@ instance ValueType AddressPayable where
 instance SolEnum e => SolType (EnumOf e) where
   solTy _ = SyNamed (typeName (Proxy @e))
   tyDecls _ _ =
-    tyInfoEnum (MkSEnum n ms)
+    (case scopeVal (Proxy @(EnumScope e)) of
+       ContractScope -> tyInfoEnum (MkSEnum n ms)
+       FileScope -> mempty {tiFileEnums = [MkSEnum n ms]})
       <> if 1 <= length ms && length ms <= 256 then mempty
          else tyInfoError ("o enum " <> n <> " precisa ter de 1 a 256 membros")
     where
@@ -533,10 +565,13 @@ instance SolStruct s => SolType (Struct s) where
   tyDecls _ st
     | n `elem` st = tyInfoError ("a struct " <> n <> " é recursiva")
     | otherwise =
-        tyInfoStruct (MkSStruct n (fieldList (Proxy @(Fields s))))
+        (case scopeVal (Proxy @(StructScope s)) of
+           ContractScope -> tyInfoStruct d
+           FileScope -> mempty {tiFileStructs = [d]})
           <> fieldDecls (Proxy @(Fields s)) (n : st)
     where
       n = typeName (Proxy @s)
+      d = MkSStruct n (fieldList (Proxy @(Fields s)))
 
 instance (SolType t, MemOk t) => SolType (Mem t) where
   solTy _ = SyMem (solTy (Proxy @t))
@@ -699,18 +734,24 @@ type family AllGetterRets (ts :: [Type]) :: Constraint where
 
 -- | Tipos sem structs nem enums: os de outro contrato não têm nome no
 -- chamador ([unnamed]).
-type family Unnamed (t :: Type) :: Bool where
-  Unnamed (Struct _) = 'False
-  Unnamed (EnumOf _) = 'False
-  Unnamed (Mapping k v) = Unnamed k && Unnamed v
-  Unnamed (Array t _) = Unnamed t
-  Unnamed (DArray t) = Unnamed t
-  Unnamed (Mem t) = Unnamed t
-  Unnamed _ = 'True
+-- | Os tipos que passam de um contrato a outro (F13c): structs e enums só de
+-- nível de arquivo ('FileScope').
+type family Shared (t :: Type) :: Bool where
+  Shared (Struct s) = IsFileScope (StructScope s)
+  Shared (EnumOf e) = IsFileScope (EnumScope e)
+  Shared (Mapping k v) = Shared k && Shared v
+  Shared (Array t _) = Shared t
+  Shared (DArray t) = Shared t
+  Shared (Mem t) = Shared t
+  Shared _ = 'True
 
-type family AllUnnamed (ts :: [Type]) :: Bool where
-  AllUnnamed '[] = 'True
-  AllUnnamed (t ': ts) = Unnamed t && AllUnnamed ts
+type family IsFileScope (sc :: Scope) :: Bool where
+  IsFileScope 'FileScope = 'True
+  IsFileScope 'ContractScope = 'False
+
+type family AllShared (ts :: [Type]) :: Bool where
+  AllShared '[] = 'True
+  AllShared (t ': ts) = Shared t && AllShared ts
 
 type family IntType (t :: Type) :: Constraint where
   IntType (UInt _) = ()

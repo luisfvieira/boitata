@@ -4,6 +4,7 @@ pragma solidity ^0.8.27;
 import {Base, Vm} from "./Base.sol";
 import {Profiles, Prober} from "examples/Profiles.sol";
 import {Pool, Router, PoolTest} from "examples/Pool.sol";
+import {Book, Trader, BookTest, IBook, Offer, Side} from "examples/Market.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do grupo "Profiles" (F13a, ADR 0031)
 /// esperam do interpretador extraído para examples/Profiles.sol, com os mesmos valores.
@@ -203,5 +204,75 @@ contract ExamplesF13PoolTest is Base {
             abi.encodeWithSignature("TooLarge(uint256)", 2 ** 112));
         expectRevert(address(p), abi.encodeCall(p.swap, (2 ** 112 - 1, true)),
             abi.encodeWithSignature("TooLarge(uint256)", 1000 + 2 ** 112 - 1));
+    }
+}
+
+/// Confirma no EVM os resultados que os testes Haskell do grupo "Market" (F13c, ADR 0033)
+/// esperam do interpretador extraído para examples/Market.sol, com os mesmos valores.
+contract ExamplesF13MarketTest is Base {
+    Book internal b;
+    Trader internal tr;
+    BookTest internal t;
+    address internal constant alice = address(0xA11CE);
+    address internal constant bob = address(0xB0B);
+    address internal constant carol = address(0xCA201);
+
+    function setUp() public {
+        vm.prank(carol);
+        b = new Book();
+        vm.prank(carol);
+        tr = new Trader(IBook(address(b)));
+        vm.prank(carol);
+        t = new BookTest(b);
+    }
+
+    function totals(uint256 buy, uint256 sell, uint256 posted, uint256 cancelled) internal view returns (bool) {
+        return b.openBuy() == buy && b.openSell() == sell && b.posted() == posted && b.cancelled() == cancelled;
+    }
+
+    function test_marketInitial() public {
+        require(b.count() == 0 && totals(0, 0, 0, 0), "totals");
+        expectReturn(address(b), abi.encodeCall(b.offerOf, (0)), abi.encode(address(0), uint8(0), uint64(0), uint64(0)));
+        require(tr.sideOf(0) == Side.Buy, "sideOf");
+        require(t.invariant_conservation(), "invariant");
+    }
+
+    function test_marketPost() public {
+        vm.recordLogs();
+        vm.prank(alice);
+        require(b.post(Offer(alice, Side.Sell, 5, 100)) == 0, "id");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && logs[0].topics[0] == keccak256("Posted(uint256,address,uint8,uint64)"), "event");
+        require(logs[0].topics[1] == bytes32(0) && logs[0].topics[2] == bytes32(uint256(uint160(alice))), "topics");
+        require(same(logs[0].data, abi.encode(uint8(1), uint64(5))), "data");
+        require(b.count() == 1 && totals(0, 5, 5, 0), "totals");
+        expectReturn(address(b), abi.encodeCall(b.offers, (0)), abi.encode(alice, uint8(1), uint64(5), uint64(100)));
+        vm.prank(bob);
+        expectRevert(address(b), abi.encodeCall(b.post, (Offer(alice, Side.Buy, 1, 1))),
+            abi.encodeWithSignature("NotMaker(uint256,address)", uint256(1), bob));
+        vm.prank(alice);
+        expectRevert(address(b), abi.encodeCall(b.post, (Offer(alice, Side.Buy, 0, 1))), errorData("empty offer"));
+    }
+
+    function test_marketTrader() public {
+        require(tr.buy(7, 30) == 0, "buy");
+        require(tr.sell(3, 50) == 1, "sell");
+        require(tr.sideOf(0) == Side.Buy && tr.sideOf(1) == Side.Sell, "sides");
+        require(tr.value(0) == 210 && tr.value(1) == 150, "values");
+        require(tr.lastId() == 1, "lastId");
+        require(totals(7, 3, 10, 0), "totals");
+    }
+
+    function test_marketCancel() public {
+        tr.buy(7, 30);
+        tr.sell(3, 50);
+        tr.cancelLast();
+        require(totals(7, 0, 10, 3), "totals");
+        expectRevert(address(tr), abi.encodeCall(tr.cancelLast, ()),
+            abi.encodeWithSignature("NotMaker(uint256,address)", uint256(1), address(tr)));
+        vm.prank(alice);
+        expectRevert(address(b), abi.encodeCall(b.cancel, (0)),
+            abi.encodeWithSignature("NotMaker(uint256,address)", uint256(0), alice));
+        require(t.invariant_conservation(), "invariant");
     }
 }

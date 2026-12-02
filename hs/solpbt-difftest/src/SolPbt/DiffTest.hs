@@ -27,7 +27,7 @@ module SolPbt.DiffTest
 
 import Control.Monad (foldM)
 import Data.Char (isAlphaNum)
-import SolPbt.Core.Interp (Scontract (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sprogram, contractsOf)
 import SolPbt.Core.World
 import SolPbt.EDSL.Gen (genProgram)
 import SolPbt.PBT
@@ -69,7 +69,7 @@ actorFunds :: Integer
 actorFunds = 10 ^ (20 :: Int)
 
 contractNames :: Sprogram -> [String]
-contractNames sp = [n | MkSContract n _ _ _ _ _ _ _ _ iface _ _ <- sp, not iface]
+contractNames sp = [n | MkSContract n _ _ _ _ _ _ _ _ iface _ _ <- contractsOf sp, not iface]
 
 -- | Um contrato aleatório da EDSL, implantado duas vezes por atores
 -- diferentes, com uma sequência de até @n@ passos.
@@ -106,7 +106,7 @@ exampleCase name origin sp0 n = do
       (deployed, _) <- foldM tryDeploy ([], setupWorld s0) (contractNames sp0)
       let names = [cn | (cn, _, _, _, _) <- deployed]
           (sp, atk) = case attackerFor sp0 names of
-            Right a | not (null names) -> (sp0 <> [a], True)
+            Right a | not (null names) -> (addContracts sp0 [a], True)
             _ -> (sp0, False)
           setup = do
             mapM_ (`fund` actorFunds) caseActors

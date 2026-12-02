@@ -47,6 +47,8 @@ module SolPbt.EDSL.Decl
     -- * Eventos, erros e modificadores
   , event
   , customError
+  , fileEvent
+  , fileError
   , modifier
   , modifierV
     -- * Interfaces
@@ -59,6 +61,7 @@ module SolPbt.EDSL.Decl
   , reservedWords
   ) where
 
+import Control.Monad (unless)
 import Control.Monad.Fix (MonadFix)
 import Control.Monad.Trans.State.Lazy (State, modify, runState)
 import Data.Kind (Constraint, Type)
@@ -70,8 +73,8 @@ import Data.Set (Set)
 import Data.Typeable (Typeable)
 import GHC.TypeLits (ErrorMessage (..), TypeError)
 import SolPbt.Core.Interp (Mutability (..), Scontract (..), Sctor_decl (..), Serror_decl (..),
-                           Sevent_decl (..), Sexpr, Sfun_decl (..), Smod_decl (..), Sprogram,
-                           Sstmt, Sstruct_decl (..), Senum_decl (..), Sty, Svar_decl (..),
+                           Sevent_decl (..), Sexpr, Sfun_decl (..), Smod_decl (..), Sprogram (..),
+                           Sstmt, Sstruct_decl (..), Senum_decl (..), Sty (..), Svar_decl (..),
                            Visibility (..), Vkind (..))
 import SolPbt.EDSL.Code
 import SolPbt.EDSL.Exp hiding ((+), (-), (*), (/), (%), (**), (==), (/=), (<), (<=), (>), (>=), (&&), (||), not)
@@ -346,13 +349,30 @@ instance {-# OVERLAPPABLE #-} (SolType t, EventTys ps) => EventTys (t ': ps) whe
 event :: forall ps ctr. (EventTys ps, EventParamsOk ps) => String -> ContractM ctr (Event ctr ps)
 event n = do
   addWith (\cb g -> cb {cbEvents = cbEvents cb <> g}) (Gen n (\_ -> MkSEvent n <$> eventTys (Proxy @ps)))
-  pure (Event n)
+  pure (Event n (pure ()))
 
 -- | Um erro customizado.
 customError :: forall ps ctr. (SolTypes ps, ErrorParamsOk ps) => String -> ContractM ctr (ErrorH ctr ps)
 customError n = do
   addWith (\cb g -> cb {cbErrors = cbErrors cb <> g}) (Gen n (\_ -> MkSError n <$> erTys (Proxy @ps)))
-  pure (ErrorH n)
+  pure (ErrorH n (pure ()))
+
+-- | Um evento de nível de arquivo (F13c, ADR 0033), que qualquer contrato
+-- emite: @transferred :: Event ctr '[Indexed Address, UInt256]@,
+-- @transferred = fileEvent "Transferred"@. A declaração entra no programa
+-- quando um contrato o usa. As structs e os enums dos parâmetros são de
+-- nível de arquivo.
+fileEvent :: forall ps ctr. (EventTys ps, EventParamsOk ps, FileDeclOk (UnIdxs ps)) => String -> Event ctr ps
+fileEvent n = Event n (eventTys (Proxy @ps) >>= \ts -> erInfo mempty {tiFileEvents = [MkSEvent n ts]})
+
+-- | Um erro customizado de nível de arquivo (F13c).
+fileError :: forall ps ctr. (SolTypes ps, ErrorParamsOk ps, FileDeclOk ps) => String -> ErrorH ctr ps
+fileError n = ErrorH n (erTys (Proxy @ps) >>= \ts -> erInfo mempty {tiFileErrors = [MkSError n ts]})
+
+-- | Os parâmetros de uma declaração de nível de arquivo só nomeiam structs e
+-- enums de nível de arquivo.
+type FileDeclOk (ps :: [Type]) =
+  Require (AllShared ps) ('Text "uma declaração de nível de arquivo só usa structs e enums de nível de arquivo (FileScope)")
 
 modWith :: forall p v pspec ps ctr. (ParamSpec pspec ps)
         => String -> pspec -> (Tup (Exp ctr PureE 'LLocal) ps -> ModBody (ModCtx ctr p v))
@@ -398,8 +418,8 @@ interface (IfaceM m) = ContractDef (typeName (Proxy @ctr)) True emptyCB {cbFuns 
 -- | Uma função de interface: @external@, sem corpo, sem structs nem enums.
 ifaceFn :: forall m ps rs ctr pspec rspec.
            ( ParamSpec pspec ps, ParamSpec rspec rs, ParamsOk 'VExternal ps, RetsOk rs
-           , Require (AllUnnamed ps) ('Text "interfaces não usam structs nem enums")
-           , Require (AllUnnamed rs) ('Text "interfaces não usam structs nem enums") )
+           , Require (AllShared ps) ('Text "interfaces só usam structs e enums de nível de arquivo (FileScope)")
+           , Require (AllShared rs) ('Text "interfaces só usam structs e enums de nível de arquivo (FileScope)") )
         => MutS m -> String -> pspec -> rspec -> IfaceM ctr (Fn ctr ps rs 'VExternal m)
 ifaceFn m n pspec rspec = do
   IfaceM (modify (<> [Gen n (\reserved -> do
@@ -453,22 +473,60 @@ dups xs = nub [x | (x, n) <- Map.toList (Map.fromListWith (+) [(y, 1 :: Int) | y
 -- | Monta o programa na forma concreta. Os erros são os residuais (ADR 0020):
 -- nomes de membros repetidos ou inválidos, structs diferentes com o mesmo
 -- nome, struct recursiva, enum inválido, contrato referenciado fora do
--- programa, literal inválido ou índice literal fora do array.
+-- programa, literal inválido ou índice literal fora do array. As structs,
+-- enums, eventos e erros de nível de arquivo (F13c, ADR 0033) usados pelos
+-- contratos vão para o nível do arquivo; os nomes deles não se repetem nem
+-- coincidem com nomes de contratos ou de membros, e os nomes de locais os
+-- evitam (a primeira montagem os descobre).
 program :: [AnyContract] -> Either String Sprogram
 program cs = do
   let names = [contractName c | AnyContract c <- cs]
   mapM_ (\x -> Left ("dois contratos com o nome " <> x)) (dups names)
   mapM_ (\x -> if validIdentifier x then Right () else Left ("nome de contrato inválido: " <> x)) names
-  mapM (assemble names) cs
+  first <- mapM (assemble names) cs
+  let fileNames i = map (\(MkSStruct n _) -> n) (tiFileStructs i) <> map (\(MkSEnum n _) -> n) (tiFileEnums i)
+                    <> map (\(MkSEvent n _) -> n) (tiFileEvents i) <> map (\(MkSError n _) -> n) (tiFileErrors i)
+      fnames = nub (concatMap (fileNames . snd) first)
+  mapM_ (\x -> if validIdentifier x then Right () else Left ("nome inválido no nível do arquivo: " <> x)) fnames
+  second <- mapM (assemble (names <> fnames)) cs
+  let infos = map snd second
+  fsts <- mergeStructs (concatMap tiFileStructs infos)
+  fens <- mergeEnums (concatMap tiFileEnums infos)
+  fevs <- mergeSame "eventos" (\(MkSEvent n _) -> n) (concatMap tiFileEvents infos)
+  fers <- mergeSame "erros" (\(MkSError n _) -> n) (concatMap tiFileErrors infos)
+  -- Uma struct de nível de arquivo só nomeia tipos de nível de arquivo e
+  -- contratos: uma struct ou um enum de contrato não é visível ali.
+  let visible = names <> [n | MkSStruct n _ <- fsts] <> [n | MkSEnum n _ <- fens]
+      named = \case
+        SyNamed x -> [x]
+        SyMapping k v -> named k <> named v
+        SyArray t _ -> named t
+        SyDArray t -> named t
+        SyMem t -> named t
+        _ -> []
+  mapM_ (\(MkSStruct n fs) -> mapM_ (\x -> unless (x `elem` visible) $
+           Left ("a struct de nível de arquivo " <> n <> " usa o tipo " <> x <> ", que não é de nível de arquivo"))
+           (concatMap (named . snd) fs)) fsts
+  pure (MkSProgram fsts fens fevs fers (map fst second))
 
-assemble :: [String] -> AnyContract -> Either String Scontract
+-- | Declarações de nível de arquivo com o mesmo nome têm a mesma definição.
+mergeSame :: Eq d => String -> (d -> String) -> [d] -> Either String [d]
+mergeSame what name ds = mapM check (Map.toList byName)
+  where
+    byName = Map.fromListWith (flip (<>)) [(name d, [d]) | d <- ds]
+    check (n, d : rest)
+      | any (/= d) rest = Left ("dois " <> what <> " diferentes de nível de arquivo com o nome " <> n)
+      | otherwise = Right d
+    check (n, []) = Left ("declaração vazia: " <> n)
+
+assemble :: [String] -> AnyContract -> Either String (Scontract, TyInfo)
 assemble names (AnyContract c)
   | cdIface c = inContract (assembleIface names c)
   | otherwise = inContract (assembleContract names c)
   where
     inContract = either (\e -> Left (contractName c <> ": " <> e)) Right
 
-assembleIface :: [String] -> ContractDef ctr a -> Either String Scontract
+assembleIface :: [String] -> ContractDef ctr a -> Either String (Scontract, TyInfo)
 assembleIface names c = do
   let fs = cbFuns (cdBuild c)
       fnames = map genName fs
@@ -476,7 +534,7 @@ assembleIface names c = do
   checkNames (names <> fnames) fnames
   (funs, info) <- runEr (mapM (`genRun` reserved) fs)
   checkInfo names info
-  pure (MkSContract (contractName c) [] [] [] funs Nothing [] [] [] True Nothing Nothing)
+  pure (MkSContract (contractName c) [] [] [] funs Nothing [] [] [] True Nothing Nothing, info)
 
 checkNames :: [String] -> [String] -> Either String ()
 checkNames scope own = do
@@ -502,7 +560,7 @@ data Parts = Parts
   , pFallback :: Maybe Sfun_decl
   }
 
-assembleContract :: [String] -> ContractDef ctr a -> Either String Scontract
+assembleContract :: [String] -> ContractDef ctr a -> Either String (Scontract, TyInfo)
 assembleContract names c = do
   let cb = cdBuild c
       members = map genName (cbVars cb) <> map genName (cbFuns cb) <> map genName (cbEvents cb)
@@ -521,8 +579,9 @@ assembleContract names c = do
   structs <- mergeStructs (tiStructs info)
   enums <- mergeEnums (tiEnums info)
   checkNames (names <> tnames <> members <> mods) tnames
-  pure (MkSContract (contractName c) structs enums (pVars parts) (pFuns parts) (pCtor parts)
-          (pEvents parts) (pErrors parts) (pMods parts) False (pReceive parts) (pFallback parts))
+  pure ( MkSContract (contractName c) structs enums (pVars parts) (pFuns parts) (pCtor parts)
+           (pEvents parts) (pErrors parts) (pMods parts) False (pReceive parts) (pFallback parts)
+       , info )
   where
     atMostOne what xs = if length xs > 1 then Left ("mais de um " <> what) else Right ()
     gen reserved cb = do

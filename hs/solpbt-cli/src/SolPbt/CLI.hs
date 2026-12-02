@@ -27,7 +27,7 @@ import Options.Applicative hiding (Failure, Success, renderFailure)
 import qualified Options.Applicative as O
 import Paths_solpbt_cli (version)
 import SolPbt.CLI.Config
-import SolPbt.Core.Interp (Scontract (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sprogram, contractsOf)
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Deploy
@@ -289,7 +289,7 @@ runFile out s running path = do
       pure [Row path "(arquivo)" OError (lines msg) Nothing]
     Right sp -> do
       let (nat, ws) = natspecContracts path (natspecTags src)
-          names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- sp]
+          names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- contractsOf sp]
           cfgFor c = mergeContract (lookup c (sFileContracts s)) (lookup c nat)
           dcfg = (sDeploy s) { dcContracts = [(c, cfgFor c) | c <- names] }
       mapM_ (errLine out . ("aviso: " <>)) ws
