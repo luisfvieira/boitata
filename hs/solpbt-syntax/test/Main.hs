@@ -22,6 +22,7 @@ import qualified SolPbt.EDSL.Examples.MyToken as MyToken
 import qualified SolPbt.EDSL.Examples.Payroll as Payroll
 import qualified SolPbt.EDSL.Examples.Registry as Registry
 import qualified SolPbt.EDSL.Examples.Timelock as Timelock
+import qualified SolPbt.EDSL.Examples.Market as Market
 import qualified SolPbt.EDSL.Examples.Pool as Pool
 import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import qualified SolPbt.EDSL.Examples.ValueTypes as ValueTypes
@@ -61,6 +62,7 @@ examples =
   , ("CoinFlip", [anyContract CoinFlip.coinFlip])
   , ("Profiles", Profiles.profilesProgram)
   , ("Pool", Pool.poolProgram)
+  , ("Market", Market.marketProgram)
   ]
 
 goldenDir :: FilePath

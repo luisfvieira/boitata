@@ -24,6 +24,9 @@ examples/FeeVault.sol
 examples/Ledger.sol
   OK      LedgerTest  (500 sequências, 5823 passos, 12% sem sucesso)
 
+examples/Market.sol
+  OK      BookTest  (500 sequências, 5823 passos, 46% sem sucesso)
+
 examples/MyToken.sol
   OK      MyToken  (500 sequências, 5823 passos, 36% sem sucesso)
 
@@ -93,4 +96,4 @@ tests/pbt/TokenSupply.sol
           contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
-resumo: 20 passaram, 4 falharam, 0 com erro (23 arquivos)
+resumo: 21 passaram, 4 falharam, 0 com erro (24 arquivos)

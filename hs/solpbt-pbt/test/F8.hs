@@ -12,7 +12,7 @@ import Data.List (isInfixOf, sort)
 import Fixtures
 import SolPbt.Core.Build
 import SolPbt.Core.Examples (myTokenM1SelfTransferSource, myTokenM1UncheckedSource)
-import SolPbt.Core.Interp (Scontract (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sprogram, addContracts, contractsOf, programOf)
 import SolPbt.Core.World
 import SolPbt.EDSL.Gen (genProgram)
 import SolPbt.PBT
@@ -76,7 +76,7 @@ solidityTests =
             [ fun "property_nonzero" [("x", uint256)] [("", boolT)] Public Pure
                 [require (ne (var "x") (lit 0)), ret (litBool True)] ]
             Nothing
-      (a, s) <- either fail pure $ runSetup [src] (deployContract a1 "Pre" [])
+      (a, s) <- either fail pure $ runSetup (programOf [src]) (deployContract a1 "Pre" [])
       let r = checkWithSeed 1 defaultConfig (fromSetup s [a] defaultActors [])
       assertBool (renderReport r) (isPassed r)
   , testCase "invariant_* e property_* mal declaradas são rejeitadas" $ do
@@ -87,7 +87,7 @@ solidityTests =
             [ fun "property_y" [] [("", boolT)] Public Nonpayable [st "n" +=: lit 1, ret (litBool True)] ]
             Nothing
       forM_ [(bad1, "Bad1"), (bad2, "Bad2")] $ \(src, n) -> do
-        (a, s) <- either fail pure $ runSetup [src] (deployContract a1 n [])
+        (a, s) <- either fail pure $ runSetup (programOf [src]) (deployContract a1 n [])
         case checkWithSeed 1 defaultConfig (fromSetup s [a] defaultActors []) of
           SetupError e -> assertBool e (n `isInfixOf` e)
           r -> assertFailure ("esperava SetupError: " <> renderReport r)
@@ -97,7 +97,7 @@ solidityTests =
             , fun "invariant_small" [] [("", boolT)] Public View
                 [require (lt (st "n") (lit 2)), ret (litBool True)] ]
             Nothing
-      (a, s) <- either fail pure $ runSetup [src] (deployContract a1 "Rev" [])
+      (a, s) <- either fail pure $ runSetup (programOf [src]) (deployContract a1 "Rev" [])
       cx <- cxOf (checkWithSeed 1 defaultConfig (fromSetup s [a] defaultActors []))
       cxFailure cx @?= SolidityInvariantBroken a "Rev" "invariant_small"
       map (fmap (\(_, f, _, _) -> f) . callShape . fst) (cxSteps cx) @?= [Just "bump", Just "bump"]
@@ -106,7 +106,7 @@ solidityTests =
             [ fun "bump" [] [] Public Nonpayable [st "n" +=: lit 1]
             , fun "invariant_small" [] [] Public View [require (lt (st "n") (lit 3))] ]
             Nothing
-      (a, s) <- either fail pure $ runSetup [src] (deployContract a1 "Void" [])
+      (a, s) <- either fail pure $ runSetup (programOf [src]) (deployContract a1 "Void" [])
       let c = fromSetup s [a] defaultActors []
       cx <- cxOf (checkWithSeed 1 defaultConfig c)
       cxFailure cx @?= SolidityInvariantBroken a "Void" "invariant_small"
@@ -138,7 +138,7 @@ attackerTests =
   , testCase "o atacante envolve só funções que mudam o estado, com parâmetros de tipo valor" $ do
       let sp = bankLike
       atk <- either fail pure (attackerFor sp ["Target"])
-      case newWorldFromSource (sp <> [atk]) of
+      case newWorldFromSource (addContracts sp [atk]) of
         Left e -> assertFailure (renderTypeError e)
         Right w -> case findContract (attackerName sp) w of
           Nothing -> assertFailure "sem atacante"
@@ -148,16 +148,16 @@ attackerTests =
       withNumTests 200 $ forAllBlind genProgram $ \case
         Left err -> counterexample ("montagem: " <> err) False
         Right p ->
-          let names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- p]
+          let names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- contractsOf p]
           in case attackerFor p names of
                Left e -> counterexample e False
-               Right atk -> case newWorldFromSource (p <> [atk]) of
-                 Left e -> counterexample (renderTypeError e <> "\n" <> T.unpack (renderProgram (p <> [atk]))) False
+               Right atk -> case newWorldFromSource (addContracts p [atk]) of
+                 Left e -> counterexample (renderTypeError e <> "\n" <> T.unpack (renderProgram (addContracts p [atk]))) False
                  Right _ -> property True
   ]
   where
     bankLike :: Sprogram
-    bankLike =
+    bankLike = programOf
       [ contractT "Target" [struct "P" [("x", uint256)]] []
           [stateVar Public uint256 "n" Nothing]
           [ fun "put" [("x", uint256), ("who", addressT)] [] Public Payable [st "n" +=: var "x"]

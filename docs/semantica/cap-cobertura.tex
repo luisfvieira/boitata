@@ -121,6 +121,11 @@ As pendências que a Parte~I deixou para outras fases foram resolvidas assim:
   \item \textbf{F13b} (ADR~0032). Tuplas: funções com vários retornos, \kw{return} de tupla e
         desestruturações em declarações e atribuições, a partir de tuplas e de chamadas internas e
         externas, com componentes omitidos. Restrição nova: \rref{R-TUPLE-REF}.
+  \item \textbf{F13c} (ADR~0033). Declarações de nível de arquivo de \kw{struct}, \kw{enum},
+        \kw{event} e \kw{error}; interfaces que declaram structs, enums, eventos e erros; nomes
+        qualificados $D.T$ (tipos, $D.E.V$, construtores $D.S(\dots)$, \kw{emit}, \kw{revert} e
+        \texttt{require} com erro); structs e enums de outro contrato nas chamadas externas
+        (corpus \texttt{43-file-level-qualified}).
 \end{itemize}
 
 \noindent Limitações que continuam. Fazem parte do MiniSol desta especificação, mas ainda não têm
@@ -128,11 +133,7 @@ forma concreta em Rocq, então o parser (ADR~0022) os rejeita como ``não suport
 EDSL não os escreve. Os casos do corpus que os usam estão listados em
 \texttt{hs/solpbt-syntax/test/Corpus.hs}.
 \begin{itemize}[nosep]
-  \item declarações de nível de arquivo, e com elas eventos e erros de nível de arquivo ou
-        qualificados, e nomes qualificados;
   \item tamanho de array fixo dado por uma constante ou expressão (\texttt{uint256[N]});
   \item $e.\sx{length}$ de $\tbytes{M}$;
-  \item interfaces que declaram algo além de funções, e assinaturas chamadas de outro contrato
-        com structs ou enums dele;
   \item o resultado de uma chamada de baixo nível guardado fora de uma local.
 \end{itemize}

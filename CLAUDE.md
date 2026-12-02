@@ -38,10 +38,11 @@ de execução.
   lugar, `SOpAssign`: ADR 0027; `string`, tipo valor imutável na forma anotada, com
   R-STRING-STORAGE: ADR 0031, F13a; tuplas, com `SCall`/`SExt` ligando os retornos a locais
   novas e a desestruturação escrita pela elaboração com locais ocultas, e R-TUPLE-REF:
-  ADR 0032, F13b).
+  ADR 0032, F13b; declarações de nível de arquivo e nomes qualificados, com nomes canônicos
+  `C.S` dados pela elaboração (`scope_c`): ADR 0033, F13c).
   O restante do MiniSol
-  entra em incrementos (F13: declarações de nível de arquivo, tamanho de array por
-  constante; `docs/PLANO.md`); cada incremento estende também `Surface.v` e
+  entra em incrementos (F13: tamanho de array por constante; `docs/PLANO.md`); cada
+  incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
 - Programas Haskell novos são escritos na EDSL tipada (`SolPbt.EDSL`, ADR 0020), que gera a
   forma concreta elaborada pelo código extraído; um programa da EDSL que compila passa no type

@@ -59,8 +59,16 @@
       desestruturação ([SsDeclTup], [SsAssignTup]) e o [return] de tupla
       ([SsReturnTup]); o lado direito é uma chamada ou uma tupla ([stup]).
 
+    - declarações de nível de arquivo e nomes qualificados (F13c,
+      ADR 0033): o programa ([sprogram]) tem structs, enums, eventos e erros
+      de nível de arquivo além dos contratos, e uma interface pode declarar
+      structs, enums, eventos e erros. Um nome qualificado [D.T] é um
+      identificador com ponto, nos mesmos construtores dos nomes simples:
+      [SyNamed "D.S"], [SxEnumVal "D.E" v], o construtor [SxCall "D.S" args]
+      e [SsEmit "D.Ev" args]. Identificadores do Solidity não têm ponto.
+
     O fragmento é o da forma anotada (M1, os incrementos 1, 3a, 3b, 3c, 4, 5,
-    6, 7, 8a e 8b da F3b, a F11a, a F13a e a F13b).
+    6, 7, 8a e 8b da F3b, a F11a, a F13a, a F13b e a F13c).
     Fica de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]). Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
     parser. Parâmetros e retornos sem nome usam o nome vazio; a elaboração
@@ -80,7 +88,7 @@ Inductive sty : Type :=
 | SyAddress
 | SyAddrPay                              (** [address payable] *)
 | SyMapping (k v : sty)
-| SyNamed (x : ident)                    (** struct ou enum declarado no contrato *)
+| SyNamed (x : ident)                    (** struct, enum, contrato ou interface; [D.T] qualificado *)
 | SyArray (t : sty) (n : Z)
 | SyDArray (t : sty)
 | SyMem (t : sty)                        (** [t memory] *)
@@ -252,7 +260,15 @@ Record scontract : Type := mkSContract {
   sc_fallback : option sfun_decl
 }.
 
-Definition sprogram : Type := list scontract.
+(** O programa (F13c, ADR 0033): as declarações de nível de arquivo de
+    structs, enums, eventos e erros, e os contratos e interfaces. *)
+Record sprogram : Type := mkSProgram {
+  sp_structs : list sstruct_decl;
+  sp_enums : list senum_decl;
+  sp_events : list sevent_decl;
+  sp_errors : list serror_decl;
+  sp_contracts : list scontract
+}.
 
 (** ** Princípios de indução *)
 

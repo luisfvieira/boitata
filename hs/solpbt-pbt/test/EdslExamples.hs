@@ -9,7 +9,7 @@ module EdslExamples (exampleTests) where
 
 import Data.List (sortOn)
 import qualified SolPbt.Core.Examples as B
-import SolPbt.Core.Interp (Sprogram)
+import SolPbt.Core.Interp (Scontract, Sprogram, programOf)
 import SolPbt.Core.World
 import SolPbt.EDSL (AnyContract, anyContract, elaborateProgram, newWorldEdsl)
 import SolPbt.EDSL.Examples.Adoption (adoptionM1)
@@ -21,6 +21,7 @@ import SolPbt.EDSL.Examples.FeeVault (feeVault)
 import SolPbt.EDSL.Examples.Ledger (ledger)
 import SolPbt.EDSL.Examples.MyToken (myTokenM1, myTokenM1SelfTransfer, myTokenM1Unchecked)
 import SolPbt.EDSL.Examples.Payroll (payroll)
+import qualified SolPbt.EDSL.Examples.Market as Market
 import qualified SolPbt.EDSL.Examples.Pool as Pool
 import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import SolPbt.EDSL.Examples.Registry (registry)
@@ -56,8 +57,8 @@ dep from n args w = case deploy from n args w of
   (Success [], a, w') -> Right (a, w')
   (o, _, _) -> Left ("implantação de " <> n <> ": " <> renderOutcome o)
 
-single :: String -> Sprogram -> AnyContract -> [Dval] -> Example
-single n b e args = Example n b [e] (\w -> (\(a, w') -> ([a], w')) <$> dep alice n args w)
+single :: String -> [Scontract] -> AnyContract -> [Dval] -> Example
+single n b e args = Example n (programOf b) [e] (\w -> (\(a, w') -> ([a], w')) <$> dep alice n args w)
 
 examples :: [Example]
 examples =
@@ -94,6 +95,11 @@ examples =
       (r, w2) <- dep alice "Router" [address p] w1
       (t, w3) <- dep alice "PoolTest" [address p] w2
       pure ([p, r, t], w3)
+  , Example "Market" B.marketSource Market.marketProgram $ \w0 -> do
+      (b, w1) <- dep alice "Book" [] w0
+      (tr, w2) <- dep alice "Trader" [address b] w1
+      (t, w3) <- dep alice "BookTest" [address b] w2
+      pure ([b, tr, t], w3)
   ]
 
 -- | O mundo inicial: os atores com ether e os contratos implantados.

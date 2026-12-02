@@ -21,7 +21,7 @@ module Fixtures
 
 import SolPbt.Core.Build
 import SolPbt.Core.Examples
-import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram, programOf)
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Attacker (attackerFor, attackerName)
@@ -60,7 +60,7 @@ bankSolvencyCampaign :: String -> IO Campaign
 bankSolvencyCampaign bankName = do
   sp <- readProgram (fixtureDir <> "/BankSolvency.sol")
   atk <- orFail (attackerFor sp [bankName])
-  let prog = sp <> [atk]
+  let prog = addContracts sp [atk]
       atkName = attackerName sp
   (targets, s) <- orFail $ runSetup prog $ do
     markGenerated atkName
@@ -105,7 +105,7 @@ readProgram path = do
 tokenCampaignS :: Scontract -> IO Campaign
 tokenCampaignS src = do
   let name = case src of MkSContract n _ _ _ _ _ _ _ _ _ _ _ -> n
-  (tok, s) <- orFail $ runSetup [src] $ do
+  (tok, s) <- orFail $ runSetup (programOf [src]) $ do
     tok <- deployContract a1 name [uint 100]
     nameAddress tok "token"
     pure tok
@@ -137,7 +137,7 @@ counter = contract "Counter"
 
 counterCampaignS :: IO Campaign
 counterCampaignS = do
-  (a, s) <- orFail $ runSetup [counter] $ do
+  (a, s) <- orFail $ runSetup (programOf [counter]) $ do
     a <- deployContract a1 "Counter" []
     nameAddress a "counter"
     pure a
@@ -164,7 +164,7 @@ batch = contractT "Batch"
 
 batchCampaignS :: IO Campaign
 batchCampaignS = do
-  (a, s) <- orFail $ runSetup [batch] $ do
+  (a, s) <- orFail $ runSetup (programOf [batch]) $ do
     a <- deployContract a1 "Batch" []
     nameAddress a "batch"
     pure a
@@ -194,7 +194,7 @@ crowdfundSilent = replaceContribute crowdfundSource
 -- atores começam com saldo; a forma Solidity do invariante lê os getters.
 crowdfundCampaignS :: Scontract -> IO Campaign
 crowdfundCampaignS src = do
-  (a, s) <- orFail $ runSetup [src] $ do
+  (a, s) <- orFail $ runSetup (programOf [src]) $ do
     mapM_ (\x -> fund x 1000000) defaultActors
     a <- deployContractWith 7 a1 "Crowdfund" [address a3, uint 100000, uint 1000]
     nameAddress a "fund"
@@ -214,7 +214,7 @@ piggyCampaign = do
         , assert (le (st "total") (lit 1000)) ]
         (contract "Piggy" [stateVar Public uint256 "total" Nothing]
           [fun "peek" [] [("", uint256)] Public View [ret (st "total")]] Nothing)
-  (a, s) <- orFail $ runSetup [piggy] $ do
+  (a, s) <- orFail $ runSetup (programOf [piggy]) $ do
     mapM_ (\x -> fund x 1000000) defaultActors
     a <- deployContract a1 "Piggy" []
     nameAddress a "piggy"

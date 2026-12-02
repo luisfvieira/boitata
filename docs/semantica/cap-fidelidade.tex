@@ -123,7 +123,14 @@ injetiva dos bytes. A F13b acrescentou as tuplas (ADR~0032): funções com vári
 \texttt{SCall} e \texttt{SExt} ligam os retornos a locais novas. A forma anotada não tem
 expressão de tupla. A elaboração escreve a desestruturação e o $\kwm{return}$ de tupla com
 locais ocultas, avaliadas antes de qualquer gravação, e confere \rref{R-EFFECTS} sobre os
-componentes, que o type checker não vê juntos.
+componentes, que o type checker não vê juntos. A F13c acrescentou as declarações de nível de
+arquivo e os nomes qualificados (ADR~0033). Antes de elaborar um contrato, a elaboração lhe dá
+as declarações que ele vê, com nomes canônicos (\texttt{scope\_c}): as structs e os enums de um
+contrato $C$ passam a se chamar $C.S$, os de nível de arquivo ficam com o nome simples, e os de
+outro contrato ou interface entram como $D.S$. Assim um tipo tem o mesmo nome anotado em todo o
+programa, e structs e enums passam de um contrato a outro nas chamadas externas. Os eventos e os
+erros de outro contrato entram como $D.E$; a assinatura ABI de um erro usa o nome simples
+(\texttt{base\_name}) [FileLevel: \texttt{test\_qualifiedErrorSelector}].
 
 \begin{center}
 \small
@@ -247,7 +254,7 @@ localidade (lema de T3) & \texttt{Locality.v}: \texttt{locality} \\
         os códigos são constantes menores que 256, e T3 dispensa um invariante sobre os dados
         de revert;
   \item a elaboração consulta a interface externa de cada contrato e interface do programa
-        (\texttt{xtable\_of}); tipos nomeados de outro contrato numa assinatura (que exigiriam
-        nomes qualificados) ainda não são aceitos.
+        (\texttt{xtable\_of}), com os tipos nos nomes canônicos (F13c): uma assinatura de outro
+        contrato pode ter structs e enums dele ou de nível de arquivo.
 \end{itemize}
 

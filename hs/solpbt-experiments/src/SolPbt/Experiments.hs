@@ -30,7 +30,7 @@ import Data.List (intercalate, sortOn)
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
 import SolPbt.CLI.Config
-import SolPbt.Core.Interp (Scontract (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sprogram (..), contractsOf)
 import SolPbt.Core.World (newWorldFromSource, renderTypeError)
 import SolPbt.Experiments.Harness
 import SolPbt.Experiments.Mutate
@@ -75,7 +75,7 @@ loadCampaigns cfgPath path = do
     fc <- efc
     sp <- either (Left . T.unpack . renderDiagnostic path) Right (parseProgram path src)
     let (nat, _) = natspecContracts path (natspecTags src)
-        names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- sp]
+        names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- contractsOf sp]
         cfgFor c = mergeContract (lookup c (fcContracts fc)) (lookup c nat)
         dcfg = defaultDeployConfig
           { dcActors = maybe defaultActors id (fcActors fc)
@@ -90,8 +90,8 @@ loadCampaigns cfgPath path = do
 -- | O programa de uma campanha: as interfaces e os contratos implantados,
 -- na ordem do arquivo.
 campaignProgram :: Sprogram -> [Deployed] -> Sprogram
-campaignProgram sp ds =
-  [ k | k@(MkSContract n _ _ _ _ _ _ _ _ iface _ _) <- sp, iface || n `elem` map depContract ds ]
+campaignProgram (MkSProgram fsts fens fevs fers cs) ds = MkSProgram fsts fens fevs fers
+  [ k | k@(MkSContract n _ _ _ _ _ _ _ _ iface _ _) <- cs, iface || n `elem` map depContract ds ]
 
 -- | O nome do diretório de uma campanha (@BankTest[IBank=Bank]@ vira
 -- @BankTest-IBank-Bank@).
@@ -101,7 +101,7 @@ campaignSlug = intercalate "-" . words . map (\c -> if isAscii c && isAlphaNum c
 -- | A única campanha de um programa restrito, com o harness.
 singleCampaign :: HarnessConfig -> DeployConfig -> Sprogram -> Either String (String, [(FilePath, String)])
 singleCampaign hc dcfg0 sp = do
-  let names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- sp]
+  let names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- contractsOf sp]
       dcfg = dcfg0 {dcContracts = [cc | cc@(n, _) <- dcContracts dcfg0, n `elem` names]}
   acs <- autoCampaigns dcfg sp
   case acs of
@@ -167,7 +167,7 @@ writePrepared root p = do
                  <> ["args = " <> show a | Just a <- [ccArgs cc]]
                  <> ["value = \"" <> show v <> " wei\"" | Just v <- [ccValue cc]]
                | (c, cc) <- cs, ccArgs cc /= Nothing || ccValue cc /= Nothing
-               , c `elem` [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- pProgram p] ]
+               , c `elem` [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- contractsOf (pProgram p)] ]
     metaOf q = JObj $
       [ ("campaign", JStr (pCampaign q)) ]
       <> case pMutant q of

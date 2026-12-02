@@ -1,5 +1,5 @@
--- erro: não passa structs nem enums
--- struct passada a outro contrato
+-- erro: só passa structs e enums de nível de arquivo
+-- struct de contrato passada a outro contrato (F13c: só as de nível de arquivo passam)
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE RecursiveDo #-}

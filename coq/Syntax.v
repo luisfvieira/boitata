@@ -61,7 +61,7 @@
     ADR 0027: a atribuição composta [lv op= e] ([SOpAssign]) avalia [e]
     antes do lugar, como os dois geradores do solc. *)
 
-From Stdlib Require Import ZArith String List.
+From Stdlib Require Import ZArith Ascii String List.
 Import ListNotations.
 
 Definition ident := string.
@@ -311,7 +311,9 @@ Record ctor_decl : Type := mkCtor {
 
 (** Eventos e erros customizados (ADR 0014). Os tipos dos parâmetros estão
     na forma das locais: tipos valor ou referências em memória ([TMem]). Cada
-    parâmetro de evento traz a marca [indexed]. *)
+    parâmetro de evento traz a marca [indexed]. O nome de um evento ou erro
+    de outro contrato ou interface é qualificado ([D.E], F13c, ADR 0033); a
+    assinatura ABI usa o nome simples ([base_name]). *)
 Record event_decl : Type := mkEvent {
   ev_name : ident;
   ev_params : list (ty * bool)
@@ -336,6 +338,19 @@ Record contract : Type := mkContract {
 }.
 
 Definition program : Type := list contract.
+
+(** O nome simples: a parte depois do último ponto ([base_name "D.E" = "E"]).
+    Identificadores do Solidity não têm ponto; só os nomes qualificados que a
+    elaboração escreve o têm (F13c, ADR 0033). *)
+Fixpoint base_name_acc (x acc : string) : string :=
+  match x with
+  | EmptyString => acc
+  | String a x' =>
+      if Ascii.eqb a "."%char then base_name_acc x' EmptyString
+      else base_name_acc x' (acc ++ String a EmptyString)
+  end.
+
+Definition base_name (x : string) : string := base_name_acc x EmptyString.
 
 (** ** Busca de declarações *)
 

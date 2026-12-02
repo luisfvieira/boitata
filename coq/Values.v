@@ -293,7 +293,7 @@ Definition abi_names (ts : list ty) : string :=
      end%string) ts.
 
 Definition err_sig (ed : error_decl) : string :=
-  (er_name ed ++ "(" ++ abi_names (er_params ed) ++ ")")%string.
+  (base_name (er_name ed) ++ "(" ++ abi_names (er_params ed) ++ ")")%string.
 
 (** Resultado de uma avaliação que pode reverter. *)
 Inductive xres (A : Type) : Type :=

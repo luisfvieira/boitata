@@ -13,7 +13,7 @@ module Loops (loopTests) where
 import Control.Monad (forM_)
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
-import SolPbt.Core.Interp (Scontract (..), Sprogram)
+import SolPbt.Core.Interp (Scontract (..), Sprogram (..))
 import SolPbt.Core.World
 import SolPbt.Syntax (loadProgram, parseProgram, renderDiagnostic, renderProgram)
 import System.Directory (doesFileExist)
@@ -40,7 +40,7 @@ loopTests :: Bool -> TestTree
 loopTests accept = testGroup "laços reescritos em while"
   [ testCase "LoopsWhile.sol é a leitura impressa de LoopsSource.sol" $ do
       p <- readSource
-      let out = renderProgram (map rename p)
+      let out = renderProgram (onContracts (map rename) p)
       if accept
         then T.writeFile rewrittenFile out
         else do
@@ -68,3 +68,6 @@ loopTests accept = testGroup "laços reescritos em while"
       src <- T.readFile sourceFile
       either (assertFailure . T.unpack . renderDiagnostic sourceFile) pure (parseProgram sourceFile src) :: IO Sprogram
     newW q = either (assertFailure . renderTypeError) pure (newWorld q)
+
+onContracts :: ([Scontract] -> [Scontract]) -> Sprogram -> Sprogram
+onContracts f (MkSProgram sts ens evs ers cs) = MkSProgram sts ens evs ers (f cs)

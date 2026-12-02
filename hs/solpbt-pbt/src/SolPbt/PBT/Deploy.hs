@@ -44,7 +44,7 @@ import Control.Monad (foldM, forM, forM_, unless, when)
 import Data.Char (toLower)
 import Data.List (intercalate, nub)
 import Data.Maybe (fromMaybe, isNothing)
-import SolPbt.Core.Interp (Scontract (..), Sctor_decl (..), Sfun_decl (..), Sprogram, Sty (..))
+import SolPbt.Core.Interp (Scontract (..), Sctor_decl (..), Sprogram, contractsOf, xtableOf)
 import SolPbt.Core.World
 import SolPbt.PBT
 import SolPbt.PBT.Abi (canonicalType)
@@ -131,10 +131,12 @@ data Info = Info
 autoCampaigns :: DeployConfig -> Sprogram -> Either String [AutoCampaign]
 autoCampaigns cfg sp = do
   w <- either (Left . renderTypeError) Right (newWorldFromSource sp)
-  let contracts = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- sp]
-      ifaces = [ (n, [sig f | f <- fs]) | MkSContract n _ _ _ fs _ _ _ _ True _ _ <- sp ]
-      sig (MkSFun f ps _ _ _ _ _) = f <> "(" <> intercalate "," (map (styCanon . snd) ps) <> ")"
-      styCanon t = fromMaybe "?" (styCanonical contracts (map fst ifaces) t)
+  let contracts = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- contractsOf sp]
+      -- As assinaturas das interfaces, com os tipos resolvidos pela elaboração
+      -- (structs e enums de interfaces, F13c).
+      ifaces = [ (n, [ f <> "(" <> intercalate "," (map (fromMaybe "?" . canonicalType) ps) <> ")"
+                     | (f, ((ps, _), _)) <- fromMaybe [] (lookup n (xtableOf sp)) ])
+               | MkSContract n _ _ _ _ _ _ _ _ True _ _ <- contractsOf sp ]
       cc c = fromMaybe defaultContractConfig (lookup c (dcContracts cfg))
       skipped = [c | c <- contracts, ccSkip (cc c)]
       concrete = [c | c <- contracts, c `notElem` skipped]
@@ -155,22 +157,6 @@ autoCampaigns cfg sp = do
   when (null roots) $ Left "nenhum contrato raiz: as dependências dos construtores formam ciclos"
   pure (concatMap (campaignsOf cfg info) roots)
 
--- | O tipo de um parâmetro de interface na assinatura canônica. Interfaces
--- só usam tipos valor, arrays e tipos de contrato.
-styCanonical :: [String] -> [String] -> Sty -> Maybe String
-styCanonical cs is t = case t of
-  SyBool -> Just "bool"
-  SyUint n -> Just ("uint" <> show n)
-  SyInt n -> Just ("int" <> show n)
-  SyBytes m -> Just ("bytes" <> show m)
-  SyAddress -> Just "address"
-  SyAddrPay -> Just "address"
-  SyNamed n | n `elem` cs || n `elem` is -> Just "address"
-  SyArray et n -> (<> ("[" <> show n <> "]")) <$> styCanonical cs is et
-  SyDArray et -> (<> "[]") <$> styCanonical cs is et
-  SyMem et -> styCanonical cs is et
-  _ -> Nothing
-
 -- | Assinaturas canônicas das funções externas (e getters) de um contrato.
 contractSigs :: World -> String -> [String]
 contractSigs w c = case findContract c w of
@@ -187,7 +173,7 @@ implementers info i = case lookup i (iInterfaces info) of
 -- | Parâmetros do construtor (nome e tipo), da forma concreta e da anotada.
 ctorParams :: Info -> String -> [(String, Ty)]
 ctorParams info c =
-  let names = case [k | MkSContract n _ _ _ _ k _ _ _ _ _ _ <- iProgram info, n == c] of
+  let names = case [k | MkSContract n _ _ _ _ k _ _ _ _ _ _ <- contractsOf (iProgram info), n == c] of
         Just (MkSCtor ps _ _ _) : _ -> map fst ps
         _ -> []
       tys = maybe [] constructorParams (findContract c (iWorld info))
@@ -285,7 +271,7 @@ buildCampaign cfg info planIx choices order = do
         [ c | dcAttacker cfg, c <- order, c `notElem` iTests info
             , Right (_ : _) <- [attackerFunctions w c] ]
   atk <- if null atkTargets then Right Nothing else Just <$> attackerFor sp atkTargets
-  let prog = sp <> maybe [] pure atk
+  let prog = addContracts sp (maybe [] pure atk)
       atkName = attackerName sp
   ((deployed, atkAddr), s) <- runSetup prog $ do
     when (dcActorBalance cfg > 0) $ mapM_ (\a -> fund a (dcActorBalance cfg)) actors

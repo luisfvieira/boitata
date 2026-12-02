@@ -37,7 +37,7 @@ import Data.List (find, intercalate, isPrefixOf, nub)
 import Data.Word (Word8)
 import qualified Data.Text as T
 import Numeric (showHex)
-import SolPbt.Core.Interp (Scontract (..), Svar_decl (..))
+import SolPbt.Core.Interp (Scontract (..), Sprogram (..), Svar_decl (..), baseName, contractsOf, programOf)
 import SolPbt.Core.Utf8 (decodeUtf8, renderStringLit)
 import SolPbt.Core.World
 import SolPbt.PBT
@@ -163,15 +163,15 @@ fileText cfg s comment body = unlines (header <> imports <> vmInterface (exportS
       ImportFiles fs -> ["import " <> strLit f <> ";" | f <- fs] <> [""]
     printed = case exportSource cfg of
       InlineProgram -> programText (setupProgram s)
-      ImportFiles _ -> programText [k | k@(MkSContract n _ _ _ _ _ _ _ _ _ _ _) <- setupProgram s
-                                      , n `elem` setupGenerated s]
+      ImportFiles _ -> programText (programOf [ k | k@(MkSContract n _ _ _ _ _ _ _ _ _ _ _) <- contractsOf (setupProgram s)
+                                                 , n `elem` setupGenerated s ])
 
--- | Os contratos impressos, sem o cabeçalho (licença e pragma).
-programText :: [Scontract] -> [String]
-programText [] = []
-programText cs = drop 2 (dropWhile (not . ("pragma" `isPrefixOf`)) ls) <> [""]
+-- | O programa impresso, sem o cabeçalho (licença e pragma).
+programText :: Sprogram -> [String]
+programText (MkSProgram [] [] [] [] []) = []
+programText p = drop 2 (dropWhile (not . ("pragma" `isPrefixOf`)) ls) <> [""]
   where
-    ls = lines (T.unpack (renderProgram cs))
+    ls = lines (T.unpack (renderProgram p))
 
 vmInterface :: Bool -> [String]
 vmInterface strict =
@@ -206,9 +206,9 @@ instanceExpr ctx cn a = cn <> "(payable(" <> addrExpr ctx a <> "))"
 
 mkCtx :: ExportConfig -> Campaign -> Setup -> Ctx
 mkCtx cfg c s =
-  let contractNames = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- setupProgram s]
+  let contractNames = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- contractsOf (setupProgram s)]
       names = assignNames (contractNames <> [exportName cfg]) (campaignLabels c)
-      vars = [(n, v) | MkSContract n _ _ vs _ _ _ _ _ _ _ _ <- setupProgram s, MkSVar v _ _ _ _ <- vs]
+      vars = [(n, v) | MkSContract n _ _ vs _ _ _ _ _ _ _ _ <- contractsOf (setupProgram s), MkSVar v _ _ _ _ <- vs]
   in Ctx names (campaignWorld c) (campaignLabels c) vars
 
 -- | O contrato de teste: o roteiro no @setUp@ e, na função @testName@, os
@@ -360,7 +360,8 @@ solArg ctx cn t d = case (t, d) of
   (TAddress, DVal (VInt a)) -> Just (addrExpr ctx a)
   (TAddrPay, DVal (VInt a)) -> Just ("payable(" <> addrExpr ctx a <> ")")
   (TContract k, DVal (VInt a)) -> Just (instanceExpr ctx k a)
-  (TEnum e _, DVal (VInt z)) -> Just (cn <> "." <> e <> "(" <> show z <> ")")
+  -- O nome do enum é canônico: @C.E@, ou @E@ de nível de arquivo (ADR 0033).
+  (TEnum e _, DVal (VInt z)) -> Just (e <> "(" <> show z <> ")")
   -- Um literal só converte para @string@ se for UTF-8 válido; os demais bytes
   -- vão nos dados codificados.
   (TString, DVal (VStr x)) | Just _ <- decodeUtf8 x -> Just (renderStringLit x)
@@ -486,7 +487,7 @@ stepCode cfg ctx ls i st o evs = do
     logCheck k (Event emitter n ds) = do
       cn <- maybe (Left ("sem contrato em " <> renderAddress emitter)) Right (codeAt emitter (ctxWorld ctx))
       ct <- maybe (Left ("contrato desconhecido: " <> cn)) Right (findContract cn (ctxWorld ctx))
-      (sig, topics, dat) <- case nub [enc | (n', ps) <- contractEvents ct, n' == n, Just enc <- [eventEncoding n ps ds]] of
+      (sig, topics, dat) <- case nub [enc | (n', ps) <- contractEvents ct, n' == n, Just enc <- [eventEncoding (baseName n) ps ds]] of
         [enc] -> Right enc
         [] -> Left ("evento sem codificação ABI no passo " <> show i <> ": " <> cn <> "." <> n)
         _ -> Left ("evento ambíguo no passo " <> show i <> ": " <> cn <> "." <> n)

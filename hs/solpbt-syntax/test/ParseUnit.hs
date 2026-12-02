@@ -19,7 +19,7 @@ import Test.Tasty.HUnit
 body :: Text -> Either Diagnostic [Sstmt]
 body s = do
   p <- parseProgram "t.sol" (wrap s)
-  case p of
+  case contractsOf p of
     [_, MkSContract _ _ _ _ [MkSFun _ _ _ _ _ ss _] _ _ _ _ _ _ _] -> Right ss
     _ -> Left (Diagnostic Nothing KSyntax Nothing "forma inesperada")
 
@@ -243,4 +243,41 @@ parseUnitTests = testGroup "parser: casos pequenos"
         , "}" ]) (Just "R-KECCAK-VALUE")
       rejected "contract C { function f(uint256 x) public pure returns (bytes32) { return keccak256(abi.encodePacked(x, 1 + 2)); } }"
         Nothing
+  , testCase "nível de arquivo e nomes qualificados (F13c)" $ do
+      let src = T.unlines
+            [ "struct P { uint256 a; D.K k; }"
+            , "enum F { X, Y }"
+            , "event Ev(uint256 v);"
+            , "error Er(uint256 v);"
+            , "contract D { struct S { uint256 a; bool b; } enum K { V, W } event Moved(uint256 v); error Bad(); }"
+            , "contract T {"
+            , "  function t() public {"
+            , "    D.S memory s = D.S({b: true, a: 1});"
+            , "    D.K k = D.K.W;"
+            , "    F f = F.Y;"
+            , "    emit D.Moved(1); emit Ev(2);"
+            , "    revert D.Bad();"
+            , "    require(true, D.Bad());"
+            , "    x = D.K(1); x = D.missing; x = type(D.K).max;"
+            , "  }"
+            , "}" ]
+      case parseProgram "t.sol" src of
+        Left dg -> assertFailure (T.unpack (renderDiagnostic "t.sol" dg))
+        Right (MkSProgram fsts fens fevs fers cs) -> do
+          fsts @?= [MkSStruct "P" [("a", SyUint 256), ("k", SyNamed "D.K")]]
+          fens @?= [MkSEnum "F" ["X", "Y"]]
+          fevs @?= [MkSEvent "Ev" [(SyUint 256, False)]]
+          fers @?= [MkSError "Er" [SyUint 256]]
+          case cs of
+            [_, MkSContract _ _ _ _ [MkSFun _ _ _ _ _ ss _] _ _ _ _ _ _ _] ->
+              ss @?=
+                [ SsDecl (SyMem (SyNamed "D.S")) "s" (Just (SxCall "D.S" [num 1, SxBool True]))
+                , SsDecl (SyNamed "D.K") "k" (Just (SxEnumVal "D.K" "W"))
+                , SsDecl (SyNamed "F") "f" (Just (SxEnumVal "F" "Y"))
+                , SsEmit "D.Moved" [num 1], SsEmit "Ev" [num 2]
+                , SsRevertErr "D.Bad" []
+                , SsRequireErr (SxBool True) "D.Bad" []
+                , SsAssign x (SxConv (SyNamed "D.K") (num 1)), SsAssign x (SxName "D.missing")
+                , SsAssign x (SxMax (SyNamed "D.K")) ]
+            _ -> assertFailure (show cs)
   ]

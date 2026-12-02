@@ -600,7 +600,6 @@ unitP = sc *> (concat <$> many topP) <* eof
 
 topP :: P [TopDecl]
 topP = do
-  p <- getPos
   o <- getOffset
   choice
     [ [] <$ pragmaP
@@ -611,12 +610,12 @@ topP = do
     , pure . TContract <$> contractP
     , kw "function" *> outOfScope o "OUT-FREE-FUNCTION" "not in MiniSol: file-level functions"
     , try (kw "type" *> ident *> kw "is") *> outOfScope o "OUT-UDVT" "not in MiniSol: user-defined value types"
-    , do Member _ m <- memberP False
+    , do d@(Member _ m) <- memberP False
          case m of
-           MStruct {} -> pure [TOther p "file-level structs"]
-           MEnum {} -> pure [TOther p "file-level enums"]
-           MEvent {} -> pure [TOther p "file-level events"]
-           MError {} -> pure [TOther p "file-level errors"]
+           MStruct {} -> pure [TDecl d]
+           MEnum {} -> pure [TDecl d]
+           MEvent {} -> pure [TDecl d]
+           MError {} -> pure [TDecl d]
            MVar {} -> outOfScope o "OUT-FREE-FUNCTION" "not in MiniSol: file-level constants"
            _ -> syntaxAt o "expected a contract or an interface"
     ]

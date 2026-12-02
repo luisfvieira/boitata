@@ -6,7 +6,10 @@
 -- (variáveis, chave de mapeamento, literal em @bytesM@, mensagem e
 -- @catch Error@ com nome, ADR 0031) e tuplas (desestruturação de chamadas
 -- internas e externas e de tuplas, componentes omitidos e @return@ de tupla,
--- ADR 0032). O golden é
+-- ADR 0032) e declarações de nível de arquivo e nomes qualificados (structs,
+-- enums, eventos e erros de arquivo e de interface, @D.T@, @D.E.V@, @D.S(...)@,
+-- @emit D.E@, @revert D.E@, @require(c, D.E(...))@, @type(D.E).max@, ADR 0033).
+-- O golden é
 -- @test/golden/Showcase.sol@; o programa passa na elaboração extraída.
 module Showcase (showcase) where
 
@@ -32,10 +35,14 @@ fun :: String -> [(String, Sty)] -> [(String, Sty)] -> Visibility -> Mutability 
 fun f ps rs vis mu ss = MkSFun f ps rs vis mu ss []
 
 runner :: Scontract
-runner = MkSContract "IRunner" [] [] []
+runner = MkSContract "IRunner"
+  [MkSStruct "Job" [("kind", SyNamed "Kind"), ("n", u256)]]
+  [MkSEnum "Kind" ["Slow", "Fast"]]
+  []
   [ fun "run" [("v", u256)] [("out", u256)] External Payable []
-  , fun "pair" [] [("", u256), ("", SyBool)] External View [] ]
-  Nothing [] [] [] True Nothing Nothing
+  , fun "pair" [] [("", u256), ("", SyBool)] External View []
+  , fun "job" [] [("", SyMem (SyNamed "Job"))] External View [] ]
+  Nothing [MkSEvent "Ran" [(u256, False)]] [MkSError "Busy" [u256]] [] True Nothing Nothing
 
 showcaseC :: Scontract
 showcaseC = MkSContract "Showcase"
@@ -127,6 +134,19 @@ showcaseC = MkSContract "Showcase"
       , SsAssignTup [Just "a", Nothing, Just "c"] (TuList [v "c", SxConv u256 (v "b"), v "a"])
       , SsReturnTup [bin BAdd (v "a") (v "lo"), v "ok"]
       ]
+  , fun "qualified" [("r", SyNamed "IRunner")] [("", u256)] Public Nonpayable
+      [ SsDecl (SyMem (SyNamed "IRunner.Job")) "j" (Just (SxExt (v "r") "job" Nothing []))
+      , SsDecl (SyMem (SyNamed "Box")) "bx"
+          (Just (SxCall "Box" [ SxEnumVal "Phase" "Done"
+                              , SxCall "IRunner.Job" [SxEnumVal "IRunner.Kind" "Fast", SxField (v "j") "n"] ]))
+      , SsIf (bin BEq (SxField (SxField (v "bx") "job") "kind") (SxEnumVal "IRunner.Kind" "Slow"))
+          (SsRevertErr "IRunner.Busy" [SxField (v "j") "n"]) (SsBlock [])
+      , SsRequireErr (bin BEq (SxField (v "bx") "phase") (SxEnumVal "Phase" "Done")) "Full" [n 1]
+      , SsEmit "IRunner.Ran" [SxField (v "j") "n"]
+      , SsEmit "Boxed" [SxEnv EvSender, SxMax (SyNamed "Phase")]
+      , SsDecl (SyNamed "Showcase.Mode") "m" (Just (SxEnumVal "Showcase.Mode" "On"))
+      , SsReturn (Just (bin BAdd (SxConv u256 (SxMax (SyNamed "IRunner.Kind"))) (SxConv u256 (v "m"))))
+      ]
   ]
   (Just (MkSCtor [] [SsAssign (v "owner") (SxEnv EvSender)] [] True))
   [MkSEvent "Done" [(u256, True), (SyNamed "Mode", False)]]
@@ -139,4 +159,9 @@ showcaseC = MkSContract "Showcase"
   (Just (MkSFun "" [] [] External Nonpayable [SsRevertErr "Bad" [n 0]] []))
 
 showcase :: Sprogram
-showcase = [runner, showcaseC]
+showcase = MkSProgram
+  [MkSStruct "Box" [("phase", SyNamed "Phase"), ("job", SyNamed "IRunner.Job")]]
+  [MkSEnum "Phase" ["Init", "Done"]]
+  [MkSEvent "Boxed" [(SyAddress, True), (SyNamed "Phase", False)]]
+  [MkSError "Full" [u256]]
+  [runner, showcaseC]
