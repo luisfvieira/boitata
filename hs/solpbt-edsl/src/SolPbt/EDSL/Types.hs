@@ -148,6 +148,7 @@ module SolPbt.EDSL.Types
   , NoMemParams
   , ParamsOk
   , RetsOk
+  , TupleComps
   , ModOk
   , visVal
   , mutVal
@@ -1018,8 +1019,22 @@ type family ParamsOk (v :: VisK) (ps :: [Type]) :: Constraint where
 -- | No máximo um retorno, tipo valor ou em memória ([ret_ty_ok]).
 type family RetsOk (rs :: [Type]) :: Constraint where
   RetsOk '[] = ()
-  RetsOk '[r] = Decl0Ok r
-  RetsOk _ = TypeError ('Text "no máximo um retorno (o MiniSol não tem tuplas)")
+  RetsOk (r ': rs) = (Decl0Ok r, RetsOk rs)
+
+-- | R-TUPLE-REF (F13b, ADR 0032): numa atribuição a partir de uma tupla, os
+-- componentes são de tipos valor, sem @string@.
+type family TupleComp (t :: Type) :: Constraint where
+  TupleComp Str =
+    TypeError ('Text "numa atribuição a partir de uma tupla, os componentes são de tipos valor, sem string"
+               ':<>: 'Text " (R-TUPLE-REF)")
+  TupleComp t =
+    Require (IsValue t)
+      ('Text "numa atribuição a partir de uma tupla, os componentes são de tipos valor, sem string"
+       ':<>: 'Text " (R-TUPLE-REF): " ':<>: 'ShowType t)
+
+type family TupleComps (ts :: [Type]) :: Constraint where
+  TupleComps '[] = ()
+  TupleComps (t ': ts) = (TupleComp t, TupleComps ts)
 
 -- | Um modificador de permissão @p@ que usa @msg.value@ se @v@ cabe no
 -- contexto da função.

@@ -8,6 +8,7 @@
 -- interfaces, modificadores, formas não canônicas).
 module RoundTrip (roundTripTests, genSurface) where
 
+import Data.List (nub)
 import qualified Data.Text as T
 import SolPbt.Core.Interp
 import SolPbt.EDSL.Gen (genProgram)
@@ -195,6 +196,14 @@ genS d = frequency $
   , (1, pure SsPlaceholder)
   , (1, SsExt <$> e <*> elements funs <*> opt e <*> small e)
   , (1, SsLow <$> elements [LtNone, LtDecl "ok", LtSet "ok"] <*> e <*> opt e)
+    -- Tuplas (F13b): pelo menos um componente com nome; alvos distintos.
+  , (1, do k <- choose (2, 4)
+           ds <- vectorOf k (opt ((,) <$> genName <*> genLocTy)) `suchThat` any isJ
+           SsDeclTup ds <$> genTup k)
+  , (1, do k <- choose (2, 4)
+           xs <- vectorOf k (opt genName) `suchThat` \xs -> any isJ xs && distinct [x | Just x <- xs]
+           SsAssignTup xs <$> genTup k)
+  , (1, do k <- choose (2, 4); SsReturnTup <$> vectorOf k e)
   ] <>
   if d <= 0 then [] else
   [ (2, SsBlock <$> small sub)
@@ -216,6 +225,10 @@ genS d = frequency $
                     <*> opt (small sub))
       `suchThat` \(x, y, z) -> or [isJ x, isJ y, isJ z]
     isJ = maybe False (const True)
+    distinct ys = length ys == length (nub ys)
+    genTup k = oneof
+      [ TuList <$> vectorOf k e
+      , TuCall <$> oneof [SxCall <$> elements funs <*> small e, SxExt <$> e <*> elements funs <*> opt e <*> small e] ]
 
 genBody :: Gen [Sstmt]
 genBody = small (genS 3)

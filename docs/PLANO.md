@@ -252,8 +252,9 @@ forma anotada (`loadProgram`). Recursos fora do MiniSol e restrições sintátic
 com o identificador `OUT-*`/`R-*`; `for` e `do`-`while` viram `while` com a mesma execução
 (confirmada no EVM); `e.length`, `e.balance`, `e.push(...)` e `e.pop()` são resolvidos pelo tipo
 de `e` na elaboração (regras novas em `coq/Elab.v`, com as provas). O que é MiniSol mas ainda não
-tem forma em `Surface.v` (tuplas, valores `string`, declarações de nível de arquivo, nomes
-qualificados, tamanho de array dado por constante) é rejeitado como não suportado ainda. A
+tem forma em `Surface.v` (na F7: tuplas, valores `string`, declarações de nível de arquivo, nomes
+qualificados, tamanho de array dado por constante; tuplas e `string` entraram na F13) é rejeitado
+como não suportado ainda. A
 propriedade `parse ∘ pretty = id` (módulo uma forma canônica) vale em contratos aleatórios da
 EDSL e num gerador da sintaxe toda, e o corpus `tests/minisol` é a suíte de aceitação do
 parser.
@@ -363,6 +364,17 @@ elemento de array, parâmetro e retorno de funções públicas e argumento de ev
 reduz e exporta strings. O exemplo `examples/Profiles.sol` foi confirmado no EVM
 (`ExamplesF13.t.sol`), e o `examples/MyToken.sol` passa a rodar.
 
+**F13b: tuplas** ([ADR 0032](decisoes/0032-f13b-tuplas.md)): funções com vários retornos, `return`
+de tupla e desestruturação em declarações e atribuições, a partir de tuplas e de chamadas internas
+e externas, com componentes omitidos. No núcleo, `SCall` e `SExt` ligam os retornos a locais
+novas. A forma anotada não tem expressão de tupla: a elaboração escreve a desestruturação e o
+`return` de tupla com locais ocultas, avaliadas antes de qualquer gravação, como no solc.
+Restrição nova R-TUPLE-REF: numa atribuição a partir de uma tupla, só componentes de tipo valor
+sem `string`, porque o solc grava da direita para a esquerda e lê a origem em storage na
+gravação, e os geradores divergem com origem em storage e alvo em memória. Os teoremas continuam
+sem axiomas. A EDSL ganhou `rets`, `callTup`, `extTup` e `assignTup`, e o gerador aleatório gera
+tuplas. O exemplo `examples/Pool.sol` foi confirmado no EVM (`ExamplesF13.t.sol`).
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -421,7 +433,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
-| F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas; F13c: declarações de nível de arquivo; F13d: tamanho de array por constante | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
+| F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas ([ADR 0032](decisoes/0032-f13b-tuplas.md)); F13c: declarações de nível de arquivo; F13d: tamanho de array por constante | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
 
 ## 6. Riscos
 

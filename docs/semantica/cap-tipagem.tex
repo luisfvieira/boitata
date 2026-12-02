@@ -165,7 +165,13 @@ dados}, e não com $\sx{Panic}(\texttt{0x32})$ como o acesso $a[i]$
 
 \paragraph{Tuplas.} $\jexp{\Gamma}{(e_1, \dots, e_n)}{\ttup{\theta_1, \dots, \theta_n}}
 {\bigsqcup_i \mu_i}$ quando $\jexp{\Gamma}{e_i}{\theta_i}{\mu_i}$. Expressões de tipo tupla só
-são aceitas em $\kwm{return}$, $\sx{decltup}$ e $\sx{asgtup}$ (\rref{R-TUPLE}).
+são aceitas em $\kwm{return}$, $\sx{decltup}$ e $\sx{asgtup}$ (\rref{R-TUPLE}). Os dois lados
+de uma desestruturação têm o mesmo número de componentes (\texttt{type/tuple-component-count},
+\texttt{type/tuple-call-single-return}), com pelo menos um alvo (\texttt{type/tuple-no-targets}),
+e cada componente com alvo converte implicitamente para o tipo dele
+(\texttt{type/tuple-decl-narrowing}). Um componente omitido de uma tupla tem o tipo móvel
+(\texttt{type/tuple-omitted-invalid-literal}). Um $\kwm{return}$ de tupla tem um valor por retorno
+declarado (\texttt{type/return-tuple-count}).
 
 \subsection{Alvos de atribuição}
 
@@ -269,7 +275,9 @@ expressão só é aceito quando não há retornos declarados, \emph{mesmo nomead
 \texttt{solc}~0.8.39 rejeita \texttt{return;} em função com \texttt{returns (uint r)}. Em
 modificadores, $\kappa.\mathsf{rets} = [\,]$, de modo que só \texttt{return;} é aceito. Se a
 execução chega ao fim do corpo, a função devolve os valores dos retornos nomeados, ou os
-valores padrão no caso de retornos sem nome.
+valores padrão no caso de retornos sem nome. Na forma anotada, \texttt{return;} vale em qualquer
+função: a elaboração o produz para o $\kwm{return}$ de tupla (ADR~0032) e rejeita o do programa
+numa função com retornos.
 
 \begin{mathpar}
 \inferrule*[right=S-Emit]{\mathit{ev}(\tau_1, \dots, \tau_n) \text{ visível} \\ \jexp{\Gamma}{e_i}{\theta_i}{\mu_i} \\ \theta_i \passa \locd{\tau_i}{\lmem}}{\jcmd{\Gamma}{\sx{emit}\ \mathit{ev}(e_1, \dots, e_n)}{\Gamma}{\textstyle\bigsqcup_i \mu_i \sqcup \mmut}}

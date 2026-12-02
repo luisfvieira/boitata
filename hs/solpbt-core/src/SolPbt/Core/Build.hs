@@ -91,6 +91,11 @@ module SolPbt.Core.Build
   , unchecked
   , ret
   , ret0
+  , retTup
+  , declTup
+  , assignTup
+  , tupCall
+  , tupList
   , require
   , requireMsg
   , requireMsgE
@@ -355,6 +360,26 @@ ret = SsReturn . Just
 
 ret0 :: Sstmt
 ret0 = SsReturn Nothing
+
+-- | @return (e1, ..., en);@ (F13b, ADR 0032).
+retTup :: [Sexpr] -> Sstmt
+retTup = SsReturnTup
+
+-- | @(T1 x1, , T3 x3) = src;@: 'Nothing' é um componente omitido.
+declTup :: [Maybe (String, Sty)] -> Stup -> Sstmt
+declTup = SsDeclTup
+
+-- | @(x1, , x3) = src;@
+assignTup :: [Maybe String] -> Stup -> Sstmt
+assignTup = SsAssignTup
+
+-- | O lado direito de uma desestruturação: uma chamada com vários retornos ou
+-- uma tupla.
+tupCall :: Sexpr -> Stup
+tupCall = TuCall
+
+tupList :: [Sexpr] -> Stup
+tupList = TuList
 
 require :: Sexpr -> Sstmt
 require c = SsRequire c Nothing

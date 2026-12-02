@@ -39,6 +39,9 @@ examples/MyTokenM1Unchecked.sol
 examples/Payroll.sol
   OK      PayrollTest  (500 sequências, 5823 passos, 26% sem sucesso)
 
+examples/Pool.sol
+  OK      PoolTest  (500 sequências, 5823 passos, 22% sem sucesso)
+
 examples/Profiles.sol
   OK      ProfilesTest  (500 sequências, 5823 passos, 13% sem sucesso)
 
@@ -90,4 +93,4 @@ tests/pbt/TokenSupply.sol
           contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
-resumo: 19 passaram, 4 falharam, 0 com erro (22 arquivos)
+resumo: 20 passaram, 4 falharam, 0 com erro (23 arquivos)

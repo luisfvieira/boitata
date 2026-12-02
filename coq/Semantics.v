@@ -368,17 +368,19 @@ with exec_stmt
     eval_expr F rho sg e (XOk v2) sg1 ->
     eval_place F rho sg1 lv (XRev err) sg2 ->
     exec_stmt F ys rho sg (SOpAssign op t m lv e) (ORev err) rho sg2
-| S_Call : forall F ys rho sg f args vs sg1 rets sg2,
+(** A chamada como comando liga os retornos às locais novas de [xs]
+    (F13b, ADR 0032). *)
+| S_Call : forall F ys rho sg f args xs vs sg1 rets sg2,
     eval_list F rho sg args (XOk vs) sg1 ->
     call_fun F sg1 f vs (XOk rets) sg2 ->
-    exec_stmt F ys rho sg (SCall f args) ONorm rho sg2
-| S_CallRev : forall F ys rho sg f args vs sg1 err sg2,
+    exec_stmt F ys rho sg (SCall f args xs) ONorm (bind_opt rho xs rets) sg2
+| S_CallRev : forall F ys rho sg f args xs vs sg1 err sg2,
     eval_list F rho sg args (XOk vs) sg1 ->
     call_fun F sg1 f vs (XRev err) sg2 ->
-    exec_stmt F ys rho sg (SCall f args) (ORev err) rho sg2
-| S_CallArgsRev : forall F ys rho sg f args err sg1,
+    exec_stmt F ys rho sg (SCall f args xs) (ORev err) rho sg2
+| S_CallArgsRev : forall F ys rho sg f args xs err sg1,
     eval_list F rho sg args (XRev err) sg1 ->
-    exec_stmt F ys rho sg (SCall f args) (ORev err) rho sg1
+    exec_stmt F ys rho sg (SCall f args xs) (ORev err) rho sg1
 | S_Block : forall F ys rho sg ss o rho' sg',
     exec_stmts F ys rho sg ss o rho' sg' ->
     exec_stmt F ys rho sg (SBlock ss) o (SMap.restrict rho' rho) sg'
@@ -606,14 +608,14 @@ with exec_stmt
 | S_Place : forall F ys rho sg ss o rho' sg',
     exec_stmts F ys rho sg ss o rho' sg' ->
     exec_stmt F ys rho sg (SPlace ss) (catch_ret o) (SMap.restrict rho' rho) sg'
-(** A chamada externa como comando: os retornos são descartados. *)
-| S_Ext : forall F ys rho sg e0 f ps rs m ev args us sg1,
+(** A chamada externa como comando: os retornos ligam as locais de [xs]. *)
+| S_Ext : forall F ys rho sg e0 f ps rs m ev args xs us sg1,
     ext_call F rho sg e0 f ps rs m ev args (COk us) sg1 ->
-    exec_stmt F ys rho sg (SExt e0 f ps rs m ev args) ONorm rho sg1
-| S_ExtRev : forall F ys rho sg e0 f ps rs m ev args r err sg1,
+    exec_stmt F ys rho sg (SExt e0 f ps rs m ev args xs) ONorm (bind_opt rho xs us) sg1
+| S_ExtRev : forall F ys rho sg e0 f ps rs m ev args xs r err sg1,
     ext_call F rho sg e0 f ps rs m ev args r sg1 ->
     cres_err r = Some err ->
-    exec_stmt F ys rho sg (SExt e0 f ps rs m ev args) (ORev err) rho sg1
+    exec_stmt F ys rho sg (SExt e0 f ps rs m ev args xs) (ORev err) rho sg1
 (** S-Low: o destino e o valor; valor em modo estático reverte no quadro
     corrente; a chamada de mensagem com dados vazios herda o modo estático e
     nunca reverte o chamador: uma falha vira [false], com o estado restaurado,

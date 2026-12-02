@@ -136,6 +136,10 @@ parseUnitTests = testGroup "parser: casos pequenos"
         @?= [SsRequireErr a "E2" [num 1], SsRevertErr "E2" [num 2], SsRevert Nothing, SsAssert a]
       stmts "(bool ok, ) = a.call{value: 1}(\"\"); (ok, ) = a.call(\"\"); a.call(\"\");"
         @?= [SsLow (LtDecl "ok") a (Just (num 1)), SsLow (LtSet "ok") a Nothing, SsLow LtNone a Nothing]
+      stmts "(uint p, , bool q) = g(); (x, , y) = (1, a, b); return (x, a);"
+        @?= [ SsDeclTup [Just ("p", SyUint 256), Nothing, Just ("q", SyBool)] (TuCall (SxCall "g" []))
+            , SsAssignTup [Just "x", Nothing, Just "y"] (TuList [num 1, a, b])
+            , SsReturnTup [x, a] ]
       stmts "uint256[] memory m = new uint256[](2); S storage p = s;"
         @?= [ SsDecl (SyMem (SyDArray (SyUint 256))) "m" (Just (SxNew (SyUint 256) (num 2)))
             , SsDecl (SyNamed "S") "p" (Just (SxName "s")) ]
@@ -193,8 +197,11 @@ parseUnitTests = testGroup "parser: casos pequenos"
       failsWith "a.call{gas: 1}(\"\");" KRestriction (Just "R-CALL")
       failsWith "a.call(\"x\");" KRestriction (Just "R-CALL")
       failsWith "uint msg = 1;" KRestriction (Just "R-SHADOW")
-      failsWith "(uint p, uint q) = g();" KPending Nothing
       failsWith "(p, p) = g();" KRestriction (Just "R-TUPLE")
+      failsWith "x = (1, 2);" KRestriction (Just "R-TUPLE")
+      failsWith "(p, q) = ((1, 2), 3);" KRestriction (Just "R-TUPLE")
+      failsWith "(p, q) += (1, 2);" KRestriction (Just "R-TUPLE")
+      failsWith "(p, q) = (1, );" KSyntax Nothing
   , testCase "posição do erro" $
       case parseProgram "t.sol" "contract A {\n  function f() public {\n    x = y = 1;\n  }\n}\n" of
         Left dg -> (dPos dg, dCode dg) @?= (Just (Pos 3 11), Just "R-ASSIGN-STMT")

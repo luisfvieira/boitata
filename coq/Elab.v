@@ -963,6 +963,237 @@ Definition pput (o : option (option ident * list sstmt)) (b : list stmt)
 Definition is_cty (t : ty) : bool :=
   match t with TContract _ => true | _ => false end.
 
+(** Números em decimal, para nomes ocultos. *)
+Definition digit (d : nat) : string :=
+  match d with
+  | 0%nat => "0" | 1%nat => "1" | 2%nat => "2" | 3%nat => "3" | 4%nat => "4"
+  | 5%nat => "5" | 6%nat => "6" | 7%nat => "7" | 8%nat => "8" | _ => "9"
+  end%string.
+
+Fixpoint nat_str_aux (fuel n : nat) (acc : string) : string :=
+  match fuel with
+  | O => acc
+  | S f =>
+      let acc' := String.append (digit (Nat.modulo n 10%nat)) acc in
+      match Nat.div n 10%nat with
+      | O => acc'
+      | q => nat_str_aux f q acc'
+      end
+  end.
+
+Definition nat_str (n : nat) : string := nat_str_aux (S n) n EmptyString.
+
+(** ** Tuplas (F13b, ADR 0032)
+
+    A desestruturação e o [return] de tupla não têm forma anotada própria.
+    Os componentes de uma tupla [(e1, ..., en)] à direita de uma atribuição
+    ou de um [return] vão para locais ocultas [#t_i], todos antes de qualquer
+    gravação, num bloco que depois grava cada local no seu alvo. Uma chamada
+    com vários retornos liga os retornos às locais ocultas ([SCall] e [SExt]
+    com nomes). Numa declaração, os componentes de uma tupla viram
+    declarações em sequência: são elaborados no ambiente anterior, então
+    nenhum vê as variáveis novas, e o grupo não ordenado obedece a
+    R-EFFECTS; os retornos de uma chamada vão para [#d.x] e são convertidos
+    na declaração de [x]. Um componente omitido de uma tupla é avaliado numa
+    local oculta do seu tipo móvel. *)
+
+Definition tmp (i : nat) : ident := String.append "#t" (nat_str i).
+Definition dtmp (x : ident) : ident := String.append "#d." x.
+
+(** R-TUPLE-REF: numa atribuição a partir de uma tupla, os componentes são
+    de tipo valor, sem [string]. *)
+Definition word_res (r : eres) : bool :=
+  match r with RLit _ _ => true | RExp t _ => is_word t | RStr _ => false end.
+
+(** O tipo da local de cada componente: o do alvo ou, num componente
+    omitido, o tipo móvel. *)
+Fixpoint tup_tys (ots : list (option ty)) (rs : list eres) : option (list ty) :=
+  match ots, rs with
+  | [], [] => Some []
+  | ot :: ots', r :: rs' =>
+      match match ot with Some t => Some t | None => mob (cty_of r) end, tup_tys ots' rs' with
+      | Some t, Some ts => Some (t :: ts)
+      | _, _ => None
+      end
+  | _, _ => None
+  end.
+
+Fixpoint pass_all (rs : list eres) (ts : list ty) : option (list expr) :=
+  match rs, ts with
+  | [], [] => Some []
+  | r :: rs', t :: ts' =>
+      match coerce_pass r t, pass_all rs' ts' with
+      | Some e, Some es => Some (e :: es)
+      | _, _ => None
+      end
+  | _, _ => None
+  end.
+
+Fixpoint tmp_decls (i : nat) (ts : list ty) (es : list expr) : list stmt :=
+  match ts, es with
+  | t :: ts', e :: es' => SDecl t (tmp i) (Some e) :: tmp_decls (S i) ts' es'
+  | _, _ => []
+  end.
+
+Fixpoint tmp_binds (i : nat) (xs : list (option ident)) : list (option ident) :=
+  match xs with
+  | [] => []
+  | Some _ :: xs' => Some (tmp i) :: tmp_binds (S i) xs'
+  | None :: xs' => None :: tmp_binds (S i) xs'
+  end.
+
+(** A gravação de cada local oculta [#t_i], de tipo [s_i], no seu alvo. *)
+Fixpoint tup_stores (i : nat) (tgts : list (option (expr * ty))) (srcs : list ty)
+    : option (list stmt) :=
+  match tgts, srcs with
+  | [], [] => Some []
+  | Some (lv, t) :: tgts', s :: srcs' =>
+      match coerce_store (RExp s (EVar (tmp i))) t, tup_stores (S i) tgts' srcs' with
+      | Some e, Some ss => Some (SAssign lv e :: ss)
+      | _, _ => None
+      end
+  | None :: tgts', _ :: srcs' => tup_stores (S i) tgts' srcs'
+  | _, _ => None
+  end.
+
+(** Os componentes formam um grupo não ordenado (R-EFFECTS). *)
+Definition group_all (C : contract) (es : list expr) : bool :=
+  group_ok C es && forallb (effects_ok C) es.
+
+Definition assign_list (C : contract) (tgts : list (option (expr * ty))) (rs : list eres)
+    : option stmt :=
+  if forallb word_res rs then
+    match tup_tys (map (option_map snd) tgts) rs with
+    | Some ts =>
+        match pass_all rs ts, tup_stores 0 tgts ts with
+        | Some es, Some ss =>
+            if group_all C es then Some (SBlock (tmp_decls 0 ts es ++ ss)) else None
+        | _, _ => None
+        end
+    | None => None
+    end
+  else None.
+
+Definition assign_call (s : stmt) (tgts : list (option (expr * ty))) (rts : list ty) : option stmt :=
+  match tup_stores 0 tgts rts with Some ss => Some (SBlock (s :: ss)) | None => None end.
+
+Definition ret_tgts (rets : list (ident * ty)) : list (option (expr * ty)) :=
+  map (fun p => Some (EVar (fst p), snd p)) rets.
+
+Definition ret_binds (rets : list (ident * ty)) : list (option ident) :=
+  tmp_binds 0 (map (fun p => Some (fst p)) rets).
+
+Definition return_list (C : contract) (rets : list (ident * ty)) (rs : list eres) : option stmt :=
+  match pass_all rs (map snd rets), tup_stores 0 (ret_tgts rets) (map snd rets) with
+  | Some es, Some ss =>
+      if group_all C es then Some (SBlock (tmp_decls 0 (map snd rets) es ++ ss ++ [SReturn None]))
+      else None
+  | _, _ => None
+  end.
+
+Definition return_call (s : stmt) (rets : list (ident * ty)) (rts : list ty) : option stmt :=
+  match tup_stores 0 (ret_tgts rets) rts with
+  | Some ss => Some (SBlock (s :: ss ++ [SReturn None]))
+  | None => None
+  end.
+
+Fixpoint list_decls (ds : list (option (ident * ty))) (ts : list ty) (es : list expr) : list stmt :=
+  match ds, ts, es with
+  | Some (x, t) :: ds', _ :: ts', e :: es' => SDecl t x (Some e) :: list_decls ds' ts' es'
+  | None :: ds', t :: ts', e :: es' => SBlock [SDecl t (tmp 0) (Some e)] :: list_decls ds' ts' es'
+  | _, _, _ => []
+  end.
+
+Definition decl_list (C : contract) (ds : list (option (ident * ty))) (rs : list eres)
+    : option (list stmt) :=
+  match tup_tys (map (option_map snd) ds) rs with
+  | Some ts =>
+      match pass_all rs ts with
+      | Some es => if group_all C es then Some (list_decls ds ts es) else None
+      | None => None
+      end
+  | None => None
+  end.
+
+Fixpoint call_decls (ds : list (option (ident * ty))) (rts : list ty) : option (list stmt) :=
+  match ds, rts with
+  | [], [] => Some []
+  | Some (x, t) :: ds', rt :: rts' =>
+      match coerce_pass (RExp rt (EVar (dtmp x))) t, call_decls ds' rts' with
+      | Some e, Some ss => Some (SDecl t x (Some e) :: ss)
+      | _, _ => None
+      end
+  | None :: ds', _ :: rts' => call_decls ds' rts'
+  | _, _ => None
+  end.
+
+Definition dbinds (ds : list (option (ident * ty))) : list (option ident) :=
+  map (option_map (fun p => dtmp (fst p))) ds.
+
+Fixpoint decl_env (G : tenv) (ds : list (option (ident * ty))) : tenv :=
+  match ds with
+  | [] => G
+  | Some (x, t) :: ds' => decl_env (SMap.set G x t) ds'
+  | None :: ds' => decl_env G ds'
+  end.
+
+Definition resolve_ds (D : scontract) (ds : list (option (ident * sty)))
+    : option (list (option (ident * ty))) :=
+  map_opt (fun o => match o with
+                    | None => Some None
+                    | Some (x, st) => match resolve_l D st with
+                                      | Some t => Some (Some (x, t))
+                                      | None => None
+                                      end
+                    end) ds.
+
+(** O alvo de uma atribuição com desestruturação: um nome de variável. *)
+Definition tgt_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (o : option ident)
+    (p : option (expr * ty)) : Prop :=
+  match o, p with
+  | None, None => True
+  | Some x, Some (lv, t) => exists mu, elab_e D C u G (SxName x) (RExp t lv) mu
+  | _, _ => False
+  end.
+
+(** Uma chamada com vários retornos ligados a [xs]: o comando e os tipos dos
+    retornos. *)
+Inductive elab_tc (D : scontract) (C : contract) (u : bool) (G : tenv)
+    : sexpr -> list (option ident) -> stmt -> list ty -> Prop :=
+| ETC_Call : forall f args xs fd args' mu,
+    find_fun (c_funs C) f = Some fd ->
+    elab_as D C u G args (map snd (fd_params fd)) args' mu ->
+    elab_tc D C u G (SxCall f args) xs (SCall f args' xs) (map snd (fd_rets fd))
+| ETC_Ext : forall e0 f args xs d e0' mu0 ps rs m args' mua,
+    elab_e D C u G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, m) ->
+    ext_ok C d ps rs = true ->
+    elab_as D C u G args ps args' mua ->
+    elab_tc D C u G (SxExt e0 f None args) xs (SExt e0' f ps rs m None args' xs) rs
+| ETC_ExtV : forall e0 f e1 args xs d e0' mu0 ps rs r1 mu1 e1' args' mua,
+    elab_e D C u G e0 (RExp (TContract d) e0') mu0 ->
+    find_x X d f = Some (ps, rs, Payable) ->
+    ext_ok C d ps rs = true ->
+    elab_e D C u G e1 r1 mu1 ->
+    coerce r1 (TUint 256) = Some e1' ->
+    elab_as D C u G args ps args' mua ->
+    elab_tc D C u G (SxExt e0 f (Some e1) args) xs (SExt e0' f ps rs Payable (Some e1') args' xs) rs.
+
+(** A declaração com desestruturação: uma lista de comandos (a elaboração
+    de uma sequência a trata à parte). *)
+Inductive elab_dt (D : scontract) (C : contract) (u : bool) (G : tenv)
+    : list (option (ident * sty)) -> stup -> list stmt -> tenv -> Prop :=
+| EDT_List : forall ds es ds' rs ss,
+    resolve_ds D ds = Some ds' ->
+    Forall2 (fun e r => exists mu, elab_e D C u G e r mu) es rs ->
+    decl_list C ds' rs = Some ss ->
+    elab_dt D C u G ds (TuList es) ss (decl_env G ds')
+| EDT_Call : forall ds e ds' s rts ss,
+    resolve_ds D ds = Some ds' ->
+    elab_tc D C u G e (dbinds ds') s rts ->
+    call_decls ds' rts = Some ss ->
+    elab_dt D C u G ds (TuCall e) (s :: ss) (decl_env G ds').
+
 Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt -> tenv -> Prop :=
 | ES_Decl0 : forall k G st t x,
     resolve_l D st = Some t ->
@@ -984,7 +1215,7 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
 | ES_Call : forall k G f args fd args' mu,
     find_fun (c_funs C) f = Some fd ->
     elab_as D C (k_unck k) G args (map snd (fd_params fd)) args' mu ->
-    elab_s D C k G (SsCall f args) (SCall f args') G
+    elab_s D C k G (SsCall f args) (SCall f args' []) G
 | ES_Block : forall k G ss ss' G',
     elab_ss D C k G ss ss' G' ->
     elab_s D C k G (SsBlock ss) (SBlock ss') G
@@ -1002,7 +1233,8 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_s D C k G (SsWhile e s) (SWhile e' s') G
 | ES_Break : forall k G, elab_s D C k G SsBreak SBreak G
 | ES_Continue : forall k G, elab_s D C k G SsContinue SContinue G
-| ES_Return0 : forall k G, elab_s D C k G (SsReturn None) (SReturn None) G
+(** [return;] só numa função sem retornos ([type/return-without-values]). *)
+| ES_Return0 : forall k G, k_rets k = [] -> elab_s D C k G (SsReturn None) (SReturn None) G
 | ES_Return : forall k G y t e e',
     k_rets k = [(y, t)] ->
     elab_to_rel D C (k_unck k) G e t e' ->
@@ -1077,7 +1309,7 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     find_x X d f = Some (ps, rs, m) ->
     ext_ok C d ps rs = true ->
     elab_as D C (k_unck k) G args ps args' mua ->
-    elab_s D C k G (SsExt e0 f None args) (SExt e0' f ps rs m None args') G
+    elab_s D C k G (SsExt e0 f None args) (SExt e0' f ps rs m None args' []) G
 | ES_ExtV : forall k G e0 f e1 args d e0' mu0 ps rs r1 mu1 e1' args' mua,
     elab_e D C (k_unck k) G e0 (RExp (TContract d) e0') mu0 ->
     find_x X d f = Some (ps, rs, Payable) ->
@@ -1085,7 +1317,7 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_e D C (k_unck k) G e1 r1 mu1 ->
     coerce r1 (TUint 256) = Some e1' ->
     elab_as D C (k_unck k) G args ps args' mua ->
-    elab_s D C k G (SsExt e0 f (Some e1) args) (SExt e0' f ps rs Payable (Some e1') args') G
+    elab_s D C k G (SsExt e0 f (Some e1) args) (SExt e0' f ps rs Payable (Some e1') args' []) G
 | ES_Low : forall k G kt ea ra mua ea',
     elab_e D C (k_unck k) G ea ra mua ->
     coerce ra TAddress = Some ea' ->
@@ -1126,13 +1358,39 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
     elab_s D C k G (SsTry e0 f (Some e1) args rets body cerr cpanic call)
       (STry e0' f ps rs Payable (Some e1') args' (map fst rets) body' (pput cerr be)
             (pput cpanic bp) (oput call ba)) G
+(** Atribuição com desestruturação e [return] de tupla (F13b, ADR 0032). *)
+| ES_AssignTupL : forall k G xs es tgts rs s',
+    nodupb (somes xs) = true ->
+    Forall2 (tgt_rel D C (k_unck k) G) xs tgts ->
+    Forall2 (fun e r => exists mu, elab_e D C (k_unck k) G e r mu) es rs ->
+    assign_list C tgts rs = Some s' ->
+    elab_s D C k G (SsAssignTup xs (TuList es)) s' G
+| ES_AssignTupC : forall k G xs e tgts s rts s',
+    nodupb (somes xs) = true ->
+    Forall2 (tgt_rel D C (k_unck k) G) xs tgts ->
+    elab_tc D C (k_unck k) G e (tmp_binds 0 xs) s rts ->
+    assign_call s tgts rts = Some s' ->
+    elab_s D C k G (SsAssignTup xs (TuCall e)) s' G
+| ES_ReturnTup : forall k G es rs s',
+    Forall2 (fun e r => exists mu, elab_e D C (k_unck k) G e r mu) es rs ->
+    return_list C (k_rets k) rs = Some s' ->
+    elab_s D C k G (SsReturnTup es) s' G
+| ES_ReturnCall : forall k G e s rts s',
+    (2 <= List.length (k_rets k))%nat ->
+    elab_tc D C (k_unck k) G e (ret_binds (k_rets k)) s rts ->
+    return_call s (k_rets k) rts = Some s' ->
+    elab_s D C k G (SsReturn (Some e)) s' G
 
 with elab_ss (D : scontract) (C : contract) : kctx -> tenv -> list sstmt -> list stmt -> tenv -> Prop :=
 | ESS_Nil : forall k G, elab_ss D C k G [] [] G
 | ESS_Cons : forall k G s s' G1 ss ss' G2,
     elab_s D C k G s s' G1 ->
     elab_ss D C k G1 ss ss' G2 ->
-    elab_ss D C k G (s :: ss) (s' :: ss') G2.
+    elab_ss D C k G (s :: ss) (s' :: ss') G2
+| ESS_DeclTup : forall k G ds src ss1 G1 ss ss' G2,
+    elab_dt D C (k_unck k) G ds src ss1 G1 ->
+    elab_ss D C k G1 ss ss' G2 ->
+    elab_ss D C k G (SsDeclTup ds src :: ss) (ss1 ++ ss') G2.
 
 Scheme elab_s_mut := Induction for elab_s Sort Prop
 with elab_ss_mut := Induction for elab_ss Sort Prop.
@@ -1200,6 +1458,7 @@ Fixpoint decl_names (s : sstmt) : list ident :=
   | SsMod ps _ ss => map fst ps ++ flat_map decl_names ss
   | SsPlace ss => flat_map decl_names ss
   | SsLow (LtDecl x) _ _ => [x]
+  | SsDeclTup ds _ => flat_map (fun o => match o with Some (x, _) => [x] | None => [] end) ds
   | SsTry _ _ _ _ rets body cerr cpanic call =>
       somes (map fst rets) ++ flat_map decl_names body
       ++ match cerr with
@@ -1600,18 +1859,29 @@ Definition elab_msg (D : scontract) (C : contract) (u : bool) (G : tenv) (m : op
   | Some e => match elab_to D C u G e TString with Some e' => Some (Some e') | None => None end
   end.
 
-Fixpoint elab_seq (es : kctx -> tenv -> sstmt -> option (stmt * tenv)) (k : kctx)
+(** [dt] elabora as declarações com desestruturação, que viram vários
+    comandos (F13b). *)
+Fixpoint elab_seq (es : kctx -> tenv -> sstmt -> option (stmt * tenv))
+    (dt : kctx -> tenv -> sstmt -> option (list stmt * tenv)) (k : kctx)
     (G : tenv) (ss : list sstmt) : option (list stmt * tenv) :=
   match ss with
   | [] => Some ([], G)
   | s :: ss' =>
       match es k G s with
       | Some (s', G1) =>
-          match elab_seq es k G1 ss' with
+          match elab_seq es dt k G1 ss' with
           | Some (ss'', G2) => Some (s' :: ss'', G2)
           | None => None
           end
-      | None => None
+      | None =>
+          match dt k G s with
+          | Some (ss1, G1) =>
+              match elab_seq es dt k G1 ss' with
+              | Some (ss'', G2) => Some (ss1 ++ ss'', G2)
+              | None => None
+              end
+          | None => None
+          end
       end
   end.
 
@@ -1625,13 +1895,13 @@ Definition elab_ext_s (D : scontract) (C : contract) (u : bool) (G : tenv) (e0 :
       | Some (ps, rs, m) =>
           if ext_ok C d ps rs then
             match elab_args (elab_exp D C u G) args ps, ev with
-            | Some (args', _), None => Some (SExt e0' f ps rs m None args', G)
+            | Some (args', _), None => Some (SExt e0' f ps rs m None args' [], G)
             | Some (args', _), Some e1 =>
                 if is_payable m then
                   match elab_exp D C u G e1 with
                   | Some (r1, _) =>
                       match coerce r1 (TUint 256) with
-                      | Some e1' => Some (SExt e0' f ps rs m (Some e1') args', G)
+                      | Some e1' => Some (SExt e0' f ps rs m (Some e1') args' [], G)
                       | None => None
                       end
                   | None => None
@@ -1640,6 +1910,95 @@ Definition elab_ext_s (D : scontract) (C : contract) (u : bool) (G : tenv) (e0 :
             | None, _ => None
             end
           else None
+      | None => None
+      end
+  | _ => None
+  end.
+
+(** Tuplas (F13b): os componentes, os alvos e a chamada com vários retornos. *)
+Definition elab_list (D : scontract) (C : contract) (u : bool) (G : tenv) (es : list sexpr)
+    : option (list eres) :=
+  map_opt (fun e => match elab_exp D C u G e with Some (r, _) => Some r | None => None end) es.
+
+Definition elab_tgt (D : scontract) (C : contract) (u : bool) (G : tenv) (o : option ident)
+    : option (option (expr * ty)) :=
+  match o with
+  | None => Some None
+  | Some x =>
+      match elab_exp D C u G (SxName x) with
+      | Some (RExp t lv, _) => Some (Some (lv, t))
+      | _ => None
+      end
+  end.
+
+Definition elab_tcall (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexpr)
+    (xs : list (option ident)) : option (stmt * list ty) :=
+  match e with
+  | SxCall f args =>
+      match find_fun (c_funs C) f with
+      | Some fd =>
+          match elab_args (elab_exp D C u G) args (map snd (fd_params fd)) with
+          | Some (args', _) => Some (SCall f args' xs, map snd (fd_rets fd))
+          | None => None
+          end
+      | None => None
+      end
+  | SxExt e0 f ev args =>
+      match elab_exp D C u G e0 with
+      | Some (RExp (TContract d) e0', _) =>
+          match find_x X d f with
+          | Some (ps, rs, m) =>
+              if ext_ok C d ps rs then
+                match elab_args (elab_exp D C u G) args ps, ev with
+                | Some (args', _), None => Some (SExt e0' f ps rs m None args' xs, rs)
+                | Some (args', _), Some e1 =>
+                    if is_payable m then
+                      match elab_exp D C u G e1 with
+                      | Some (r1, _) =>
+                          match coerce r1 (TUint 256) with
+                          | Some e1' => Some (SExt e0' f ps rs m (Some e1') args' xs, rs)
+                          | None => None
+                          end
+                      | None => None
+                      end
+                    else None
+                | None, _ => None
+                end
+              else None
+          | None => None
+          end
+      | _ => None
+      end
+  | _ => None
+  end.
+
+Definition elab_decltup (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sstmt)
+    : option (list stmt * tenv) :=
+  let u := k_unck k in
+  match s with
+  | SsDeclTup ds src =>
+      match resolve_ds D ds with
+      | Some ds' =>
+          match src with
+          | TuList es =>
+              match elab_list D C u G es with
+              | Some rs =>
+                  match decl_list C ds' rs with
+                  | Some ss => Some (ss, decl_env G ds')
+                  | None => None
+                  end
+              | None => None
+              end
+          | TuCall e =>
+              match elab_tcall D C u G e (dbinds ds') with
+              | Some (s1, rts) =>
+                  match call_decls ds' rts with
+                  | Some ss => Some (s1 :: ss, decl_env G ds')
+                  | None => None
+                  end
+              | None => None
+              end
+          end
       | None => None
       end
   | _ => None
@@ -1667,18 +2026,18 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
       match find_fun (c_funs C) f with
       | Some fd =>
           match elab_args (elab_exp D C u G) args (map snd (fd_params fd)) with
-          | Some (args', _) => Some (SCall f args', G)
+          | Some (args', _) => Some (SCall f args' [], G)
           | None => None
           end
       | None => None
       end
   | SsBlock ss =>
-      match elab_seq (elab_stmt D C) k G ss with
+      match elab_seq (elab_stmt D C) (elab_decltup D C) k G ss with
       | Some (ss', _) => Some (SBlock ss', G)
       | None => None
       end
   | SsUnchecked ss =>
-      match elab_seq (elab_stmt D C) (set_unck k) G ss with
+      match elab_seq (elab_stmt D C) (elab_decltup D C) (set_unck k) G ss with
       | Some (ss', _) => Some (SUnchecked ss', G)
       | None => None
       end
@@ -1694,7 +2053,7 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
       end
   | SsBreak => Some (SBreak, G)
   | SsContinue => Some (SContinue, G)
-  | SsReturn None => Some (SReturn None, G)
+  | SsReturn None => match k_rets k with [] => Some (SReturn None, G) | _ => None end
   | SsReturn (Some e) =>
       match k_rets k with
       | [(_, t)] =>
@@ -1702,7 +2061,14 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
           | Some e' => Some (SReturn (Some e'), G)
           | None => None
           end
-      | _ => None
+      | rets =>
+          if Nat.leb 2 (List.length rets) then
+            match elab_tcall D C u G e (ret_binds rets) with
+            | Some (s1, rts) =>
+                match return_call s1 rets rts with Some s' => Some (s', G) | None => None end
+            | None => None
+            end
+          else None
       end
   | SsRequire e m =>
       match elab_to D C u G e TBool, elab_msg D C u G m with
@@ -1777,7 +2143,7 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
       match resolve_params D sps with
       | Some ps =>
           match elab_args (elab_exp D C u G) args (map snd ps),
-                elab_seq (elab_stmt D C) (kmod k) (tenv_of G ps) body with
+                elab_seq (elab_stmt D C) (elab_decltup D C) (kmod k) (tenv_of G ps) body with
           | Some (args', _), Some (body', _) => Some (SMod ps args' body', G)
           | _, _ => None
           end
@@ -1786,7 +2152,7 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
   | SsPlace ss =>
       match k_mod k with
       | Some (rs, c) =>
-          match elab_seq (elab_stmt D C) (kplace rs c) G ss with
+          match elab_seq (elab_stmt D C) (elab_decltup D C) (kplace rs c) G ss with
           | Some (ss', _) => Some (SPlace ss', G)
           | None => None
           end
@@ -1835,17 +2201,17 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
                             end
                           else None
                       end,
-                      elab_seq (elab_stmt D C) k (tenv_opt G (map fst rets) rs) body,
+                      elab_seq (elab_stmt D C) (elab_decltup D C) k (tenv_opt G (map fst rets) rs) body,
                       match cerr with
-                      | Some (_, b) => elab_seq (elab_stmt D C) k (sebind G cerr) b
+                      | Some (_, b) => elab_seq (elab_stmt D C) (elab_decltup D C) k (sebind G cerr) b
                       | None => Some ([], G)
                       end,
                       match cpanic with
-                      | Some (_, b) => elab_seq (elab_stmt D C) k (spbind G cpanic) b
+                      | Some (_, b) => elab_seq (elab_stmt D C) (elab_decltup D C) k (spbind G cpanic) b
                       | None => Some ([], G)
                       end,
                       match call with
-                      | Some b => elab_seq (elab_stmt D C) k G b
+                      | Some b => elab_seq (elab_stmt D C) (elab_decltup D C) k G b
                       | None => Some ([], G)
                       end with
                 | Some (args', _), Some ev', Some (body', _), Some (be, _), Some (bp, _),
@@ -1858,6 +2224,32 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
           | None => None
           end
       | _ => None
+      end
+  | SsDeclTup _ _ => None
+  | SsAssignTup xs src =>
+      if nodupb (somes xs) then
+        match map_opt (elab_tgt D C u G) xs with
+        | Some tgts =>
+            match src with
+            | TuList es =>
+                match elab_list D C u G es with
+                | Some rs => match assign_list C tgts rs with Some s' => Some (s', G) | None => None end
+                | None => None
+                end
+            | TuCall e =>
+                match elab_tcall D C u G e (tmp_binds 0 xs) with
+                | Some (s1, rts) =>
+                    match assign_call s1 tgts rts with Some s' => Some (s', G) | None => None end
+                | None => None
+                end
+            end
+        | None => None
+        end
+      else None
+  | SsReturnTup es =>
+      match elab_list D C u G es with
+      | Some rs => match return_list C (k_rets k) rs with Some s' => Some (s', G) | None => None end
+      | None => None
       end
   end.
 
@@ -1878,7 +2270,7 @@ Definition elab_var (c : scontract) (H : contract) (v : svar_decl) : option var_
 Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_decl :=
   match resolve_params c (sf_params f), resolve_params c (sf_rets f) with
   | Some ps, Some rs =>
-      match elab_seq (elab_stmt c H) (mkK rs false false false None) (tenv_of SMap.empty (ps ++ rs))
+      match elab_seq (elab_stmt c H) (elab_decltup c H) (mkK rs false false false None) (tenv_of SMap.empty (ps ++ rs))
               (sf_body f) with
       | Some (body, _) => Some (mkFun (sf_name f) ps rs (sf_vis f) (sf_mut f) body)
       | None => None
@@ -1889,7 +2281,7 @@ Definition elab_fun (c : scontract) (H : contract) (f : sfun_decl) : option fun_
 Definition elab_ctor (c : scontract) (H : contract) (k : sctor_decl) : option ctor_decl :=
   match resolve_params c (sk_params k) with
   | Some ps =>
-      match elab_seq (elab_stmt c H) (mkK [] false false true None) (tenv_of SMap.empty ps) (sk_body k) with
+      match elab_seq (elab_stmt c H) (elab_decltup c H) (mkK [] false false true None) (tenv_of SMap.empty ps) (sk_body k) with
       | Some (body, _) => Some (mkCtor ps body (sk_payable k))
       | None => None
       end
@@ -2016,6 +2408,12 @@ Definition inline_o (n : nat) (ds : list (ident * (sty * sexpr))) (o : option se
   | Some e => let* e' := inline_e n ds e in Some (Some e')
   end.
 
+Definition inline_t (n : nat) (ds : list (ident * (sty * sexpr))) (src : stup) : option stup :=
+  match src with
+  | TuCall e => let* e' := inline_e n ds e in Some (TuCall e')
+  | TuList es => let* es' := map_opt (inline_e n ds) es in Some (TuList es')
+  end.
+
 Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : option sstmt :=
   let ie := inline_e n ds in
   match s with
@@ -2066,6 +2464,9 @@ Fixpoint inline_s (n : nat) (ds : list (ident * (sty * sexpr))) (s : sstmt) : op
                  | None => Some None
                  end in
       Some (SsTry e0' f ev' a rets b ce cp ca)
+  | SsDeclTup dts src => let* src' := inline_t n ds src in Some (SsDeclTup dts src')
+  | SsAssignTup xs src => let* src' := inline_t n ds src in Some (SsAssignTup xs src')
+  | SsReturnTup es => let* es' := map_opt ie es in Some (SsReturnTup es')
   end.
 
 Definition inline_f (n : nat) (ds : list (ident * (sty * sexpr))) (f : sfun_decl)
@@ -2081,6 +2482,8 @@ Definition const_getter (v : svar_decl) : list sfun_decl :=
               External Pure [SsReturn (Some (SxName (sv_name v)))] []]
   | _, _ => []
   end.
+
+
 
 (** ** Modificadores (ADR 0016)
 
@@ -2098,25 +2501,6 @@ Definition const_getter (v : svar_decl) : list sfun_decl :=
     privada [#m], nunca chamada, que aplica [m] aos seus parâmetros com o
     [_] vazio. A tipagem dela verifica o corpo de [m] (F-Mod), inclusive
     R-SHADOW para os nomes dele. *)
-
-Definition digit (d : nat) : string :=
-  match d with
-  | 0%nat => "0" | 1%nat => "1" | 2%nat => "2" | 3%nat => "3" | 4%nat => "4"
-  | 5%nat => "5" | 6%nat => "6" | 7%nat => "7" | 8%nat => "8" | _ => "9"
-  end%string.
-
-Fixpoint nat_str_aux (fuel n : nat) (acc : string) : string :=
-  match fuel with
-  | O => acc
-  | S f =>
-      let acc' := String.append (digit (Nat.modulo n 10%nat)) acc in
-      match Nat.div n 10%nat with
-      | O => acc'
-      | q => nat_str_aux f q acc'
-      end
-  end.
-
-Definition nat_str (n : nat) : string := nat_str_aux (S n) n EmptyString.
 
 Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
   match e with
@@ -2143,6 +2527,9 @@ Fixpoint rn_e (r : ident -> ident) (e : sexpr) : sexpr :=
         (map (rn_e r) args)
   | SxKeccak p args => SxKeccak p (map (rn_e r) args)
   end.
+
+Definition rn_t (r : ident -> ident) (src : stup) : stup :=
+  match src with TuCall e => TuCall (rn_e r e) | TuList es => TuList (map (rn_e r) es) end.
 
 Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
   match s with
@@ -2178,6 +2565,9 @@ Fixpoint rn_s (r : ident -> ident) (s : sstmt) : sstmt :=
         (option_map (fun p => (option_map r (fst p), map (rn_s r) (snd p))) cerr)
         (option_map (fun p => (option_map r (fst p), map (rn_s r) (snd p))) cpanic)
         (option_map (map (rn_s r)) call)
+  | SsDeclTup ds src => SsDeclTup (map (option_map (fun p => (r (fst p), snd p))) ds) (rn_t r src)
+  | SsAssignTup xs src => SsAssignTup (map (option_map r) xs) (rn_t r src)
+  | SsReturnTup es => SsReturnTup (map (rn_e r) es)
   end.
 
 (** Substitui o [_] por [SsPlace inner]. *)
@@ -2211,9 +2601,20 @@ Fixpoint expand (c : scontract) (i : nat) (invs : list smod_inv) (body : list ss
                   (map (fun s => subst_ph inner (rn_s r s)) (smd_body d))]
   end.
 
+(** Parâmetros e retornos sem nome ganham nomes ocultos distintos [#p_i] e
+    [#r_i] (F13b: uma função pode ter vários retornos sem nome). *)
+Fixpoint hide_names (pre : string) (i : nat) (ps : list (ident * sty)) : list (ident * sty) :=
+  match ps with
+  | [] => []
+  | (x, t) :: ps' =>
+      (if String.eqb x EmptyString then String.append pre (nat_str i) else x, t)
+      :: hide_names pre (S i) ps'
+  end.
+
 Definition expand_f (c : scontract) (f : sfun_decl) : option sfun_decl :=
   let* b := expand c 1 (sf_mods f) (sf_body f) in
-  Some (mkSFun (sf_name f) (sf_params f) (sf_rets f) (sf_vis f) (sf_mut f) b []).
+  Some (mkSFun (sf_name f) (hide_names "#p" 0 (sf_params f)) (hide_names "#r" 0 (sf_rets f))
+          (sf_vis f) (sf_mut f) b []).
 
 (** A função privada que confere o modificador [d] isoladamente. *)
 Definition mod_check (d : smod_decl) : sfun_decl :=
@@ -2235,7 +2636,7 @@ Definition prep (c : scontract) : option scontract :=
             | Some k =>
                 let* b0 := expand c 1 (sk_mods k) (sk_body k) in
                 let* b := map_opt (inline_s n ds) b0 in
-                Some (Some (mkSCtor (sk_params k) b [] (sk_payable k)))
+                Some (Some (mkSCtor (hide_names "#p" 0 (sk_params k)) b [] (sk_payable k)))
             end in
   let* rv := opt_map (fun f => let* f0 := expand_f c f in inline_f n ds f0) (sc_receive c) in
   let* fb := opt_map (fun f => let* f0 := expand_f c f in inline_f n ds f0) (sc_fallback c) in
@@ -2506,17 +2907,110 @@ Proof.
   - intros (r & mu & H1 & H2). apply elab_exp_correct in H1. now rewrite H1.
 Qed.
 
+Lemma map_opt_correct : forall {A B} (f : A -> option B) (R : A -> B -> Prop),
+  (forall x y, f x = Some y <-> R x y) ->
+  forall l l', map_opt f l = Some l' <-> Forall2 R l l'.
+Proof.
+  intros A B f R HR l. induction l as [|x l IH]; intros l'; simpl.
+  - split; [intro; some_inv; constructor | intro H; inversion H; reflexivity].
+  - split.
+    + destruct (f x) eqn:E1; [|discriminate].
+      destruct (map_opt f l) eqn:E2; [|discriminate]. intro. some_inv.
+      constructor; [now apply HR | now apply IH].
+    + intro H. inversion H; subst. apply HR in H2. apply IH in H4. now rewrite H2, H4.
+Qed.
+
+(** Tuplas (F13b). *)
+Lemma elab_list_correct : forall D C u G es rs,
+  elab_list D C u G es = Some rs <-> Forall2 (fun e r => exists mu, elab_e D C u G e r mu) es rs.
+Proof.
+  intros D C u G. unfold elab_list. apply map_opt_correct. intros e r. split.
+  - destruct (elab_exp D C u G e) as [[r0 mu]|] eqn:E; [|discriminate]. intro. some_inv.
+    exists mu. now apply elab_exp_correct.
+  - intros [mu H]. apply elab_exp_correct in H. now rewrite H.
+Qed.
+
+Lemma elab_tgts_correct : forall D C u G xs tgts,
+  map_opt (elab_tgt D C u G) xs = Some tgts <-> Forall2 (tgt_rel D C u G) xs tgts.
+Proof.
+  intros D C u G. apply map_opt_correct. intros [x|] p; unfold elab_tgt, tgt_rel.
+  - split.
+    + destruct (elab_exp D C u G (SxName x)) as [[[z h|t lv|s_] mu]|] eqn:E; try discriminate.
+      intro. some_inv. exists mu. now apply elab_exp_correct.
+    + destruct p as [[lv t]|]; [|tauto]. intros [mu H]. apply elab_exp_correct in H. now rewrite H.
+  - split; [intro; some_inv; exact I | destruct p; [tauto | reflexivity]].
+Qed.
+
+Lemma elab_tcall_correct : forall D C u G e xs s rts,
+  elab_tcall D C u G e xs = Some (s, rts) <-> elab_tc D C u G e xs s rts.
+Proof.
+  intros D C u G e xs s rts. split.
+  - unfold elab_tcall. intro H. destruct e; try discriminate.
+    + destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef; [|discriminate].
+      destruct (elab_args (elab_exp D C u G) args (map snd (fd_params fd))) as [[args' mu]|] eqn:Ea;
+        [|discriminate].
+      some_inv. eapply ETC_Call; [exact Ef | apply elab_args_correct; exact Ea].
+    + destruct (elab_exp D C u G e) as [[[z h|t0 e0'|s_] mu0]|] eqn:E0; try discriminate.
+      destruct t0 as [| | | | | | |d| | | | | |]; try discriminate.
+      destruct (find_x X d f) as [[[ps rs] m]|] eqn:Ex; [|discriminate].
+      destruct (ext_ok C d ps rs) eqn:Ek; [|discriminate].
+      destruct (elab_args (elab_exp D C u G) args ps) as [[args' mua]|] eqn:Ea; [|discriminate].
+      apply elab_exp_correct in E0. apply elab_args_correct in Ea.
+      destruct ev as [e1|].
+      * destruct (is_payable m) eqn:Hm; [|discriminate]. destruct m; try discriminate.
+        destruct (elab_exp D C u G e1) as [[r1 mu1]|] eqn:E1; [|discriminate].
+        destruct (coerce r1 (TUint 256)) as [e1'|] eqn:Ec; [|discriminate].
+        apply elab_exp_correct in E1. some_inv. eapply ETC_ExtV; eauto.
+      * some_inv. eapply ETC_Ext; eauto.
+  - intro H. inversion H; subst; simpl.
+    + rewrite H0. apply elab_args_correct in H1. now rewrite H1.
+    + apply elab_exp_correct in H0. apply elab_args_correct in H3. now rewrite H0, H1, H2, H3.
+    + apply elab_exp_correct in H0. apply elab_exp_correct in H3. apply elab_args_correct in H5.
+      now rewrite H0, H1, H2, H5, H3, H4.
+Qed.
+
+Lemma elab_decltup_sound : forall D C k G s ss1 G1,
+  elab_decltup D C k G s = Some (ss1, G1) ->
+  exists ds src, s = SsDeclTup ds src /\ elab_dt D C (k_unck k) G ds src ss1 G1.
+Proof.
+  intros D C k G s ss1 G1 H. unfold elab_decltup in H. destruct s; try discriminate.
+  exists ds, src. split; [reflexivity|].
+  destruct (resolve_ds D ds) as [ds'|] eqn:Er; [|discriminate].
+  destruct src as [e|es].
+  - destruct (elab_tcall D C (k_unck k) G e (dbinds ds')) as [[s1 rts]|] eqn:Et; [|discriminate].
+    destruct (call_decls ds' rts) as [ss|] eqn:Ec; [|discriminate]. some_inv.
+    eapply EDT_Call; eauto. now apply elab_tcall_correct.
+  - destruct (elab_list D C (k_unck k) G es) as [rs|] eqn:El; [|discriminate].
+    destruct (decl_list C ds' rs) as [ss|] eqn:Ed; [|discriminate]. some_inv.
+    eapply EDT_List; eauto. now apply elab_list_correct.
+Qed.
+
+Lemma elab_decltup_complete : forall D C k G ds src ss1 G1,
+  elab_dt D C (k_unck k) G ds src ss1 G1 ->
+  elab_decltup D C k G (SsDeclTup ds src) = Some (ss1, G1).
+Proof.
+  intros D C k G ds src ss1 G1 H. inversion H; subst; unfold elab_decltup; rewrite H0.
+  - apply elab_list_correct in H1. now rewrite H1, H2.
+  - apply elab_tcall_correct in H1. now rewrite H1, H2.
+Qed.
+
 Lemma elab_seq_sound : forall D C ss k G ss' G',
   Forall (fun s => forall k G s' G', elab_stmt D C k G s = Some (s', G') ->
                                      elab_s D C k G s s' G') ss ->
-  elab_seq (elab_stmt D C) k G ss = Some (ss', G') -> elab_ss D C k G ss ss' G'.
+  elab_seq (elab_stmt D C) (elab_decltup D C) k G ss = Some (ss', G') -> elab_ss D C k G ss ss' G'.
 Proof.
   induction ss as [|s ss IH]; intros k G ss' G' HF H; simpl in H.
   - some_inv. constructor.
   - inversion HF; subst.
-    destruct (elab_stmt D C k G s) as [[s1 G1]|] eqn:E1; [|discriminate].
-    destruct (elab_seq (elab_stmt D C) k G1 ss) as [[ss2 G2]|] eqn:E2; [|discriminate].
-    some_inv. econstructor; eauto.
+    destruct (elab_stmt D C k G s) as [[s1 G1]|] eqn:E1.
+    + destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k G1 ss) as [[ss2 G2]|] eqn:E2;
+        [|discriminate].
+      some_inv. econstructor; eauto.
+    + destruct (elab_decltup D C k G s) as [[ss1 G1]|] eqn:E3; [|discriminate].
+      destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k G1 ss) as [[ss2 G2]|] eqn:E2;
+        [|discriminate].
+      some_inv. apply elab_decltup_sound in E3 as (ds & src & -> & Hd).
+      eapply ESS_DeclTup; eauto.
 Qed.
 
 Lemma elab_assign_sound : forall D C u G lv e s,
@@ -2551,18 +3045,18 @@ Proof.
 Qed.
 
 Lemma seq_opt : forall D C k G (o : option (list sstmt)),
-  match o with Some b => elab_seq (elab_stmt D C) k G b | None => Some ([], G) end =
-  elab_seq (elab_stmt D C) k G (sopt_body o).
+  match o with Some b => elab_seq (elab_stmt D C) (elab_decltup D C) k G b | None => Some ([], G) end =
+  elab_seq (elab_stmt D C) (elab_decltup D C) k G (sopt_body o).
 Proof. intros D C k G [b|]; reflexivity. Qed.
 
 Lemma seq_popt : forall D C k G (o : option (option ident * list sstmt)),
-  match o with Some (_, b) => elab_seq (elab_stmt D C) k (spbind G o) b | None => Some ([], G) end =
-  elab_seq (elab_stmt D C) k (spbind G o) (spbody o).
+  match o with Some (_, b) => elab_seq (elab_stmt D C) (elab_decltup D C) k (spbind G o) b | None => Some ([], G) end =
+  elab_seq (elab_stmt D C) (elab_decltup D C) k (spbind G o) (spbody o).
 Proof. intros D C k G [[x b]|]; reflexivity. Qed.
 
 Lemma seq_eopt : forall D C k G (o : option (option ident * list sstmt)),
-  match o with Some (_, b) => elab_seq (elab_stmt D C) k (sebind G o) b | None => Some ([], G) end =
-  elab_seq (elab_stmt D C) k (sebind G o) (spbody o).
+  match o with Some (_, b) => elab_seq (elab_stmt D C) (elab_decltup D C) k (sebind G o) b | None => Some ([], G) end =
+  elab_seq (elab_stmt D C) (elab_decltup D C) k (sebind G o) (spbody o).
 Proof. intros D C k G [[x b]|]; reflexivity. Qed.
 
 Lemma elab_ext_s_sound : forall D C k G e0 f ev args s' G',
@@ -2606,9 +3100,9 @@ Proof.
     destruct (elab_args (elab_exp D C (k_unck k) G) args (map snd (fd_params fd)))
       as [[args' mu]|] eqn:Ea; [|discriminate].
     some_inv. eapply ES_Call; [exact Ef | apply elab_args_correct; exact Ea].
-  - destruct (elab_seq (elab_stmt D C) k G ss) as [[ss' G1]|] eqn:E; [|discriminate].
+  - destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k G ss) as [[ss' G1]|] eqn:E; [|discriminate].
     some_inv. econstructor. eapply elab_seq_sound; eauto.
-  - destruct (elab_seq (elab_stmt D C) (set_unck k) G ss) as [[ss' G1]|] eqn:E;
+  - destruct (elab_seq (elab_stmt D C) (elab_decltup D C) (set_unck k) G ss) as [[ss' G1]|] eqn:E;
       [|discriminate].
     some_inv. econstructor. eapply elab_seq_sound; eauto.
   - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate].
@@ -2621,10 +3115,17 @@ Proof.
   - some_inv. constructor.
   - some_inv. constructor.
   - destruct e as [e|].
-    + destruct (k_rets k) as [|[y t] [|]] eqn:Er; try discriminate.
-      destruct (elab_to D C (k_unck k) G e t) eqn:E; [|discriminate]. some_inv.
-      econstructor; eauto. now apply elab_to_correct.
-    + some_inv. constructor.
+    + destruct (k_rets k) as [|[y t] [|p rest]] eqn:Er; try discriminate.
+      * destruct (elab_to D C (k_unck k) G e t) eqn:E; [|discriminate]. some_inv.
+        econstructor; eauto. now apply elab_to_correct.
+      * cbn [Nat.leb Datatypes.length] in H.
+        match type of H with context [elab_tcall ?D ?C ?u ?G ?e ?xs] =>
+          destruct (elab_tcall D C u G e xs) as [[s1 rts]|] eqn:Et; [|discriminate] end.
+        match type of H with context [return_call ?s1 ?rs ?rts] =>
+          destruct (return_call s1 rs rts) as [s0|] eqn:Ec; [|discriminate] end.
+        some_inv. apply elab_tcall_correct in Et.
+        eapply ES_ReturnCall; rewrite Er; [simpl; lia | exact Et | exact Ec].
+    + destruct (k_rets k) eqn:Er; [|discriminate]. some_inv. now constructor.
   - destruct (elab_to D C (k_unck k) G e TBool) eqn:E; [|discriminate].
     destruct (elab_msg D C (k_unck k) G m) as [m'|] eqn:Em; [|discriminate]. some_inv.
     constructor; [now apply elab_to_correct | now apply elab_msg_correct].
@@ -2672,12 +3173,12 @@ Proof.
   - destruct (resolve_params D ps) as [ps'|] eqn:Er; [|discriminate].
     destruct (elab_args (elab_exp D C (k_unck k) G) args (map snd ps')) as [[args' mu]|] eqn:Ea;
       [|discriminate].
-    destruct (elab_seq (elab_stmt D C) (kmod k) (tenv_of G ps') body) as [[body' G1]|] eqn:Eb;
+    destruct (elab_seq (elab_stmt D C) (elab_decltup D C) (kmod k) (tenv_of G ps') body) as [[body' G1]|] eqn:Eb;
       [|discriminate].
     some_inv. eapply ES_Mod; [exact Er | apply elab_args_correct; exact Ea
                              | eapply elab_seq_sound; eauto].
   - destruct (k_mod k) as [[rs c]|] eqn:Em; [|discriminate].
-    destruct (elab_seq (elab_stmt D C) (kplace rs c) G ss) as [[ss' G1]|] eqn:E; [|discriminate].
+    destruct (elab_seq (elab_stmt D C) (elab_decltup D C) (kplace rs c) G ss) as [[ss' G1]|] eqn:E; [|discriminate].
     some_inv. eapply ES_Place; [exact Em | eapply elab_seq_sound; eauto].
   - exact (proj1 (elab_ext_s_sound D C k G e0 f ev args s' G' H)).
   - destruct (elab_exp D C (k_unck k) G ea) as [[ra mua]|] eqn:E0; [|discriminate].
@@ -2726,13 +3227,13 @@ Proof.
                     else None
                 end) as [ev'|]; [eauto | discriminate]. }
     destruct Hev as [ev' Hev]. rewrite Hev in H.
-    destruct (elab_seq (elab_stmt D C) k (tenv_opt G (map fst rets) rs) body) as [[body' G1]|] eqn:Eb;
+    destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k (tenv_opt G (map fst rets) rs) body) as [[body' G1]|] eqn:Eb;
       [|discriminate].
-    destruct (elab_seq (elab_stmt D C) k (sebind G cerr) (spbody cerr)) as [[be Ge]|] eqn:Ee;
+    destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k (sebind G cerr) (spbody cerr)) as [[be Ge]|] eqn:Ee;
       [|discriminate].
-    destruct (elab_seq (elab_stmt D C) k (spbind G cpanic) (spbody cpanic)) as [[bp Gp]|] eqn:Ep;
+    destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k (spbind G cpanic) (spbody cpanic)) as [[bp Gp]|] eqn:Ep;
       [|discriminate].
-    destruct (elab_seq (elab_stmt D C) k G (sopt_body call)) as [[ba Ga]|] eqn:Eca;
+    destruct (elab_seq (elab_stmt D C) (elab_decltup D C) k G (sopt_body call)) as [[ba Ga]|] eqn:Eca;
       [|discriminate].
     injection H as <- <-.
     assert (Hb : elab_ss D C k (tenv_opt G (map fst rets) rs) body body' G1)
@@ -2752,14 +3253,83 @@ Proof.
       injection Hev as <-. apply elab_exp_sound in E1.
       eapply ES_TryV; eauto.
     + injection Hev as <-. eapply ES_Try; eauto.
+  - (* SsDeclTup: só numa sequência *) discriminate.
+  - (* SsAssignTup *)
+    destruct (nodupb (somes xs)) eqn:Hn; [|discriminate].
+    destruct (map_opt (elab_tgt D C (k_unck k) G) xs) as [tgts|] eqn:Et; [|discriminate].
+    apply elab_tgts_correct in Et. destruct src as [e|es].
+    + destruct (elab_tcall D C (k_unck k) G e (tmp_binds 0 xs)) as [[s1 rts]|] eqn:Ec;
+        [|discriminate].
+      destruct (assign_call s1 tgts rts) as [s0|] eqn:Ea; [|discriminate]. some_inv.
+      apply elab_tcall_correct in Ec. eapply ES_AssignTupC; eauto.
+    + destruct (elab_list D C (k_unck k) G es) as [rs|] eqn:El; [|discriminate].
+      destruct (assign_list C tgts rs) as [s0|] eqn:Ea; [|discriminate]. some_inv.
+      apply elab_list_correct in El. eapply ES_AssignTupL; eauto.
+  - (* SsReturnTup *)
+    destruct (elab_list D C (k_unck k) G es) as [rs|] eqn:El; [|discriminate].
+    destruct (return_list C (k_rets k) rs) as [s0|] eqn:Ea; [|discriminate]. some_inv.
+    apply elab_list_correct in El. eapply ES_ReturnTup; eauto.
+Qed.
+
+Lemma complete_assigntupL : forall D C k G xs es tgts rs s',
+  nodupb (somes xs) = true -> Forall2 (tgt_rel D C (k_unck k) G) xs tgts ->
+  Forall2 (fun e r => exists mu, elab_e D C (k_unck k) G e r mu) es rs ->
+  assign_list C tgts rs = Some s' ->
+  elab_stmt D C k G (SsAssignTup xs (TuList es)) = Some (s', G).
+Proof.
+  intros D C k G xs es tgts rs s' Hn Ht Hl Ha. simpl. rewrite Hn.
+  apply elab_tgts_correct in Ht. apply elab_list_correct in Hl. now rewrite Ht, Hl, Ha.
+Qed.
+
+Lemma complete_assigntupC : forall D C k G xs e tgts s rts s',
+  nodupb (somes xs) = true -> Forall2 (tgt_rel D C (k_unck k) G) xs tgts ->
+  elab_tc D C (k_unck k) G e (tmp_binds 0 xs) s rts ->
+  assign_call s tgts rts = Some s' ->
+  elab_stmt D C k G (SsAssignTup xs (TuCall e)) = Some (s', G).
+Proof.
+  intros D C k G xs e tgts s rts s' Hn Ht Hc Ha. simpl. rewrite Hn.
+  apply elab_tgts_correct in Ht. apply elab_tcall_correct in Hc. now rewrite Ht, Hc, Ha.
+Qed.
+
+Lemma complete_returntup : forall D C k G es rs s',
+  Forall2 (fun e r => exists mu, elab_e D C (k_unck k) G e r mu) es rs ->
+  return_list C (k_rets k) rs = Some s' ->
+  elab_stmt D C k G (SsReturnTup es) = Some (s', G).
+Proof.
+  intros D C k G es rs s' Hl Hr. simpl. apply elab_list_correct in Hl. now rewrite Hl, Hr.
+Qed.
+
+Lemma complete_returncall : forall D C k G e s rts s',
+  (2 <= List.length (k_rets k))%nat ->
+  elab_tc D C (k_unck k) G e (ret_binds (k_rets k)) s rts ->
+  return_call s (k_rets k) rts = Some s' ->
+  elab_stmt D C k G (SsReturn (Some e)) = Some (s', G).
+Proof.
+  intros D C k G e s rts s' Hl Ht Hr. apply elab_tcall_correct in Ht. simpl.
+  destruct (k_rets k) as [|[y t] [|p rest]] eqn:Er; simpl in Hl; try lia.
+  cbn [Nat.leb Datatypes.length]. rewrite Ht, Hr. reflexivity.
+Qed.
+
+Lemma complete_decltup : forall D C k G ds src ss1 G1 ss ss' G2,
+  elab_dt D C (k_unck k) G ds src ss1 G1 ->
+  elab_seq (elab_stmt D C) (elab_decltup D C) k G1 ss = Some (ss', G2) ->
+  elab_seq (elab_stmt D C) (elab_decltup D C) k G (SsDeclTup ds src :: ss) = Some (ss1 ++ ss', G2).
+Proof.
+  intros D C k G ds src ss1 G1 ss ss' G2 Hd Hs. cbn [elab_seq].
+  replace (elab_stmt D C k G (SsDeclTup ds src)) with (@None (stmt * tenv)) by reflexivity.
+  rewrite (elab_decltup_complete D C k G ds src ss1 G1 Hd), Hs. reflexivity.
 Qed.
 
 Theorem elab_stmt_complete : forall D C,
   (forall k G s s' G', elab_s D C k G s s' G' -> elab_stmt D C k G s = Some (s', G')) /\
   (forall k G ss ss' G', elab_ss D C k G ss ss' G' ->
-     elab_seq (elab_stmt D C) k G ss = Some (ss', G')).
+     elab_seq (elab_stmt D C) (elab_decltup D C) k G ss = Some (ss', G')).
 Proof.
-  intros D C. apply elab_s_mutind; intros; simpl; try unfold elab_assign; try unfold elab_opassign;
+  intros D C. apply elab_s_mutind; intros;
+    first [ eapply complete_assigntupL; eassumption | eapply complete_assigntupC; eassumption
+          | eapply complete_returntup; eassumption | eapply complete_returncall; eassumption
+          | eapply complete_decltup; eassumption | idtac ];
+    simpl; try unfold elab_assign; try unfold elab_opassign;
     try unfold elab_ext_s;
     repeat rewrite seq_opt; rewrite ?seq_popt; rewrite ?seq_eopt;
     repeat match goal with
@@ -2779,7 +3349,7 @@ Proof.
 Qed.
 
 Lemma elab_seq_correct : forall D C k G ss ss' G',
-  elab_seq (elab_stmt D C) k G ss = Some (ss', G') <-> elab_ss D C k G ss ss' G'.
+  elab_seq (elab_stmt D C) (elab_decltup D C) k G ss = Some (ss', G') <-> elab_ss D C k G ss ss' G'.
 Proof.
   split.
   - apply elab_seq_sound. clear. induction ss; constructor; auto.
@@ -2787,18 +3357,7 @@ Proof.
   - intro H. now apply (elab_stmt_complete D C).
 Qed.
 
-Lemma map_opt_correct : forall {A B} (f : A -> option B) (R : A -> B -> Prop),
-  (forall x y, f x = Some y <-> R x y) ->
-  forall l l', map_opt f l = Some l' <-> Forall2 R l l'.
-Proof.
-  intros A B f R HR l. induction l as [|x l IH]; intros l'; simpl.
-  - split; [intro; some_inv; constructor | intro H; inversion H; reflexivity].
-  - split.
-    + destruct (f x) eqn:E1; [|discriminate].
-      destruct (map_opt f l) eqn:E2; [|discriminate]. intro. some_inv.
-      constructor; [now apply HR | now apply IH].
-    + intro H. inversion H; subst. apply HR in H2. apply IH in H4. now rewrite H2, H4.
-Qed.
+
 
 Lemma elab_var_correct : forall c H v v',
   elab_var c H v = Some v' <-> elab_var_rel c H v v'.
@@ -3371,7 +3930,7 @@ Definition xtable_of (P : sprogram) : xtable := map (fun c => (sc_name c, sigs_o
 
 (** F-Interface: só assinaturas de funções [external], sem corpo e sem
     modificadores, com nomes distintos, parâmetros e retornos admissíveis em
-    memória e no máximo um retorno; nenhuma outra declaração (tipos, eventos
+    memória (desde a F13b, qualquer número de retornos); nenhuma outra declaração (tipos, eventos
     e erros em interfaces ainda não estão no fragmento). *)
 Definition iface_ok (X : xtable) (c : scontract) : bool :=
   match sc_structs c, sc_enums c, sc_vars c, sc_ctor c, sc_events c, sc_errors c, sc_mods c,
@@ -3382,8 +3941,8 @@ Definition iface_ok (X : xtable) (c : scontract) : bool :=
                            && match sf_body f with [] => true | _ => false end
                            && match sf_mods f with [] => true | _ => false end) (sc_funs c)
       && match header X c with
-         | Some H => forallb (fun fd => forallb (fun p => decl0_ok (snd p)) (fd_params fd ++ fd_rets fd)
-                                        && Nat.leb (List.length (fd_rets fd)) 1) (c_funs H)
+         | Some H => forallb (fun fd => forallb (fun p => decl0_ok (snd p)) (fd_params fd ++ fd_rets fd))
+                       (c_funs H)
          | None => false
          end
   | _, _, _, _, _, _, _, _, _ => false

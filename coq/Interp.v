@@ -367,7 +367,7 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
                 end
             end
         end
-    | SCall f args =>
+    | SCall f args xs =>
         let! r := eval_l n F rho sg args in
         match r with
         | (XRev err, sg1) => Ok (ORev err, rho, sg1)
@@ -375,7 +375,7 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
             let! c := call n F sg1 f vs in
             match c with
             | (XRev err, sg2) => Ok (ORev err, rho, sg2)
-            | (XOk _, sg2) => Ok (ONorm, rho, sg2)
+            | (XOk rets, sg2) => Ok (ONorm, bind_opt rho xs rets, sg2)
             end
         end
     | SBlock ss | SUnchecked ss =>
@@ -495,10 +495,10 @@ with exec_s (fuel : nat) (F : frame) (ys : list ident) (rho : locals) (sg : msta
         match r with
         | (o, rho', sg') => Ok (catch_ret o, SMap.restrict rho' rho, sg')
         end
-    | SExt e0 f ps rs m ev args =>
+    | SExt e0 f ps rs m ev args xs =>
         let! r := ext_c n F rho sg e0 f ps rs m ev args in
         match r with
-        | (COk _, sg1) => Ok (ONorm, rho, sg1)
+        | (COk us, sg1) => Ok (ONorm, bind_opt rho xs us, sg1)
         | (CRev err, sg1) | (CFail err, sg1) => Ok (ORev err, rho, sg1)
         end
     | SLow k ea ev =>

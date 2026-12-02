@@ -514,13 +514,19 @@ Inductive wt_stmt (P : program) (C : contract)
     (eff C e = true -> is_simple lv = true) ->
     (imm_target C lv = true -> k_ctor k = true) ->
     wt_stmt P C k G (SAssign lv e) G (mut_join (mut_join mu1 mu2) (wr kd))
-| W_Call : forall k G f args fd mu,
+(** A chamada como comando: com [xs] não vazia, um nome novo (ou nenhum) por
+    retorno (F13b, ADR 0032). *)
+| W_Call : forall k G f args xs fd mu,
     find_fun (c_funs C) f = Some fd ->
     ext_only (fd_vis fd) = false ->
     args_typed C (k_unck k) G args (map snd (fd_params fd)) mu ->
     group_ok C args = true ->
     forallb (effects_ok C) args = true ->
-    wt_stmt P C k G (SCall f args) G (mut_join mu (mut_of (fd_mut fd)))
+    (xs = [] \/ List.length xs = List.length (fd_rets fd)) ->
+    NoDup (somes xs) ->
+    Forall (fresh P C G) (somes xs) ->
+    wt_stmt P C k G (SCall f args xs) (tenv_opt G xs (map snd (fd_rets fd)))
+      (mut_join mu (mut_of (fd_mut fd)))
 | W_Block : forall k G ss G' mu,
     wt_stmts P C k G ss G' mu ->
     wt_stmt P C k G (SBlock ss) G mu
@@ -548,8 +554,12 @@ Inductive wt_stmt (P : program) (C : contract)
 | W_Continue : forall k G,
     k_loop k = true ->
     wt_stmt P C k G SContinue G MPure
+(** [return;] encerra a função com os valores correntes dos retornos. Na forma
+    anotada vale também numa função com retornos: a elaboração o produz para
+    o [return] de tupla (F13b, ADR 0032), e é ela que rejeita o [return;] do
+    programa numa função com retornos, como o solc
+    ([type/return-without-values]). *)
 | W_Return0 : forall k G,
-    k_rets k = [] ->
     wt_stmt P C k G (SReturn None) G MPure
 | W_Return : forall k G y t e mu,
     k_rets k = [(y, t)] ->
@@ -637,14 +647,16 @@ Inductive wt_stmt (P : program) (C : contract)
     wt_stmt P C k G (SPlace ss) G mu
 (** S-Do com uma chamada externa: os retornos (no máximo um) são
     descartados. *)
-| W_Ext : forall k G e0 d f ps rs m ev args mu,
+| W_Ext : forall k G e0 d f ps rs m ev args xs mu,
     args_typed C (k_unck k) G (e0 :: value_expr ev :: args) (TContract d :: TUint 256 :: ps) mu ->
     forallb decl0_ok ps = true ->
     forallb decl0_ok rs = true ->
     (ev = None \/ m = Payable) ->
-    List.length rs <= 1 ->
     effects_ok C (EExt e0 f ps rs m ev args) = true ->
-    wt_stmt P C k G (SExt e0 f ps rs m ev args) G (mut_join mu (mut_of m))
+    (xs = [] \/ List.length xs = List.length rs) ->
+    NoDup (somes xs) ->
+    Forall (fresh P C G) (somes xs) ->
+    wt_stmt P C k G (SExt e0 f ps rs m ev args xs) (tenv_opt G xs rs) (mut_join mu (mut_of m))
 (** S-Low: o destino é um [address] (um [address payable] converte); a
     chamada pode alterar o estado ([mut]); o resultado vai para [k]. *)
 | W_Low : forall k G kt ea ev mu G',
@@ -745,7 +757,7 @@ Fixpoint s_uses_value (s : stmt) : bool :=
   match s with
   | SDecl _ _ o | SReturn o => o_uses_value o
   | SAssign lv e | SOpAssign _ _ _ lv e => e_uses_value lv || e_uses_value e
-  | SCall _ args | SEmit _ args | SRevertErr _ args => existsb e_uses_value args
+  | SCall _ args _ | SEmit _ args | SRevertErr _ args => existsb e_uses_value args
   | SBlock ss | SUnchecked ss | SPlace ss => existsb s_uses_value ss
   | SIf e s1 s2 => e_uses_value e || s_uses_value s1 || s_uses_value s2
   | SWhile e s1 => e_uses_value e || s_uses_value s1
@@ -757,7 +769,7 @@ Fixpoint s_uses_value (s : stmt) : bool :=
   | SPush lv o => e_uses_value lv || o_uses_value o
   | SRequireErr e _ args => e_uses_value e || existsb e_uses_value args
   | SMod _ args body => existsb e_uses_value args || existsb s_uses_value body
-  | SExt e0 _ _ _ _ ev args =>
+  | SExt e0 _ _ _ _ ev args _ =>
       e_uses_value e0 || o_uses_value ev || existsb e_uses_value args
   | SLow _ ea ev => e_uses_value ea || e_uses_value ev
   | STry e0 _ _ _ _ ev args _ body cerr cpanic call =>
@@ -778,12 +790,11 @@ Definition fun_value_ok (fd : fun_decl) : bool :=
   (negb (is_external (fd_vis fd)) || is_payable (fd_mut fd)
    || negb (existsb s_uses_value (fd_body fd))).
 
-(** F-Fun. No M1, no máximo um retorno (sem tuplas). *)
+(** F-Fun. Desde a F13b (ADR 0032), qualquer número de retornos. *)
 Definition wt_fun (P : program) (C : contract) (fd : fun_decl) : Prop :=
   names_ok P C (fd_params fd ++ fd_rets fd) /\
   Forall (fun p => param_ty_ok (fd_vis fd) (snd p) = true) (fd_params fd) /\
   Forall (fun p => ret_ty_ok (fd_vis fd) (snd p) = true) (fd_rets fd) /\
-  List.length (fd_rets fd) <= 1 /\
   fun_value_ok fd = true /\
   exists G' mu,
     wt_stmts P C (mkK (fd_rets fd) false false false None)

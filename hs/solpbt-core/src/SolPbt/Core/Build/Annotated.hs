@@ -194,7 +194,7 @@ lv -=: e = SOpAssign BSub uint256 Chk lv e
 infix 1 +=:, -=:
 
 callS :: String -> [Expr] -> Stmt
-callS = SCall
+callS f args = SCall f args []
 
 ifS :: Expr -> [Stmt] -> [Stmt] -> Stmt
 ifS c a b = SIf c (SBlock a) (SBlock b)

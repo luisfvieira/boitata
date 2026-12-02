@@ -318,6 +318,9 @@ stmt c cl = \case
   SsContinue -> "continue;"
   SsReturn Nothing -> "return;"
   SsReturn (Just e) -> "return" <+> expr 0 e <> semi
+  SsReturnTup es -> "return" <+> tupled' (map (expr 0) es) <> semi
+  SsDeclTup ds src -> components [maybe mempty (\(x, t) -> located c t <+> str x) d | d <- ds] <+> "=" <+> tupSrc src <> semi
+  SsAssignTup xs src -> components (map (maybe mempty str) xs) <+> "=" <+> tupSrc src <> semi
   SsRequire e m -> "require" <> tupled' (expr 0 e : msg m) <> semi
   SsRevert m -> "revert" <> tupled' (msg m) <> semi
   SsAssert e -> "assert" <> parens (expr 0 e) <> semi
@@ -348,6 +351,12 @@ stmt c cl = \case
   where
     msg = maybe [] (pure . expr 0)
     tryRet (x, t) = located c t <> maybe mempty named x
+    -- Os componentes de uma desestruturação; um componente omitido fica vazio:
+    -- @(a, , c)@.
+    components ds = parens (mconcat (punctuate ", " ds))
+    tupSrc = \case
+      TuCall e -> expr 0 e
+      TuList es -> tupled' (map (expr 0) es)
 
 -- * Declarações
 

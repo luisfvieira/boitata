@@ -40,9 +40,10 @@ typecheckTests =
   , testCase "função view que escreve no storage" $
       rejects [withFun (fun "f" [] [] Public View [st "totalSupply" =: lit 1])]
         (IllTypedContract "MyTokenM1" ["f"])
-  , testCase "return sem valor numa função com retorno" $
-      rejects [withFun (fun "f" [] [("r", uint256)] Public Nonpayable [ret0])]
-        (IllTypedContract "MyTokenM1" ["f"])
+  , testCase "return sem valor numa função com retorno: aceito na forma anotada (F13b)" $
+      -- A elaboração o produz para o return de tupla e rejeita o do programa
+      -- (corpus type/return-without-values).
+      assertRight (newWorld [withFun (fun "f" [] [("r", uint256)] Public Nonpayable [ret0])])
   , testCase "R-SIMPLE-TARGET: m[k] = g() com g mutável" $
       rejects [withFuns
         [ fun "f" [] [] Public Nonpayable [st "balanceOf" ! litAddr 1 =: callE "g" []]
@@ -207,10 +208,10 @@ valueTypes = contract "ValueTypes"
   [ pureFun "quotient" [("a", i8), ("b", i8)] i8 (binT BDiv i8 (var "a") (var "b"))
   , pureFun "remainder" [("a", i8), ("b", i8)] i8 (binT BMod i8 (var "a") (var "b"))
   , pureFun "negate" [("a", i8)] i8 (neg i8 (var "a"))
-  , fun "negateUnchecked" [("a", i8)] [("", i8)] Public Pure
+  , fun "negateUnchecked" [("a", i8)] [("#r0", i8)] Public Pure
       [SUnchecked [ret (unchecked' (neg i8 (var "a")))]]
   , pureFun "power" [("b", uint8), ("e", uint8)] uint8 (binT BExp uint8 (var "b") (var "e"))
-  , fun "powerUnchecked" [("b", i8), ("e", uint256)] [("", i8)] Public Pure
+  , fun "powerUnchecked" [("b", i8), ("e", uint256)] [("#r0", i8)] Public Pure
       [SUnchecked [ret (unchecked' (binT BExp i8 (var "b") (var "e")))]]
   , pureFun "shiftLeft" [("a", i16), ("n", uint8)] i16 (binT BShl i16 (var "a") (var "n"))
   , pureFun "shiftRight" [("a", i16), ("n", uint8)] i16 (binT BShr i16 (var "a") (var "n"))
@@ -236,5 +237,6 @@ valueTypes = contract "ValueTypes"
     i16 = intN 16
     b1 = bytesN 1
     b2 = bytesN 2
-    -- Função pública pura com um retorno sem nome: @return e@.
-    pureFun f ps t e = fun f ps [("", t)] Public Pure [ret e]
+    -- Função pública pura com um retorno sem nome (nome oculto @#r0@, F13b):
+    -- @return e@.
+    pureFun f ps t e = fun f ps [("#r0", t)] Public Pure [ret e]

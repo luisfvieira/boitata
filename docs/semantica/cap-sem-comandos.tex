@@ -56,9 +56,18 @@ lugar, e a gravação em modo estático, depois da operação.
 \noindent S-Decl0 cobre declarações sem inicializador: tipos valor recebem o padrão, e tipos em
 memory recebem um objeto novo zerado [Memory: \texttt{test\_defaults}]. Ponteiros de storage
 sempre têm inicializador (\rref{R-STORAGE-INIT}). $\sx{asgtup}$ é como S-DeclTup, mas grava
-cada componente com $\mathsf{grava}$ no lugar $\sx{var}(x_i)$ ou $\sx{st}(s_i, \cdot)$, da
-esquerda para a direita. Os alvos são nomes distintos (\rref{R-TUPLE}), então a ordem não
-importa.
+cada componente com $\mathsf{grava}$ no lugar $\sx{var}(x_i)$ ou $\sx{st}(s_i, \cdot)$. Os
+componentes de uma tupla são avaliados da esquerda para a direita
+[Tuples: \texttt{test\_tupleComponentsLeftToRight}], todos antes de qualquer gravação, de modo
+que \texttt{(x, y) = (y, x)} troca os valores [Tuples: \texttt{test\_tupleSwapValues}], e um
+componente omitido também é avaliado [Tuples: \texttt{test\_tupleOmittedEvaluated}]. O
+\texttt{solc} grava da direita para a esquerda, e uma origem em storage de tipo referência é lida
+na gravação [Tuples: \texttt{test\_tupleStorageRightToLeft}]. Como os alvos são nomes distintos
+(\rref{R-TUPLE}) e os componentes de uma tupla à direita de uma atribuição são de tipo valor
+(\rref{R-TUPLE-REF}), a ordem das gravações não importa. Na declaração, os retornos de uma chamada
+convertem para os tipos declarados [Tuples: \texttt{test\_tupleDeclConversion}]. O
+$\kwm{return}$ de uma tupla avalia todos os componentes antes de gravar os retornos
+[Tuples: \texttt{test\_tupleReturnBeforeWrite}].
 
 \begin{mathpar}
 \inferrule*[right=S-Del]{\Phi \vdash \langle \mathit{lv}{:}\pi \mid \rho, \Sigma \rangle \Downarrow_{\mathsf{L}} \langle \lambda \mid \Sigma_1 \rangle \\ (\rho', \Sigma_2) = \mathsf{apaga}(\lambda, \pi, \rho, \Sigma_1)}{\Phi; \Psi \vdash \langle \sx{delete}\ \mathit{lv} \mid \rho, \Sigma \rangle \Downarrow \langle \sx{norm} \mid \rho', \Sigma_2 \rangle}

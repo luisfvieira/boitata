@@ -36,9 +36,11 @@ de execução.
   R-CONST-EVAL: ADR 0024; `keccak256` sobre a codificação ABI de tipos valor, com o
   Keccak-256 em `coq/Keccak.v`: ADR 0026; atribuição composta com o lado direito antes do
   lugar, `SOpAssign`: ADR 0027; `string`, tipo valor imutável na forma anotada, com
-  R-STRING-STORAGE: ADR 0031, F13a).
+  R-STRING-STORAGE: ADR 0031, F13a; tuplas, com `SCall`/`SExt` ligando os retornos a locais
+  novas e a desestruturação escrita pela elaboração com locais ocultas, e R-TUPLE-REF:
+  ADR 0032, F13b).
   O restante do MiniSol
-  entra em incrementos (F13: tuplas, declarações de nível de arquivo, tamanho de array por
+  entra em incrementos (F13: declarações de nível de arquivo, tamanho de array por
   constante; `docs/PLANO.md`); cada incremento estende também `Surface.v` e
   `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
 - Programas Haskell novos são escritos na EDSL tipada (`SolPbt.EDSL`, ADR 0020), que gera a

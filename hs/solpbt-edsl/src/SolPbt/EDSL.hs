@@ -185,6 +185,7 @@ module SolPbt.EDSL
   , block
   , ret
   , ret_
+  , rets
   , require
   , requireS
   , require_
@@ -207,6 +208,16 @@ module SolPbt.EDSL
   , extV_
   , extAs
   , extVAs
+    -- * Tuplas (F13b, ADR 0032)
+  , callTup
+  , extTup
+  , Skip (..)
+  , TupSrc
+  , fromCall
+  , fromExt
+  , tupleOf
+  , assignTup
+  , TupleComps
   , CallValue (..)
   , lowCall_
   , lowCallAs

@@ -4,7 +4,9 @@
 -- escapes em strings, ponteiros de storage, arrays em memória, @unchecked@,
 -- @while@ com @break@ e @continue@, constantes, precedência e @string@
 -- (variáveis, chave de mapeamento, literal em @bytesM@, mensagem e
--- @catch Error@ com nome, ADR 0031). O golden é
+-- @catch Error@ com nome, ADR 0031) e tuplas (desestruturação de chamadas
+-- internas e externas e de tuplas, componentes omitidos e @return@ de tupla,
+-- ADR 0032). O golden é
 -- @test/golden/Showcase.sol@; o programa passa na elaboração extraída.
 module Showcase (showcase) where
 
@@ -31,7 +33,8 @@ fun f ps rs vis mu ss = MkSFun f ps rs vis mu ss []
 
 runner :: Scontract
 runner = MkSContract "IRunner" [] [] []
-  [fun "run" [("v", u256)] [("out", u256)] External Payable []]
+  [ fun "run" [("v", u256)] [("out", u256)] External Payable []
+  , fun "pair" [] [("", u256), ("", SyBool)] External View [] ]
   Nothing [] [] [] True Nothing Nothing
 
 showcaseC :: Scontract
@@ -112,6 +115,17 @@ showcaseC = MkSContract "Showcase"
           (Just (Just "code", [SsRequireErr (bin BNe (v "code") (n 0)) "Bad" [v "code"]]))
           (Just [])
       , SsExt (v "r") "run" Nothing [SxBalance (SxEnv EvThis)]
+      ]
+  , fun "minmax" [("x", u256), ("y", u256)] [("", u256), ("", u256)] Internal Pure
+      [ SsIf (bin BLt (v "x") (v "y")) (SsReturnTup [v "x", v "y"]) (SsBlock [])
+      , SsReturnTup [v "y", v "x"]
+      ]
+  , fun "tuples" [("r", SyNamed "IRunner")] [("lo", u256), ("ok", SyBool)] Public View
+      [ SsDeclTup [Just ("a", u256), Nothing] (TuCall (SxCall "minmax" [n 3, n 1]))
+      , SsDeclTup [Just ("b", u8), Just ("c", u256)] (TuList [n 7, v "a"])
+      , SsAssignTup [Just "lo", Just "ok"] (TuCall (SxExt (v "r") "pair" Nothing []))
+      , SsAssignTup [Just "a", Nothing, Just "c"] (TuList [v "c", SxConv u256 (v "b"), v "a"])
+      , SsReturnTup [bin BAdd (v "a") (v "lo"), v "ok"]
       ]
   ]
   (Just (MkSCtor [] [SsAssign (v "owner") (SxEnv EvSender)] [] True))

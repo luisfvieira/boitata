@@ -55,11 +55,16 @@
       expressões, e a cláusula [catch Error(string memory x)] pode ligar
       [x].
 
+    - tuplas (F13b, ADR 0032): a declaração e a atribuição com
+      desestruturação ([SsDeclTup], [SsAssignTup]) e o [return] de tupla
+      ([SsReturnTup]); o lado direito é uma chamada ou uma tupla ([stup]).
+
     O fragmento é o da forma anotada (M1, os incrementos 1, 3a, 3b, 3c, 4, 5,
-    6, 7, 8a e 8b da F3b, a F11a e a F13a).
+    6, 7, 8a e 8b da F3b, a F11a, a F13a e a F13b).
     Fica de fora [b.length] de [bytesM], que a forma anotada não representa
     (o solc avalia [b]). Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
-    parser. Retornos sem nome usam o nome vazio, como na forma anotada. *)
+    parser. Parâmetros e retornos sem nome usam o nome vazio; a elaboração
+    lhes dá nomes ocultos. *)
 
 From Stdlib Require Import ZArith String List.
 From SolPbt Require Import Syntax.
@@ -119,6 +124,12 @@ Inductive sexpr : Type :=
 
 (** ** Comandos *)
 
+(** O lado direito de uma desestruturação (F13b, ADR 0032): uma chamada
+    (interna ou externa) com vários retornos, ou uma tupla [(e1, ..., en)]. *)
+Inductive stup : Type :=
+| TuCall (e : sexpr)
+| TuList (es : list sexpr).
+
 Inductive sstmt : Type :=
 | SsDecl (t : sty) (x : ident) (init : option sexpr)
 | SsAssign (lv e : sexpr)
@@ -153,8 +164,17 @@ Inductive sstmt : Type :=
 | SsTry (e0 : sexpr) (f : ident) (ev : option sexpr) (args : list sexpr)
     (rets : list (option ident * sty)) (body : list sstmt)
     (cerr : option (option ident * list sstmt))
-    (cpanic : option (option ident * list sstmt)) (call : option (list sstmt)).
+    (cpanic : option (option ident * list sstmt)) (call : option (list sstmt))
     (** [try] com [returns], cláusulas [Error], [Panic] e geral *)
+| SsDeclTup (ds : list (option (ident * sty))) (src : stup)
+    (** [(T1 x1, , T3 x3) = src]: declaração com desestruturação; [None] é um
+        componente omitido (F13b) *)
+| SsAssignTup (xs : list (option ident)) (src : stup)
+    (** [(x1, , x3) = src]: atribuição com desestruturação; os alvos são nomes
+        distintos de variáveis (R-TUPLE) *)
+| SsReturnTup (es : list sexpr).
+    (** [return (e1, ..., en)]; [return f()] com vários retornos é
+        [SsReturn] *)
 
 (** ** Declarações *)
 
@@ -353,6 +373,9 @@ Section SstmtInd.
     (forall x b, cpanic = Some (x, b) -> Forall P b) ->
     (forall b, call = Some b -> Forall P b) ->
     P (SsTry e0 f ev args rets body cerr cpanic call).
+  Hypothesis HDeclTup : forall ds src, P (SsDeclTup ds src).
+  Hypothesis HAssignTup : forall xs src, P (SsAssignTup xs src).
+  Hypothesis HReturnTup : forall es, P (SsReturnTup es).
 
   Fixpoint sstmt_ind' (s : sstmt) : P s :=
     let fix go (l : list sstmt) : Forall P l :=
@@ -405,5 +428,8 @@ Section SstmtInd.
                                    | eq_refl => go b0 end
            | None => fun b H => match H with end
            end)
+    | SsDeclTup ds src => HDeclTup ds src
+    | SsAssignTup xs src => HAssignTup xs src
+    | SsReturnTup es => HReturnTup es
     end.
 End SstmtInd.

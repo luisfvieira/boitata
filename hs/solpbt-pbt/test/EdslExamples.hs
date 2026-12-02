@@ -21,6 +21,7 @@ import SolPbt.EDSL.Examples.FeeVault (feeVault)
 import SolPbt.EDSL.Examples.Ledger (ledger)
 import SolPbt.EDSL.Examples.MyToken (myTokenM1, myTokenM1SelfTransfer, myTokenM1Unchecked)
 import SolPbt.EDSL.Examples.Payroll (payroll)
+import qualified SolPbt.EDSL.Examples.Pool as Pool
 import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import SolPbt.EDSL.Examples.Registry (registry)
 import SolPbt.EDSL.Examples.Timelock (timelock)
@@ -88,6 +89,11 @@ examples =
       (p, w1) <- dep alice "Profiles" [] w0
       (pr, w2) <- dep alice "Prober" [address p] w1
       pure ([p, pr], w2)
+  , Example "Pool" B.poolSource Pool.poolProgram $ \w0 -> do
+      (p, w1) <- dep alice "Pool" [] w0
+      (r, w2) <- dep alice "Router" [address p] w1
+      (t, w3) <- dep alice "PoolTest" [address p] w2
+      pure ([p, r, t], w3)
   ]
 
 -- | O mundo inicial: os atores com ether e os contratos implantados.
