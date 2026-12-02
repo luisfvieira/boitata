@@ -29,6 +29,7 @@ module SolPbt.Core.Interp
   , E.Program
     -- * Sintaxe concreta e elaboração (@coq/Surface.v@, @coq/Elab.v@)
   , E.Sty (..)
+  , E.Slen (..)
   , E.Sexpr (..)
   , E.Stup (..)
   , E.Sstmt (..)
@@ -160,6 +161,8 @@ deriving instance Eq E.Error_decl
 deriving instance Show E.Error_decl
 deriving instance Eq E.Contract
 deriving instance Show E.Contract
+deriving instance Eq E.Slen
+deriving instance Show E.Slen
 deriving instance Eq E.Sty
 deriving instance Show E.Sty
 deriving instance Eq E.Sstruct_decl

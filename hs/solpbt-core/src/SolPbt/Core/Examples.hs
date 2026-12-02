@@ -51,6 +51,7 @@ module SolPbt.Core.Examples
   , profilesSource
   , poolSource
   , marketSource
+  , ringSource
   ) where
 
 import SolPbt.Core.Build
@@ -1003,3 +1004,60 @@ marketSource =
   where
     u64 = uintN 64
     offer = named "Offer"
+
+-- | @examples/Ring.sol@ (F13d, ADR 0034): tamanhos de array dados por
+-- constantes, @tag.length@ de um @bytes4@ e o resultado de uma chamada de
+-- baixo nível numa variável de estado.
+ringSource :: Sprogram
+ringSource =
+  programOf
+  [ withEvents [] [customError "Empty" []]
+    $ contractT "Ring"
+      [struct "Window" [("values", arrayLen u64 (LName "SIZE")), ("count", uint8)]] []
+      [ constant Internal uint256 "SIZE" (lit 4)
+      , constant Internal uint256 "HISTORY" (mul (var "SIZE") (lit 2))
+      , stateVar Internal (named "Window") "window" Nothing
+      , stateVar Public (arrayLen u64 (LName "HISTORY")) "history" Nothing
+      , stateVar Public uint256 "pushes" Nothing
+      , stateVar Public addressT "watcher" Nothing
+      , stateVar Public boolT "notified" Nothing
+      , stateVar Public (bytesN 4) "tag" (Just (hex 8 0x52494e47))
+      ]
+      [ fun "push" [("v", u64)] [] External Nonpayable
+          [ values ! modE (st "pushes") (var "SIZE") =: var "v"
+          , st "history" ! modE (st "pushes") (var "HISTORY") =: var "v"
+          , ifThen (lt (conv uint256 count) (var "SIZE")) [count +=: lit 1]
+          , st "pushes" +=: lit 1
+          , lowCall (LtSet "notified") (st "watcher") Nothing
+          ]
+      , fun "count" [] [("c", uint8)] External View [var "c" =: count]
+      , fun "sum" [] [("s", uint256)] Public View
+          [ decl uint256 "i" (lit 0)
+          , while (lt (var "i") (conv uint256 count))
+              [var "s" +=: values ! var "i", var "i" +=: lit 1]
+          ]
+      , fun "average" [] [("a", uint256)] External View
+          [ ifThen (eq count (lit 0)) [revertE "Empty" []]
+          , var "a" =: divE (callE "sum" []) (conv uint256 count)
+          ]
+      , fun "snapshot" [] [("s", memory (arrayLen u64 (LName "SIZE")))] External View
+          [var "s" =: values]
+      , fun "tagWidth" [] [("w", uint8)] External View [var "w" =: lengthE (st "tag")]
+      ]
+      (Just (ctor [("w", addressT)] [st "watcher" =: var "w"]))
+  , withFallback False [st "pings" +=: lit 1]
+      (contract "Watcher" [stateVar Public uint256 "pings" Nothing] [] Nothing)
+  , contract "RingTest"
+      [stateVar Public (named "Ring") "ring" Nothing]
+      [ fun "invariant_countFollowsPushes" [] [("r", boolT)] External View
+          [ decl uint256 "p" (extCall (st "ring") "pushes" [])
+          , decl uint256 "c" (conv uint256 (extCall (st "ring") "count" []))
+          , ret (eq (var "c") (cond (lt (var "p") (lit 4)) (var "p") (lit 4)))
+          ]
+      ]
+      (Just (ctor [("r", named "Ring")] [st "ring" =: var "r"]))
+  ]
+  where
+    u64 = uintN 64
+    count = field (st "window") "count"
+    values = field (st "window") "values"

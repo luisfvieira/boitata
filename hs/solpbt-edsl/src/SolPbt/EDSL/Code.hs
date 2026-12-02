@@ -79,6 +79,7 @@ module SolPbt.EDSL.Code
   , lowCall_
   , lowCallAs
   , lowCallInto
+  , lowCallIntoState
   , Catches
   , catchError
   , catchErrorAs
@@ -654,6 +655,18 @@ lowCallInto okVar target v = do
   x <- case okVar of
     EVar x -> pure x
     _ -> liftEr (erErr "lowCallInto: o destino não é uma local")
+  (st, sv) <- lowParts target v
+  emitStmt (SsLow (LtSet x) st sv)
+
+-- | @(s, ) = a.call{value: v}("");@ com uma variável de estado @bool@ (F13d,
+-- ADR 0034): o resultado é gravado depois da chamada. Um caminho (elemento
+-- de mapeamento, campo) não é um alvo: erro residual da montagem.
+lowCallIntoState :: LowOk s a e0 ev => Exp (CtrS s) ViewE 'LStore Bool -> Exp (CtrS s) e0 l0 a
+                 -> CallValue (CtrS s) ev -> Code s ()
+lowCallIntoState okVar target v = do
+  x <- case okVar of
+    EState x -> pure x
+    _ -> liftEr (erErr "lowCallIntoState: o destino não é uma variável de estado")
   (st, sv) <- lowParts target v
   emitStmt (SsLow (LtSet x) st sv)
 

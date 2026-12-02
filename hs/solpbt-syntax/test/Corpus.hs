@@ -36,10 +36,7 @@ data Expect = EOk | EType | ECode T.Text
 -- como pendentes, ou, quando só o tipo revela o recurso (@b.length@ de um
 -- @bytesM@), a elaboração os rejeita com uma dica que o nomeia.
 pendingCases :: [(FilePath, T.Text)]
-pendingCases =
-  [ ("accept/04-fixed-bytes.sol", "`bytesM`")
-  , ("type/array-length-too-large.sol", "array lengths")
-  ]
+pendingCases = []
 
 -- | Restrições e recursos que só o parser confere (a elaboração não os vê).
 parserCodes :: [T.Text]

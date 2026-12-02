@@ -130,7 +130,12 @@ contrato $C$ passam a se chamar $C.S$, os de nível de arquivo ficam com o nome 
 outro contrato ou interface entram como $D.S$. Assim um tipo tem o mesmo nome anotado em todo o
 programa, e structs e enums passam de um contrato a outro nas chamadas externas. Os eventos e os
 erros de outro contrato entram como $D.E$; a assinatura ABI de um erro usa o nome simples
-(\texttt{base\_name}) [FileLevel: \texttt{test\_qualifiedErrorSelector}].
+(\texttt{base\_name}) [FileLevel: \texttt{test\_qualifiedErrorSelector}]. A F13d (ADR~0034)
+completou o MiniSol no núcleo. Um tamanho de array dado por uma expressão constante é avaliado
+pela mesma elaboração que dá os nomes canônicos. $e.\sx{length}$ de $\tbytes{M}$ é escrito na
+forma anotada como $(e = 0)\ ?\ M : M$, que avalia $e$ uma vez, como E-Len
+[Arithmetic: \texttt{test\_bytesLengthEvaluatesOperand}]. O resultado de uma chamada de baixo
+nível numa variável de estado passa por uma local oculta, gravada depois da chamada.
 
 \begin{center}
 \small

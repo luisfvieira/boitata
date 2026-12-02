@@ -86,6 +86,10 @@ Definition find_struct (c : scontract) (x : ident) : option sstruct_decl :=
 Definition find_enum (c : scontract) (x : ident) : option senum_decl :=
   find (fun d => String.eqb (en_name d) x) (sc_enums c).
 
+(** O tamanho de um array fixo: de 1 a [2^256 - 1] ([type/array-length-zero],
+    [type/array-length-too-large]). *)
+Definition len_ok (n : Z) : bool := (1 <=? n) && (n <? 2 ^ 256).
+
 Fixpoint resolve_f (fuel : nat) (c : scontract) (t : sty) {struct fuel} : option ty :=
   match fuel with
   | O => None
@@ -101,7 +105,10 @@ Fixpoint resolve_f (fuel : nat) (c : scontract) (t : sty) {struct fuel} : option
          | SyMapping SyAddrPay _ => None   (** a gramática não aceita a chave [address payable] *)
          | SyMapping k v =>
              match go k, go v with Some k', Some v' => Some (TMapping k' v') | _, _ => None end
-         | SyArray t1 n => match go t1 with Some t' => Some (TArray t' n) | None => None end
+         | SyArray t1 n =>
+             if len_ok n then match go t1 with Some t' => Some (TArray t' n) | None => None end
+             else None
+         | SyArrayC _ _ => None   (** [scope_c] avalia o tamanho antes (F13d) *)
          | SyDArray t1 => match go t1 with Some t' => Some (TDArray t') | None => None end
          | SyMem _ => None
          | SyString => Some TString
@@ -682,6 +689,11 @@ Definition karg (packed : bool) (r : eres) : option (ty * expr) :=
   | RStr _ => None
   end.
 
+(** [b.length] de [bytesM]: [(b == 0) ? M : M] (F13d). *)
+Definition bytes_len (u : bool) (m : Z) (e1 : expr) : expr :=
+  ECond (EBin BEq (TBytes m) (mode_of u) e1 (ELit (TBytes m) (VInt 0)))
+        (ELit (TUint 8) (VInt m)) (ELit (TUint 8) (VInt m)).
+
 (** ** Relação de elaboração de expressões: [elab_e D C unck Γ e r μ]
 
     [C] dá os tipos das variáveis de estado e as assinaturas das funções; na
@@ -783,6 +795,14 @@ Inductive elab_e (D : scontract) (C : contract) (u : bool) (G : tenv) : sexpr ->
     field_of D s "length"%string = Some i ->
     field_ty t i = Some ft ->
     elab_e D C u G (SxLength e) (RExp ft (EField e1 i)) (mut_join mu (loc_mut t))
+(** [b.length] de [bytesM] (F13d, ADR 0034): o solc avalia [b], com os
+    efeitos e os reverts dele [Arithmetic: test_bytesLengthEvaluatesOperand], e dá [M]. A
+    forma anotada não tem uma expressão para isso: [bytes_len] avalia [b] uma
+    vez numa comparação que não falha e dá [M] nos dois ramos. *)
+| EL_LengthBytes : forall e m e1 mu,
+    elab_e D C u G e (RExp (TBytes m) e1) mu ->
+    valid_bytes m = true ->
+    elab_e D C u G (SxLength e) (RExp (TUint 8) (bytes_len u m e1)) mu
 | EL_Call : forall f args fd y t args' mu,
     find_fun (c_funs C) f = Some fd ->
     ext_only (fd_vis fd) = false ->
@@ -911,6 +931,20 @@ Definition elab_msg_rel (D : scontract) (C : contract) (u : bool) (G : tenv) (m 
 (** Chamada de baixo nível e [try] (ADR 0019). *)
 Definition lt_env (G : tenv) (k : ltarget) : tenv :=
   match k with LtDecl x => SMap.set G x TBool | _ => G end.
+
+(** A chamada de baixo nível anotada. Com [(x, ) = a.call(...)] e [x] uma
+    variável de estado (F13d, ADR 0034), o resultado vai para uma local
+    oculta, gravada em [x] depois da chamada, como no solc [Calls:
+    test_lowLevelStateTarget]. *)
+Definition low_stmt (G : tenv) (k : ltarget) (ea ev : expr) : stmt :=
+  match k with
+  | LtSet x =>
+      match SMap.get G x with
+      | Some _ => SLow k ea ev
+      | None => SBlock [SLow (LtDecl "#ok"%string) ea ev; SAssign (EState x) (EVar "#ok"%string)]
+      end
+  | _ => SLow k ea ev
+  end.
 
 Fixpoint tys_eqb (l1 l2 : list ty) : bool :=
   match l1, l2 with
@@ -1312,13 +1346,13 @@ Inductive elab_s (D : scontract) (C : contract) : kctx -> tenv -> sstmt -> stmt 
 | ES_Low : forall k G kt ea ra mua ea',
     elab_e D C (k_unck k) G ea ra mua ->
     coerce ra TAddress = Some ea' ->
-    elab_s D C k G (SsLow kt ea None) (SLow kt ea' (ELit (TUint 256) (VInt 0))) (lt_env G kt)
+    elab_s D C k G (SsLow kt ea None) (low_stmt G kt ea' (ELit (TUint 256) (VInt 0))) (lt_env G kt)
 | ES_LowV : forall k G kt ea ra mua ea' e1 r1 mu1 e1',
     elab_e D C (k_unck k) G ea ra mua ->
     coerce ra TAddress = Some ea' ->
     elab_e D C (k_unck k) G e1 r1 mu1 ->
     coerce r1 (TUint 256) = Some e1' ->
-    elab_s D C k G (SsLow kt ea (Some e1)) (SLow kt ea' e1') (lt_env G kt)
+    elab_s D C k G (SsLow kt ea (Some e1)) (low_stmt G kt ea' e1') (lt_env G kt)
 | ES_Try : forall k G e0 f args rets body cerr cpanic call d e0' mu0 ps rs m args' mua
     body' G1 be Ge bp Gp ba Ga,
     elab_e D C (k_unck k) G e0 (RExp (TContract d) e0') mu0 ->
@@ -1712,7 +1746,16 @@ Fixpoint elab_exp (D : scontract) (C : contract) (u : bool) (G : tenv) (e : sexp
       | Some (RExp t e1', mu) =>
           match elem_ty t with
           | Some _ => Some (RExp (TUint 256) (ELength e1'), mut_join mu (loc_mut t))
-          | None => elab_field D t e1' mu "length"%string
+          | None =>
+              match elab_field D t e1' mu "length"%string with
+              | Some r => Some r
+              | None =>
+                  match t with
+                  | TBytes m =>
+                      if valid_bytes m then Some (RExp (TUint 8) (bytes_len u m e1'), mu) else None
+                  | _ => None
+                  end
+              end
           end
       | _ => None
       end
@@ -2156,12 +2199,12 @@ Fixpoint elab_stmt (D : scontract) (C : contract) (k : kctx) (G : tenv) (s : sst
           match coerce ra TAddress with
           | Some ea' =>
               match ev with
-              | None => Some (SLow kt ea' (ELit (TUint 256) (VInt 0)), lt_env G kt)
+              | None => Some (low_stmt G kt ea' (ELit (TUint 256) (VInt 0)), lt_env G kt)
               | Some e1 =>
                   match elab_exp D C u G e1 with
                   | Some (r1, _) =>
                       match coerce r1 (TUint 256) with
-                      | Some e1' => Some (SLow kt ea' e1', lt_env G kt)
+                      | Some e1' => Some (low_stmt G kt ea' e1', lt_env G kt)
                       | None => None
                       end
                   | None => None
@@ -2778,10 +2821,15 @@ Proof.
   - destruct (elab_enum D en v) eqn:E; [|discriminate]. some_inv. now constructor.
   - destruct (elab_exp D C u G e) as [[[z h|t e1'|s0] mu]|] eqn:E1; try discriminate.
     destruct (elem_ty t) as [et|] eqn:Ee; [some_inv; econstructor; eauto|].
-    unfold elab_field in H. destruct (struct_name t) as [s|] eqn:Es; [|discriminate].
-    destruct (field_of D s "length"%string) as [i|] eqn:Ei; [|discriminate].
-    destruct (field_ty t i) as [ft|] eqn:Ef; [|discriminate].
-    some_inv. eapply EL_LengthField; eauto.
+    destruct (elab_field D t e1' mu "length"%string) as [rf|] eqn:Ef0.
+    + unfold elab_field in Ef0. destruct (struct_name t) as [s|] eqn:Es; [|discriminate].
+      destruct (field_of D s "length"%string) as [i|] eqn:Ei; [|discriminate].
+      destruct (field_ty t i) as [ft|] eqn:Ef; [|discriminate].
+      some_inv. eapply EL_LengthField; eauto.
+    + destruct t; try discriminate.
+      match type of H with context [valid_bytes ?x] => destruct (valid_bytes x) eqn:Hv end;
+        [|discriminate].
+      some_inv. eapply EL_LengthBytes; eauto.
   - destruct (find_fun (c_funs C) f) as [fd|] eqn:Ef.
     + destruct (ext_only (fd_vis fd)) eqn:Ex; [discriminate|].
       destruct (fd_rets fd) as [|[y t] [|]] eqn:Er; try discriminate.
@@ -3799,6 +3847,23 @@ Proof.
   - eapply elab_enum_typed; eauto.
   - simpl in H. eapply T_Length; eauto.
   - simpl in H. eapply T_Field; eauto.
+  - (* EL_LengthBytes: [(b == 0) ? M : M] *)
+    simpl in H. unfold bytes_len.
+    match goal with Hv : valid_bytes ?m = true |- _ =>
+      unfold valid_bytes in Hv; apply andb_true_iff in Hv as [Hv1 Hv2];
+      apply Z.leb_le in Hv1; apply Z.leb_le in Hv2 end.
+    assert (Hw : wf_vty (TBytes m) = true)
+      by (unfold wf_vty; simpl; unfold valid_bytes; rewrite andb_true_iff, !Z.leb_le; lia).
+    replace mu with (mut_join (mut_join (mut_join mu MPure) MPure) MPure) by (destruct mu; reflexivity).
+    apply T_Cond; [reflexivity | | |].
+    + apply T_Bin with (t2 := TBytes m); [| exact Hw | exact Hw | exact H |].
+      * simpl. rewrite Z.eqb_refl. reflexivity.
+      * apply T_Lit; [exact Hw|]. cbn [vtype_ok fits bits]. unfold fits_uint.
+        rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. split; [lia|]. apply Z.pow_pos_nonneg; lia.
+    + apply T_Lit; [reflexivity|]. simpl. unfold fits_uint.
+      rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. split; [lia|]. simpl. lia.
+    + apply T_Lit; [reflexivity|]. simpl. unfold fits_uint.
+      rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. split; [lia|]. simpl. lia.
   - econstructor; eauto.
   - constructor; auto.
   - constructor; auto. eapply coerce_typed; eauto.
@@ -3927,15 +3992,41 @@ Definition ext_sigs (H : contract) : list xsig :=
 
 Definition qual (d x : ident) : ident := String.append d (String.append "." x).
 
+(** ** Tamanhos de array dados por constantes (F13d, ADR 0034)
+
+    [scope_c] também avalia os tamanhos [SyArrayC t l]: as constantes do
+    contrato são substituídas e a expressão é avaliada como as partes de uma
+    divisão ([seval], R-CONST-EVAL). O tamanho é inteiro, de 1 a
+    [2^256 - 1]. Uma conversão, um [?:] ou um nome que não é constante não
+    tem valor nessa avaliação, e um resultado intermediário que não cabe no
+    seu tipo é um erro, como no solc ([type/array-length-*]). Um tamanho sem
+    valor fica como [SyArrayC], que [resolve] rejeita. *)
+Fixpoint slen_e (l : slen) : sexpr :=
+  match l with
+  | LNum z => SxNum z
+  | LHex z d => SxHex z d
+  | LName x => SxName x
+  | LUn op l1 => SxUn op (slen_e l1)
+  | LBin op l1 l2 => SxBin op (slen_e l1) (slen_e l2)
+  end.
+
+Definition len_in (ds : list (ident * (sty * sexpr))) (l : slen) : option Z :=
+  match inline_e (S (List.length ds)) ds (slen_e l) with
+  | Some e => match seval e with CVal z _ => if len_ok z then Some z else None | _ => None end
+  | None => None
+  end.
+
 Section Qualify.
 Variable r : ident -> ident.     (** structs e enums *)
 Variable re : ident -> ident.    (** eventos e erros *)
+Variable rl : slen -> option Z.  (** tamanhos de array *)
 
 Fixpoint q_ty (t : sty) : sty :=
   match t with
   | SyMapping k v => SyMapping (q_ty k) (q_ty v)
   | SyNamed x => SyNamed (r x)
   | SyArray t1 n => SyArray (q_ty t1) n
+  | SyArrayC t1 l => match rl l with Some n => SyArray (q_ty t1) n | None => SyArrayC (q_ty t1) l end
   | SyDArray t1 => SyDArray (q_ty t1)
   | SyMem t1 => SyMem (q_ty t1)
   | _ => t
@@ -4033,41 +4124,53 @@ Definition own_ev (c : scontract) (x : ident) : ident :=
   | None => x
   end.
 
+(** Os tamanhos de array com as constantes do contrato [c]; no nível do
+    arquivo, só literais e operadores. *)
+Definition len_of (c : scontract) : slen -> option Z := len_in (cdefs c).
+
+Definition file_len : slen -> option Z := len_in [].
+
 (** As declarações do contrato ou interface [d] vistas de outro contrato. *)
 Definition foreign_structs (d : scontract) : list sstruct_decl :=
-  map (q_struct (own_ty d) (qual (sc_name d))) (sc_structs d).
+  map (q_struct (own_ty d) (len_of d) (qual (sc_name d))) (sc_structs d).
 
 Definition foreign_enums (d : scontract) : list senum_decl :=
   map (fun e => mkSEnum (qual (sc_name d) (en_name e)) (en_members e)) (sc_enums d).
 
 Definition foreign_events (d : scontract) : list sevent_decl :=
-  map (q_event (own_ty d) (qual (sc_name d))) (sc_events d).
+  map (q_event (own_ty d) (len_of d) (qual (sc_name d))) (sc_events d).
 
 Definition foreign_errors (d : scontract) : list serror_decl :=
-  map (q_error (own_ty d) (qual (sc_name d))) (sc_errors d).
+  map (q_error (own_ty d) (len_of d) (qual (sc_name d))) (sc_errors d).
 
 Definition others (P : sprogram) (c : scontract) : list scontract :=
   filter (fun d => negb (String.eqb (sc_name d) (sc_name c))) (sp_contracts P).
 
+Definition idn (x : ident) : ident := x.
+
 Definition scope_c (P : sprogram) (c : scontract) : scontract :=
   let r := own_ty c in
   let re := own_ev c in
+  let rl := len_of c in
   let os := others P c in
   mkSContract (sc_name c)
-    (map (q_struct r r) (sc_structs c) ++ sp_structs P ++ flat_map foreign_structs os)
+    (map (q_struct r rl r) (sc_structs c) ++ map (q_struct idn file_len idn) (sp_structs P)
+       ++ flat_map foreign_structs os)
     (map (fun e => mkSEnum (r (en_name e)) (en_members e)) (sc_enums c) ++ sp_enums P
        ++ flat_map foreign_enums os)
-    (map (fun v => mkSVar (sv_name v) (q_ty r (sv_type v)) (sv_vis v)
-                          (option_map (q_e r) (sv_init v)) (sv_kind v)) (sc_vars c))
-    (map (q_fun r re) (sc_funs c))
-    (option_map (fun k => mkSCtor (map (q_p r) (sk_params k)) (map (q_s r re) (sk_body k))
-                            (map (fun m => (fst m, map (q_e r) (snd m))) (sk_mods k))
+    (map (fun v => mkSVar (sv_name v) (q_ty r rl (sv_type v)) (sv_vis v)
+                          (option_map (q_e r rl) (sv_init v)) (sv_kind v)) (sc_vars c))
+    (map (q_fun r re rl) (sc_funs c))
+    (option_map (fun k => mkSCtor (map (q_p r rl) (sk_params k)) (map (q_s r re rl) (sk_body k))
+                            (map (fun m => (fst m, map (q_e r rl) (snd m))) (sk_mods k))
                             (sk_payable k)) (sc_ctor c))
-    (map (q_event r (fun x => x)) (sc_events c) ++ sp_events P ++ flat_map foreign_events os)
-    (map (q_error r (fun x => x)) (sc_errors c) ++ sp_errors P ++ flat_map foreign_errors os)
-    (map (fun m => mkSMod (smd_name m) (map (q_p r) (smd_params m)) (map (q_s r re) (smd_body m)))
+    (map (q_event r rl idn) (sc_events c) ++ map (q_event idn file_len idn) (sp_events P)
+       ++ flat_map foreign_events os)
+    (map (q_error r rl idn) (sc_errors c) ++ map (q_error idn file_len idn) (sp_errors P)
+       ++ flat_map foreign_errors os)
+    (map (fun m => mkSMod (smd_name m) (map (q_p r rl) (smd_params m)) (map (q_s r re rl) (smd_body m)))
          (sc_mods c))
-    (sc_iface c) (option_map (q_fun r re) (sc_receive c)) (option_map (q_fun r re) (sc_fallback c)).
+    (sc_iface c) (option_map (q_fun r re rl) (sc_receive c)) (option_map (q_fun r re rl) (sc_fallback c)).
 
 Definition names0 (P : sprogram) : xtable := map (fun c => (sc_name c, [])) (sp_contracts P).
 

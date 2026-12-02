@@ -14,12 +14,13 @@ interface SolpbtVm {
 }
 
 contract Crowdfund {
+    uint256 public constant MIN = 10;
+
     event Contributed(address indexed, uint256, uint256);
 
     error Closed(uint256, uint256);
     error TooSmall(uint256, uint256);
 
-    uint256 public constant MIN = 10;
     address payable public immutable beneficiary;
     uint256 public immutable goal;
     uint256 public immutable deadline;

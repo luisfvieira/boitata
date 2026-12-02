@@ -157,6 +157,7 @@ module SolPbt.EDSL
   , (!)
   , field
   , len
+  , bytesLen
   , copy
   , new
   , struct
@@ -223,6 +224,7 @@ module SolPbt.EDSL
   , lowCall_
   , lowCallAs
   , lowCallInto
+  , lowCallIntoState
   , Catches
   , catchError
   , catchErrorAs

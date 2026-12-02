@@ -79,7 +79,18 @@ variáveis de estado, o padrão é \kw{internal}.
 \end{gramatica}
 
 \noindent \kw{uint} e \kw{int} abreviam \kw{uint256} e \kw{int256}. O tamanho de um array
-fixo é uma expressão constante (literal ou constante) com valor $n \geq 1$. Um
+fixo é uma expressão constante: literais inteiros, constantes do contrato e operadores
+(\texttt{accept/44-array-length-constant}). Uma conversão, um \texttt{?:}, \texttt{type(T).max},
+um imutável, uma variável de estado ou uma constante de outro contrato não valem
+(\texttt{type/array-length-conversion}, \texttt{type/array-length-ternary},
+\texttt{type/array-length-type-max}, \texttt{type/array-length-immutable},
+\texttt{type/array-length-state-variable}, \texttt{type/array-length-qualified}), e uma constante
+usada no tamanho é declarada antes, no texto, do uso (\texttt{type/array-length-constant-later}).
+O valor é calculado como as partes de uma divisão (seção~\ref{sec:elaboracao}, item das
+constantes): um resultado intermediário que não cabe no seu tipo é erro
+(\texttt{type/array-length-arith-error}), e o tamanho é inteiro, de $1$ a $2^{256} - 1$
+(\texttt{type/array-length-zero}, \texttt{type/array-length-negative},
+\texttt{type/array-length-fractional}, \texttt{type/array-length-too-large}). Um
 \nt{nome-qual} denota um contrato, uma interface, uma struct ou um enum; a forma qualificada
 $D.T$ denota o tipo $T$ declarado em $D$. Os nomes opcionais das chaves e dos valores de um
 \kw{mapping} são apenas documentação e não declaram variáveis.

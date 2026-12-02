@@ -22,7 +22,7 @@ module SolPbt.Syntax.Pretty
   ) where
 
 import Data.Char (ord)
-import Data.List (intersperse)
+import Data.List (intersperse, partition)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -68,6 +68,7 @@ isRef :: Ctx -> Sty -> Bool
 isRef (Ctx ss) = \case
   SyMapping _ _ -> True
   SyArray _ _ -> True
+  SyArrayC _ _ -> True
   SyDArray _ -> True
   SyString -> True
   SyNamed x -> x `Set.member` ss
@@ -86,9 +87,19 @@ prettyType = \case
   SyMapping k v -> "mapping(" <> prettyType k <+> "=>" <+> prettyType v <> ")"
   SyNamed x -> str x
   SyArray t n -> prettyType t <> brackets (pretty n)
+  SyArrayC t l -> prettyType t <> brackets (expr 0 (lenExpr l))
   SyDArray t -> prettyType t <> "[]"
   SyMem t -> prettyType t <+> "memory"
   SyString -> "string"
+
+-- | O tamanho de um array como expressão (F13d).
+lenExpr :: Slen -> Sexpr
+lenExpr = \case
+  LNum z -> SxNum z
+  LHex z d -> SxHex z d
+  LName x -> SxName x
+  LUn o l -> SxUn o (lenExpr l)
+  LBin o a b -> SxBin o (lenExpr a) (lenExpr b)
 
 -- | Tipo com a localização de uma local, de um parâmetro ou de um retorno.
 located :: Ctx -> Sty -> Doc ann
@@ -379,12 +390,16 @@ prettyContractIn known (MkSContract name structs enums vars funs ctor events err
   where
     c = Ctx (Set.union known (Set.fromList [n | MkSStruct n _ <- structs]))
     kw = if iface then "interface" else "contract"
+    -- As constantes vêm primeiro: o solc exige que uma constante usada no
+    -- tamanho de um array seja declarada antes (F13d).
+    (consts, others) = partition (\(MkSVar _ _ _ _ k) -> k == VkConst) vars
     groups = filter (not . null)
-      [ map struct structs
+      [ map var consts
+      , map struct structs
       , map enum enums
       , map event events
       , map err errors
-      , map var vars
+      , map var others
       ]
     -- Modificadores, construtor e funções separados por uma linha em branco.
     units = map (modifier c) mods

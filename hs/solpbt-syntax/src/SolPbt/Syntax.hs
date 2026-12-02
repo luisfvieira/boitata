@@ -78,11 +78,7 @@ typeError p = Diagnostic Nothing KType code (T.intercalate " " ("the program is 
         [(Nothing, "strings are not compared with `==` or `!=` (R-STRING)")]
       SxStr x | invalidUtf8 x ->
         [(Nothing, "a string literal converts to `string` only if its bytes are valid UTF-8")]
-      SxLength (SxName x) | bytesName x ->
-        [(Nothing, "`b.length` of a `bytesM` is not supported yet")]
       _ -> []
-    bytesName x = x `elem` [y | c <- cs, (y, t) <- declsOf c, isBytes t]
-    isBytes = \case SyBytes _ -> True; _ -> False
     stmtHint = \case
       SsExt _ m _ _ | m `elem` ["send", "transfer"] -> [(Just "OUT-ADDRESS-MEMBER", T.pack addrMember)]
       SsAssignTup _ (TuList es) | any (\a -> refArg cs a || stringArg cs a) es ->
@@ -233,10 +229,11 @@ subExprs e = e : concatMap subExprs (children e)
 -- pela elaboração); @e.push(...)@ e @e.pop()@ como comandos são 'SsPush' e
 -- 'SsPop'; @receive@ e @fallback@ não têm nome nem retornos.
 canonical :: Sprogram -> Sprogram
-canonical (MkSProgram sts ens evs ers cs) = MkSProgram sts ens evs ers (map contract cs)
+canonical (MkSProgram fsts fens fevs fers cs) = MkSProgram fsts fens fevs fers (map contract cs)
   where
+    -- O pretty-printer escreve as constantes primeiro (F13d).
     contract (MkSContract n sts ens vars funs ctor evs ers mods iface recv fb) =
-      MkSContract n sts ens (map var vars) (map fun funs) (fmap ctorC ctor) evs ers (map modC mods) iface
+      MkSContract n sts ens (map var (constsFirst vars)) (map fun funs) (fmap ctorC ctor) evs ers (map modC mods) iface
         (fmap (special . fun) recv) (fmap (special . fun) fb)
     special (MkSFun _ ps _ v m b ms) = MkSFun "" ps [] v m b ms
     var (MkSVar n t v i k) = MkSVar n t v (fmap ex i) k
@@ -306,3 +303,7 @@ canonical (MkSProgram sts ens evs ers cs) = MkSProgram sts ens evs ers (map cont
       SxExt a f v as -> SxExt (ex a) f (fmap ex v) (map ex as)
       SxKeccak p as -> SxKeccak p (map ex as)
       e -> e
+
+-- | As constantes antes das demais variáveis de estado, na ordem de cada grupo.
+constsFirst :: [Svar_decl] -> [Svar_decl]
+constsFirst vs = [v | v@(MkSVar _ _ _ _ VkConst) <- vs] <> [v | v@(MkSVar _ _ _ _ k) <- vs, k /= VkConst]

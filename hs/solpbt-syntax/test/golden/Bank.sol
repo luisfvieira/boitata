@@ -64,9 +64,10 @@ contract VulnerableBank {
 }
 
 contract Attacker {
+    uint256 public constant MAX_REENTRIES = 10;
+
     IBank public immutable bank;
     uint256 public reentries;
-    uint256 public constant MAX_REENTRIES = 10;
 
     constructor(IBank target) {
         bank = target;

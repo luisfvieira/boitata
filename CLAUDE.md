@@ -39,11 +39,11 @@ de execução.
   R-STRING-STORAGE: ADR 0031, F13a; tuplas, com `SCall`/`SExt` ligando os retornos a locais
   novas e a desestruturação escrita pela elaboração com locais ocultas, e R-TUPLE-REF:
   ADR 0032, F13b; declarações de nível de arquivo e nomes qualificados, com nomes canônicos
-  `C.S` dados pela elaboração (`scope_c`): ADR 0033, F13c).
-  O restante do MiniSol
-  entra em incrementos (F13: tamanho de array por constante; `docs/PLANO.md`); cada
-  incremento estende também `Surface.v` e
-  `Elab.v`, mantém os teoremas sem `Admitted` e ganha um exemplo confirmado no EVM.
+  `C.S` dados pela elaboração (`scope_c`): ADR 0033, F13c; tamanho de array por expressão
+  constante, `b.length` de `bytesM` e o resultado da chamada de baixo nível numa variável de
+  estado: ADR 0034, F13d). Com a F13, todo o MiniSol da especificação está no núcleo. Uma
+  extensão nova estende também `Surface.v` e `Elab.v`, mantém os teoremas sem `Admitted` e
+  ganha um exemplo confirmado no EVM.
 - Programas Haskell novos são escritos na EDSL tipada (`SolPbt.EDSL`, ADR 0020), que gera a
   forma concreta elaborada pelo código extraído; um programa da EDSL que compila passa no type
   checker. `SolPbt.Core.Build` (forma concreta sem verificação) fica para os testes do núcleo, e

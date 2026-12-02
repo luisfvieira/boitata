@@ -578,7 +578,8 @@ instance (SolType t, MemOk t) => SolType (Mem t) where
   tyDecls _ = tyDecls (Proxy @t)
 
 type ValidLength (n :: Nat) =
-  Require (1 <=? n) ('Text "um array fixo tem ao menos um elemento")
+  ( Require (1 <=? n) ('Text "um array fixo tem ao menos um elemento")
+  , Require (n <=? 2 ^ 256 - 1) ('Text "um array fixo tem no máximo 2^256 - 1 elementos") )
 
 -- * Propriedades dos tipos
 

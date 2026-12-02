@@ -137,7 +137,8 @@ O resultado do comando é o do bloco executado. As variáveis ligadas valem só 
 \noindent A chamada de baixo nível nunca reverte o chamador. Uma falha do chamado vira
 $b = \kwm{false}$, com o estado restaurado, e um destino sem código vira $\kwm{true}$
 (regra M2) [Calls: \texttt{test\_lowLevel}]. $\mathsf{liga}$ guarda $b$ na variável declarada
-ou atribuída, ou o descarta.
+ou atribuída, ou o descarta. Uma variável de estado é gravada depois da chamada: uma escrita do
+chamado nela, reentrando, é sobrescrita pelo resultado [Calls: \texttt{test\_lowLevelStateTarget}].
 
 \section{Transações}
 \label{sec:transacoes}

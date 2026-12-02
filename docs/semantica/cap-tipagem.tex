@@ -244,8 +244,11 @@ parâmetro \texttt{to}.
 \end{mathpar}
 
 \noindent Em S-Low, $\mathsf{liga}(\Gamma, \sx{decl}\ x) = \Gamma, x{:}\tbool$ (com
-$\mathsf{fresco}(x)$), $\mathsf{liga}(\Gamma, \sx{asg}\ x) = \Gamma$ (com $\Gamma(x) = \tbool$)
-e $\mathsf{liga}(\Gamma, \_) = \Gamma$. Em S-Do, o resultado da chamada é descartado.
+$\mathsf{fresco}(x)$), $\mathsf{liga}(\Gamma, \sx{asg}\ x) = \Gamma$ (com $\Gamma(x) = \tbool$, ou
+$x$ uma variável de estado \kwm{bool} gravável: um imutável só no construtor,
+nunca uma constante; \texttt{accept/45-low-level-state-target},
+\texttt{type/low-level-immutable-target}, \texttt{type/low-level-constant-target},
+\texttt{type/low-level-uint-target}) e $\mathsf{liga}(\Gamma, \_) = \Gamma$. Em S-Do, o resultado da chamada é descartado.
 
 \begin{mathpar}
 \inferrule*[right=S-Bloco]{\jcmd{\Gamma_{i-1}}{\mathit{st}_i}{\Gamma_i}{\mu_i}\ (i = 1..n) \\ \Gamma_0 = \Gamma}{\jcmd{\Gamma}{\{\mathit{st}_1 \dots \mathit{st}_n\}}{\Gamma}{\textstyle\bigsqcup_i \mu_i}}

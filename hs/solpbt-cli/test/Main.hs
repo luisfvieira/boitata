@@ -71,7 +71,7 @@ goldenTests = testGroup "golden"
         , "OK      MyToken"
         , "OK      BankTest"
         , "OK      VaultTest"
-        , "resumo: 21 passaram, 4 falharam, 0 com erro (24 arquivos)" ]
+        , "resumo: 22 passaram, 4 falharam, 0 com erro (25 arquivos)" ]
   , testCase "estudos de caso: solpbt test em case-studies --seed 10 (case-studies/expected.txt)" $ do
       -- O orçamento vem de case-studies/solpbt.toml (10 000 sequências, ADR 0028).
       (code, ls) <- cliIn "case-studies" ["test", "--seed", "10"]
