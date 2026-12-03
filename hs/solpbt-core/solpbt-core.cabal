@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               solpbt-core
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           Núcleo do solpbt: código extraído do Rocq e wrappers Haskell
 license:            NONE
 build-type:         Simple

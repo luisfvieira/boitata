@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               solpbt-edsl
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           EDSL Haskell tipada para o MiniSol (F5, ADR 0020)
 license:            NONE
 build-type:         Simple

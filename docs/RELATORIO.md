@@ -204,8 +204,9 @@ no ADR 0029, com o caminho descrito.
 - **Contraexemplos reproduzíveis.** A semente reproduz a execução. O contraexemplo vira um teste
   Foundry que importa o arquivo do usuário e falha enquanto o defeito existir.
 - **CI.** Uma GitHub Action roda a CLI, escreve o resumo e envia os contraexemplos. Ela baixa o
-  binário da release. A primeira release (`v0.1.0`) foi publicada em 1º de dezembro de 2026, mas o
-  repositório ainda é privado, então a Action só baixa o binário quando ele for público.
+  binário da release. A primeira release (`v0.1.0`) foi publicada em 1º de dezembro de 2026, e a
+  `v0.2.0` traz a F13 (todo o MiniSol no núcleo). O repositório ainda é privado, então a Action só
+  baixa o binário quando ele for público.
 - **Haskell.** A EDSL recusa na compilação Haskell os programas que o type checker extraído
   recusaria: tipos, permissões, efeitos e escopo. A API dá invariantes sobre o estado inteiro e
   roteiros de preparo.
@@ -262,4 +263,4 @@ de uso no dia a dia é o MiniSol, não o motor.
   - geração guiada por cobertura, que deu vantagem ao Foundry em defeitos de vários passos.
 - **Propriedades funcionais nos estudos de caso** e uma nova rodada dos experimentos (ADR 0029).
 - **Provas que faltam:** a conservação de ether e a independência da ordem de avaliação.
-- **Abrir o repositório**, para a GitHub Action baixar o binário da release `v0.1.0`.
+- **Abrir o repositório**, para a GitHub Action baixar o binário das releases.
