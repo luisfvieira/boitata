@@ -20,7 +20,7 @@ jobs:
     name: Rocq (provas, QuickChick, extração)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Proibir Admitted na main
         if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
@@ -43,7 +43,7 @@ jobs:
             # devolve os arquivos ao usuário do runner
             sudo chown -R 1001:116 .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extracted
           path: hs/solpbt-core/extracted/
@@ -54,9 +54,9 @@ jobs:
     needs: coq
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: extracted
           path: hs/solpbt-core/extracted
@@ -67,7 +67,7 @@ jobs:
           ghc-version: ${{ env.GHC_VERSION }}
           cabal-version: ${{ env.CABAL_VERSION }}
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
           key: cabal-${{ runner.os }}-ghc-${{ env.GHC_VERSION }}-${{ hashFiles('cabal.project', 'hs/*/*.cabal') }}
@@ -83,7 +83,7 @@ jobs:
           mkdir -p solpbt-bin
           cp "$(cabal list-bin exe:solpbt)" solpbt-bin/solpbt
           solpbt-bin/solpbt --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: solpbt-bin
           path: solpbt-bin/
@@ -91,7 +91,7 @@ jobs:
       # Contratos aleatórios da EDSL impressos pelo pretty-printer (F6, ADR 0021),
       # compilados com o solc no job "pretty".
       - run: cabal run -v0 pretty-gen -- generated-sol 300
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: generated-sol
           path: generated-sol/
@@ -101,7 +101,7 @@ jobs:
       # job "difftest" roda no EVM. A semente muda a cada execução do CI (teste contínuo);
       # `difftest-gen DIR 300 SEMENTE --examples examples 10` reproduz os casos.
       - run: cabal run -v0 difftest-gen -- difftest-cases 300 ${{ github.run_number }} --examples examples 10
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: difftest-cases
           path: difftest-cases/
@@ -115,7 +115,7 @@ jobs:
     name: Solidity (fumaça, corpus, exemplos e fatos de execução)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
@@ -139,8 +139,8 @@ jobs:
     needs: haskell
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: generated-sol
           path: generated-sol
@@ -159,8 +159,8 @@ jobs:
     needs: haskell
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: difftest-cases
           path: difftest-cases
@@ -179,8 +179,8 @@ jobs:
     needs: haskell
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: solpbt-bin
           path: solpbt-bin
@@ -263,12 +263,12 @@ jobs:
     name: Especificação (LaTeX)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: xu-cheng/latex-action@v3
         with:
           working_directory: docs/semantica
           root_file: minisol.tex
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: minisol-pdf
           path: docs/semantica/minisol.pdf

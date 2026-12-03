@@ -342,8 +342,9 @@ contraexemplos exportados como artefato:
     args: --runs 2000
 ```
 
-A Action baixa o binário da release com a versão dela; a primeira release ainda não foi
-publicada. Até lá, use `binary:` com um binário compilado no próprio workflow, como faz o CI
+A Action baixa o binário da release com a versão dela. A primeira release (`v0.1.0`) já foi
+publicada, mas o repositório ainda é privado, e o download sem autenticação só funciona quando ele
+for público. Até lá, use `binary:` com um binário compilado no próprio workflow, como faz o CI
 deste repositório (`.github/workflows/ci.yml`, job `cli`). As entradas estão em
 [`action.yml`](../../action.yml).
 
