@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               solpbt-experiments
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           Experimentos da F11c: mutantes e comparação com Echidna, Medusa e Foundry
 license:            NONE
 build-type:         Simple

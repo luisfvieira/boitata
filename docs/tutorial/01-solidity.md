@@ -252,7 +252,7 @@ No diretório do exemplo, `solpbt check` lê o arquivo e lista as campanhas, com
 sem rodá-las. `solpbt test` as roda:
 
 ```text
-solpbt 0.1.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
+solpbt 0.2.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
 
 Savings.sol
   OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 32% sem sucesso)
@@ -336,16 +336,16 @@ A GitHub Action do repositório roda `solpbt test`, escreve um resumo no job e e
 contraexemplos exportados como artefato:
 
 ```yaml
-- uses: luisfvieira/solidity-pbt@v0.1.0
+- uses: luisfvieira/solidity-pbt@v0.2.0
   with:
     paths: src/Savings.sol
     args: --runs 2000
 ```
 
-A Action baixa o binário da release com a versão dela. A primeira release (`v0.1.0`) já foi
-publicada, mas o repositório ainda é privado, e o download sem autenticação só funciona quando ele
-for público. Até lá, use `binary:` com um binário compilado no próprio workflow, como faz o CI
-deste repositório (`.github/workflows/ci.yml`, job `cli`). As entradas estão em
+A Action baixa o binário da release com a versão dela. A release mais recente é a `v0.2.0`, mas o
+repositório ainda é privado, e o download sem autenticação só funciona quando ele for público. Até
+lá, use `binary:` com um binário compilado no próprio workflow, como faz o CI deste repositório
+(`.github/workflows/ci.yml`, job `cli`). As entradas estão em
 [`action.yml`](../../action.yml).
 
 ## 9. Dicas e limites

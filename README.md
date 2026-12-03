@@ -67,9 +67,9 @@ no núcleo Rocq.
   defeito, o Medusa 104, o Echidna 95 e o Foundry 93 ([resultados](experiments/RESULTADOS.md)).
 
 A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release com a versão da ação. A
-primeira release (`v0.1.0`) já foi publicada, mas o repositório ainda é privado, e o download sem
-autenticação só funciona quando ele for público. Até lá, o `solpbt` é compilado a partir do
-código-fonte.
+release mais recente é a `v0.2.0`, com todo o MiniSol, mas o repositório ainda é privado, e o
+download sem autenticação só funciona quando ele for público. Até lá, o `solpbt` é compilado a
+partir do código-fonte.
 
 ## Toolchain
 
