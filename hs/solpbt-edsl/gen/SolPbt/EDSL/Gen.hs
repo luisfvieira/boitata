@@ -421,6 +421,7 @@ genExpV p fns senv w d = frequency (concat
       , [logicE | sameTy w WBool]
       , [notE | sameTy w WBool]
       , [byteAtE | sameTy w WB1]
+      , [bytesLenE | sameTy w WU8]
       , [storageRead | viewOk p]
       , [callE | P.not (null callables)]
       , [extE | viewOk p, P.not (null extCallables)]
@@ -522,6 +523,14 @@ genExpV p fns senv w d = frequency (concat
       i <- sub WU256
       pure (\r -> case (b r, i r) of
         (AE eb x, AE ei y) -> j2 ei ECW (\eim -> j2 eb eim (\e1 -> j2 e1 ECW (\ej -> AE ej (x ! (y % 4))))))
+    -- b.length de um bytesM (F13d): b é avaliado, com os efeitos dele.
+    bytesLenE = case eqTy w WU8 of
+     Nothing -> discard
+     Just Refl -> do
+      k <- choose (0 :: Int, 1)
+      if k P.== 0
+        then (\a r -> case a r of AE e x -> AE e (bytesLen x)) <$> sub WB4
+        else (\a r -> case a r of AE e x -> AE e (bytesLen x)) <$> sub WB32
     storageRead = case w of
       WU256 -> do
         k <- sub WAddr

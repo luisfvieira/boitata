@@ -23,6 +23,7 @@ import qualified SolPbt.EDSL.Examples.Payroll as Payroll
 import qualified SolPbt.EDSL.Examples.Registry as Registry
 import qualified SolPbt.EDSL.Examples.Timelock as Timelock
 import qualified SolPbt.EDSL.Examples.Market as Market
+import qualified SolPbt.EDSL.Examples.Ring as Ring
 import qualified SolPbt.EDSL.Examples.Pool as Pool
 import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import qualified SolPbt.EDSL.Examples.ValueTypes as ValueTypes
@@ -63,6 +64,7 @@ examples =
   , ("Profiles", Profiles.profilesProgram)
   , ("Pool", Pool.poolProgram)
   , ("Market", Market.marketProgram)
+  , ("Ring", Ring.ringProgram)
   ]
 
 goldenDir :: FilePath

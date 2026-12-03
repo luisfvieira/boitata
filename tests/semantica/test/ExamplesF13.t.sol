@@ -5,6 +5,7 @@ import {Base, Vm} from "./Base.sol";
 import {Profiles, Prober} from "examples/Profiles.sol";
 import {Pool, Router, PoolTest} from "examples/Pool.sol";
 import {Book, Trader, BookTest, IBook, Offer, Side} from "examples/Market.sol";
+import {Ring, Watcher, RingTest} from "examples/Ring.sol";
 
 /// Confirma no EVM os resultados que os testes Haskell do grupo "Profiles" (F13a, ADR 0031)
 /// esperam do interpretador extraído para examples/Profiles.sol, com os mesmos valores.
@@ -274,5 +275,58 @@ contract ExamplesF13MarketTest is Base {
         expectRevert(address(b), abi.encodeCall(b.cancel, (0)),
             abi.encodeWithSignature("NotMaker(uint256,address)", uint256(0), alice));
         require(t.invariant_conservation(), "invariant");
+    }
+}
+
+/// Confirma no EVM os resultados que os testes Haskell do grupo "Ring" (F13d, ADR 0034) esperam
+/// do interpretador extraído para examples/Ring.sol, com os mesmos valores.
+contract ExamplesF13RingTest is Base {
+    Watcher internal w;
+    Ring internal r;
+    RingTest internal t;
+    address internal constant carol = address(0xCA201);
+
+    function setUp() public {
+        vm.prank(carol);
+        w = new Watcher();
+        vm.prank(carol);
+        r = new Ring(address(w));
+        vm.prank(carol);
+        t = new RingTest(r);
+    }
+
+    function test_ringInitial() public {
+        require(r.count() == 0 && r.pushes() == 0 && !r.notified(), "state");
+        expectRevert(address(r), abi.encodeCall(r.average, ()), abi.encodeWithSignature("Empty()"));
+        expectReturn(address(r), abi.encodeCall(r.snapshot, ()), abi.encode([uint64(0), 0, 0, 0]));
+        require(r.tagWidth() == 4 && r.tag() == bytes4(0x52494e47), "tag");
+        require(t.invariant_countFollowsPushes(), "invariant");
+    }
+
+    function test_ringPush() public {
+        r.push(10);
+        r.push(20);
+        r.push(30);
+        require(r.count() == 3 && r.sum() == 60 && r.average() == 20, "window");
+        require(r.notified() && w.pings() == 3, "watcher");
+        require(r.history(0) == 10 && r.history(2) == 30 && r.history(3) == 0, "history");
+        expectReturn(address(r), abi.encodeCall(r.snapshot, ()), abi.encode([uint64(10), 20, 30, 0]));
+    }
+
+    function test_ringWraps() public {
+        for (uint64 v = 1; v <= 6; v++) {
+            r.push(v);
+        }
+        require(r.count() == 4 && r.sum() == 18 && r.average() == 4, "window");
+        require(r.history(5) == 6 && r.history(7) == 0, "history");
+        expectReturn(address(r), abi.encodeCall(r.snapshot, ()), abi.encode([uint64(5), 6, 3, 4]));
+        require(t.invariant_countFollowsPushes(), "invariant");
+    }
+
+    // Um observador sem fallback: a chamada falha e `notified` fica falso.
+    function test_ringNotifyFails() public {
+        Ring r2 = new Ring(address(t));
+        r2.push(1);
+        require(!r2.notified() && r2.count() == 1, "notified");
     }
 }

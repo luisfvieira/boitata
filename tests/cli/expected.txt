@@ -51,6 +51,9 @@ examples/Profiles.sol
 examples/Registry.sol
   OK      RegistryTest  (500 sequências, 5823 passos, 45% sem sucesso)
 
+examples/Ring.sol
+  OK      RingTest  (500 sequências, 5823 passos, 2% sem sucesso)
+
 examples/Timelock.sol
   OK      TimelockTest  (500 sequências, 5823 passos, 29% sem sucesso)
 
@@ -96,4 +99,4 @@ tests/pbt/TokenSupply.sol
           contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
-resumo: 21 passaram, 4 falharam, 0 com erro (24 arquivos)
+resumo: 22 passaram, 4 falharam, 0 com erro (25 arquivos)

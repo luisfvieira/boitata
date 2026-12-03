@@ -137,8 +137,9 @@ contract ArithmeticTest is Base {
         expectPanic(a(), abi.encodeCall(t.toEnum, (3)), 0x21);
     }
 
-    // b.length de bytesM avalia b: os efeitos e os reverts de b acontecem (por isso a forma
-    // anotada ainda não tem b.length, ADR 0010).
+    // b.length de bytesM avalia b: os efeitos e os reverts de b acontecem (a elaboração o
+    // escreve com uma comparação que avalia b uma vez, ADR 0034). O mesmo fato é conferido no
+    // interpretador ("bytesM.length avalia o operando", hs/solpbt-core/test).
     function test_bytesLengthEvaluatesOperand() public {
         expectReturn(a(), abi.encodeCall(t.lengthOfCall, ()), abi.encode(uint8(2)));
         require(t.lengthCalls() == 1, "bump() not evaluated");

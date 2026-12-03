@@ -32,19 +32,19 @@ O projeto atualizou a proposta para o ecossistema atual. As decisões estão no
 
 | Componente | Onde | Tamanho | Como é conferido |
 |---|---|---|---|
-| Especificação do MiniSol: sintaxe, tipos, restrições e semântica operacional | [`docs/semantica/`](semantica/minisol.tex) | 3 112 linhas de LaTeX | Corpus de 286 casos no `solc` 0.8.39; 237 testes de execução no EVM, nos dois geradores |
-| Formalização: sintaxe, tipagem, type checker, elaboração, semântica relacional, interpretador, Keccak-256 e teoremas | [`coq/`](../coq/) | 17 097 linhas de Rocq, 349 teoremas e lemas | `make -C coq`, sem `Admitted` e sem axiomas; QuickChick |
-| Núcleo extraído e API de execução | [`hs/solpbt-core`](../hs/solpbt-core/) | 19 158 linhas extraídas e 5 881 escritas | 268 testes; benchmark com piso no CI |
-| EDSL tipada | [`hs/solpbt-edsl`](../hs/solpbt-edsl/) | 7 880 linhas | 19 testes; 46 programas mal tipados que não compilam |
-| Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 849 linhas | 377 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
-| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 896 linhas | 122 testes; contraexemplos exportados conferidos no EVM |
+| Especificação do MiniSol: sintaxe, tipos, restrições e semântica operacional | [`docs/semantica/`](semantica/minisol.tex) | 3 130 linhas de LaTeX | Corpus de 306 casos no `solc` 0.8.39; 242 testes de execução no EVM, nos dois geradores |
+| Formalização: sintaxe, tipagem, type checker, elaboração, semântica relacional, interpretador, Keccak-256 e teoremas | [`coq/`](../coq/) | 17 213 linhas de Rocq, 349 teoremas e lemas | `make -C coq`, sem `Admitted` e sem axiomas; QuickChick |
+| Núcleo extraído e API de execução | [`hs/solpbt-core`](../hs/solpbt-core/) | 19 261 linhas extraídas e 6 066 escritas | 274 testes; benchmark com piso no CI |
+| EDSL tipada | [`hs/solpbt-edsl`](../hs/solpbt-edsl/) | 8 040 linhas | 19 testes; 47 programas mal tipados que não compilam |
+| Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 905 linhas | 400 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
+| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 902 linhas | 125 testes; contraexemplos exportados conferidos no EVM |
 | Teste diferencial | [`hs/solpbt-difftest`](../hs/solpbt-difftest/) | 256 linhas | 300 programas novos a cada execução do CI, nos dois geradores |
 | Linha de comando e GitHub Action | [`hs/solpbt-cli`](../hs/solpbt-cli/), [`action.yml`](../action.yml) | 1 055 linhas | 26 testes (golden dos exemplos e dos estudos de caso) |
 | Estudos de caso | [`case-studies/`](../case-studies/) | 3 estudos, 11 variantes | Golden da CLI; contraexemplos exportados no EVM |
 | Experimentos | [`hs/solpbt-experiments`](../hs/solpbt-experiments/), [`experiments/`](../experiments/) | 980 linhas | 4 testes; 1 472 execuções registradas |
 | Tutorial | [`docs/tutorial/`](tutorial/), [`hs/solpbt-tutorial`](../hs/solpbt-tutorial/) | 2 partes | 12 testes: o exemplo, a saída da CLI e os trechos dos textos |
 
-Ao todo, `cabal test all` roda 829 testes Haskell. O CI roda também:
+Ao todo, `cabal test all` roda 861 testes Haskell. O CI roda também:
 - as provas e a extração;
 - os testes QuickChick;
 - o corpus e os testes de execução no `solc` e no EVM;
@@ -214,9 +214,8 @@ no ADR 0029, com o caminho descrito.
 ## 8. Limites e ameaças à validade
 
 - **O escopo é o MiniSol.** Herança, `import`, bibliotecas, `assembly`, `new` e `delegatecall`
-  ficam de fora, e tamanhos de array dados por constante ainda não estão no núcleo (F13d). Um
-  contrato real costuma usar algum deles, então o solpbt não roda a maior parte do código
-  publicado sem adaptação. Os estudos de caso foram escritos para o MiniSol. As outras ferramentas rodam o EVM e não têm esse limite.
+  ficam de fora. Um contrato real costuma usar algum deles, então o solpbt não roda a maior parte
+  do código publicado sem adaptação. Os estudos de caso foram escritos para o MiniSol. As outras ferramentas rodam o EVM e não têm esse limite.
 - **Os estudos são pequenos e foram escritos pelo autor.** Os defeitos plantados são conhecidos e
   as propriedades foram escritas sabendo deles. A comparação mede as ferramentas nesses
   contratos, não em contratos de produção.
@@ -250,10 +249,10 @@ de uso no dia a dia é o MiniSol, não o motor.
 
 ## 10. Trabalho futuro
 
-- **Ampliar o núcleo.** A F13 completa o MiniSol no núcleo em incrementos: `string` (F13a,
-  ADR 0031), tuplas (F13b, ADR 0032) e declarações de nível de arquivo com nomes qualificados
-  (F13c, ADR 0033) já entraram; faltam tamanhos de array dados por constante (as pendências da
-  seção "Cobertura" da especificação). Depois, herança (seção 8 do plano).
+- **Ampliar o núcleo.** A F13 completou o MiniSol no núcleo em incrementos: `string` (F13a,
+  ADR 0031), tuplas (F13b, ADR 0032), declarações de nível de arquivo com nomes qualificados
+  (F13c, ADR 0033) e tamanhos de array por constante com os itens pequenos (F13d, ADR 0034). O
+  próximo passo de escopo é a herança (seção 8 do plano).
 - **Um backend EVM**, por exemplo via hevm, para rodar contratos fora do MiniSol com o mesmo
   motor, com o interpretador formal como oráculo no subconjunto.
 - **No motor:**

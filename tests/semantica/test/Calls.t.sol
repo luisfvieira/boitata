@@ -300,6 +300,34 @@ contract Caller {
     receive() external payable {}
 }
 
+/// `(flag, ) = a.call("")` com `flag` variável de estado (F13d, ADR 0034). No MiniSol; o mesmo
+/// fato é conferido no interpretador ("chamada de baixo nível: resultado numa variável de
+/// estado", hs/solpbt-core/test).
+contract LowState {
+    bool public flag;
+
+    function ping(address a) external {
+        (flag, ) = a.call("");
+    }
+
+    function setFlag(bool v) external {
+        flag = v;
+    }
+}
+
+/// Reentra no chamador, grava `flag = false` e termina normalmente.
+contract FlagClearer {
+    fallback() external payable {
+        LowState(msg.sender).setFlag(false);
+    }
+}
+
+contract FlagFailing {
+    fallback() external payable {
+        revert();
+    }
+}
+
 /// Durante a construção, o próprio contrato ainda não tem código: chamada de baixo nível a si
 /// mesmo é bem-sucedida (como para uma conta sem código).
 contract ConstructorCalls {
@@ -460,6 +488,18 @@ contract CallsTest is Base {
         expectReturn(c(), abi.encodeCall(caller.lowLevel, (EOA, 2)), abi.encode(true));
         require(EOA.balance == before + 2, "value sent to EOA");
         expectReturn(c(), abi.encodeCall(caller.lowLevel, (EOA, 100 ether)), abi.encode(false));
+    }
+
+    // O resultado vai para a variável de estado depois da chamada: a escrita feita pelo chamado
+    // (reentrando) é sobrescrita pelo resultado.
+    function test_lowLevelStateTarget() public {
+        LowState ls = new LowState();
+        ls.ping(address(new FlagClearer()));
+        require(ls.flag(), "the result is written after the call");
+        ls.ping(address(new FlagFailing()));
+        require(!ls.flag(), "a failed call writes false");
+        ls.ping(EOA);
+        require(ls.flag(), "an account without code succeeds");
     }
 
     function test_selfPay() public {

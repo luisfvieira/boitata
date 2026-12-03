@@ -32,6 +32,9 @@ interface IRunner {
 }
 
 contract Showcase {
+    uint256 public constant LIMIT = 10;
+    string public constant NAME = "show";
+
     struct Pair {
         uint256 a;
         bool b;
@@ -43,14 +46,12 @@ contract Showcase {
 
     error Bad(uint256);
 
-    uint256 public constant LIMIT = 10;
     address public immutable owner;
     Pair pair;
     uint256[] public items;
     mapping(address => uint256) private credit;
     Mode public mode;
     bytes4 public tag = 0x0000000a;
-    string public constant NAME = "show";
     string public label = "caf\xc3\xa9";
     mapping(string => uint256) public byName;
 

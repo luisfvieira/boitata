@@ -86,6 +86,7 @@ module SolPbt.EDSL.Exp
   , (!)
   , field
   , len
+  , bytesLen
   , copy
   , new
   , struct
@@ -254,6 +255,7 @@ data Exp (ctr :: Type) (e :: Eff) (l :: Lv) (t :: Type) where
   EField :: (KnownSymbol f, StructT t) => Proxy f -> Exp ctr e l t
          -> Exp ctr (Join e (LocEff t)) (PathL l t) (FieldOf t f)
   ELength :: ArrayT t => Exp ctr e l t -> Exp ctr (Join e (LocEff t)) 'R (UInt 256)
+  EBytesLength :: Exp ctr e l (BytesN m) -> Exp ctr e 'R (UInt 8)
   -- | A cópia de storage para memória (implícita na forma concreta).
   ECopy :: MemOk t => Exp ctr e l t -> Exp ctr (Join e ViewE) 'R (Mem t)
   EStruct :: (SolStruct s, MemOk (Struct s), ArgsOf ctr (MemOfs (FieldTypes (Fields s))) tup)
@@ -551,6 +553,10 @@ instance (KnownSymbol f, StructT t, r ~ Exp ctr (Join e (LocEff t)) (PathL l t) 
 len :: ArrayT t => Exp ctr e l t -> Exp ctr (Join e (LocEff t)) 'R (UInt 256)
 len = ELength
 
+-- | @b.length@ de um @bytesM@: @M@, com @b@ avaliado (F13d, ADR 0034).
+bytesLen :: Exp ctr e l (BytesN m) -> Exp ctr e 'R (UInt 8)
+bytesLen = EBytesLength
+
 -- | A cópia de um objeto em storage para a memória. Ela só aparece onde a
 -- forma concreta copia implicitamente (inicializadores, atribuições,
 -- argumentos, @return@); ler um componente dela lê o storage, por isso ela é
@@ -729,6 +735,7 @@ eraseX = \case
     s <- sx a
     other (SxField s (symbolVal p))
   ELength a -> SxLength <$> sx a >>= other
+  EBytesLength a -> SxLength <$> sx a >>= other
   ECopy a -> eraseX a
   EStruct (_ :: Proxy s) (args :: tup) -> do
     _ <- erTy (Proxy @(Struct s))

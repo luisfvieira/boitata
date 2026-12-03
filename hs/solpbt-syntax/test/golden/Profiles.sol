@@ -2,6 +2,8 @@
 pragma solidity ^0.8.27;
 
 contract Profiles {
+    string public constant VERSION = "profiles-1";
+
     struct Profile {
         string name;
         string bio;
@@ -12,7 +14,6 @@ contract Profiles {
 
     error NameTaken(string, address);
 
-    string public constant VERSION = "profiles-1";
     string public lastName;
     mapping(address => Profile) public profiles;
     mapping(string => address) public ownerOf;

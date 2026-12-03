@@ -41,9 +41,12 @@ main = defaultMain $ testGroup "solpbt-core (API de execução sobre o interpret
   , testGroup "Profiles (F13a: string)" profilesTests
   , testGroup "Pool (F13b: tuplas)" poolTests
   , testGroup "Market (F13c: nível de arquivo)" marketTests
+  , testGroup "Ring (F13d: tamanhos por constante)" ringTests
   , testGroup "string: fatos de execução (Strings.t.sol)" stringFactTests
   , testGroup "tuplas: fatos de execução (Tuples.t.sol)" tupleFactTests
   , testGroup "nível de arquivo: fatos de execução (FileLevel.t.sol)" fileLevelFactTests
+  , testGroup "chamada de baixo nível: resultado numa variável de estado (Calls.t.sol)" lowStateTests
+  , testGroup "bytesM.length avalia o operando (Arithmetic.t.sol)" bytesLengthTests
   , testGroup "atribuição composta (ADR 0027): fatos de execução" compoundTests
   , testGroup "API" apiTests
   , testGroup "realizadores (ExtrSolPbt.v)" realizerTests
@@ -1164,6 +1167,60 @@ marketTests =
                                            (Success _, w') -> w'
                                            (o, _) -> error ("passo falhou: " <> renderOutcome o))
 
+-- * Ring: examples/Ring.sol (F13d), confirmado em ExamplesF13.t.sol
+
+ringTests :: [TestTree]
+ringTests =
+  [ testCase "valores iniciais" $ do
+      q r "count" [] w0 @?= Success [uint 0]
+      q r "pushes" [] w0 @?= Success [uint 0]
+      q r "notified" [] w0 @?= Success [bool False]
+      q r "average" [] w0 @?= Reverted (RevertCustom "Empty()" [])
+      q r "snapshot" [] w0 @?= Success [arr [0, 0, 0, 0]]
+      q r "tagWidth" [] w0 @?= Success [uint 4]
+      q r "tag" [] w0 @?= Success [bytes 0x52494e47]
+      q t "invariant_countFollowsPushes" [] w0 @?= Success [bool True]
+  , testCase "push: janela, histórico e aviso" $ do
+      let w = pushAll [10, 20, 30] w0
+      q r "count" [] w @?= Success [uint 3]
+      q r "sum" [] w @?= Success [uint 60]
+      q r "average" [] w @?= Success [uint 20]
+      q r "notified" [] w @?= Success [bool True]
+      q wt "pings" [] w @?= Success [uint 3]
+      q r "history" [uint 0] w @?= Success [uint 10]
+      q r "history" [uint 2] w @?= Success [uint 30]
+      q r "history" [uint 3] w @?= Success [uint 0]
+      q r "snapshot" [] w @?= Success [arr [10, 20, 30, 0]]
+  , testCase "a janela dá a volta" $ do
+      let w = pushAll [1 .. 6] w0
+      q r "count" [] w @?= Success [uint 4]
+      q r "sum" [] w @?= Success [uint 18]
+      q r "average" [] w @?= Success [uint 4]
+      q r "history" [uint 5] w @?= Success [uint 6]
+      q r "history" [uint 7] w @?= Success [uint 0]
+      q r "snapshot" [] w @?= Success [arr [5, 6, 3, 4]]
+      q t "invariant_countFollowsPushes" [] w @?= Success [bool True]
+  , testCase "observador sem fallback: notified fica falso" $ do
+      let (r2, w1) = dep "Ring" [address t] w0
+          w2 = pushAll' r2 [1] w1
+      q r2 "notified" [] w2 @?= Success [bool False]
+      q r2 "count" [] w2 @?= Success [uint 1]
+  ]
+  where
+    src = either (error . renderTypeError) id (newWorldFromSource ringSource)
+    dep n args w = case deploy carol n args w of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    (wt, wa) = dep "Watcher" [] src
+    (r, wb) = dep "Ring" [address wt] wa
+    (t, w0) = dep "RingTest" [address r] wb
+    arr = DArr . map uint
+    q a f args w = query carol a f args w
+    pushAll = pushAll' r
+    pushAll' a vs w = foldl (\wi v -> case call alice a "push" [uint v] wi of
+                                       (Success _, w') -> w'
+                                       (o, _) -> error ("push falhou: " <> renderOutcome o)) w vs
+
 -- * Tuplas: o alvo de tests/semantica/test/Tuples.t.sol (TupleTarget)
 
 tupleTarget :: Scontract
@@ -1275,6 +1332,67 @@ fileLevelFactTests =
       (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
     (t, w0) = dep "FileLevelTarget" src
     q f args = query alice t f args w0
+
+-- * Chamada de baixo nível com o resultado numa variável de estado (F13d):
+-- tests/semantica/test/Calls.t.sol, test_lowLevelStateTarget
+
+lowStateTests :: [TestTree]
+lowStateTests =
+  [ testCase "Calls.t.sol: test_lowLevelStateTarget" $ do
+      let (o1, w1) = call alice ls "ping" [address clearer] w0
+      o1 @?= Success []
+      query alice ls "flag" [] w1 @?= Success [bool True]
+      let (_, w2) = call alice ls "ping" [address failing] w1
+      query alice ls "flag" [] w2 @?= Success [bool False]
+      let (_, w3) = call alice ls "ping" [address 0xE0A] w2
+      query alice ls "flag" [] w3 @?= Success [bool True]
+  ]
+  where
+    prog =
+      [ contract "LowState" [stateVar Public boolT "flag" Nothing]
+          [ fun "ping" [("a", addressT)] [] External Nonpayable [lowCall (LtSet "flag") (var "a") Nothing]
+          , fun "setFlag" [("v", boolT)] [] External Nonpayable [st "flag" =: var "v"] ]
+          Nothing
+      , withFallback True [extS (conv (named "LowState") sender) "setFlag" [litBool False]]
+          (contract "FlagClearer" [] [] Nothing)
+      , withFallback True [revert0] (contract "FlagFailing" [] [] Nothing) ]
+    src = either (error . renderTypeError) id (fromSrc prog)
+    dep n w = case deploy alice n [] w of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
+    (ls, wa) = dep "LowState" src
+    (clearer, wb) = dep "FlagClearer" wa
+    (failing, w0) = dep "FlagFailing" wb
+
+-- * b.length de bytesM (F13d): tests/semantica/test/Arithmetic.t.sol,
+-- test_bytesLengthEvaluatesOperand
+
+bytesLengthTests :: [TestTree]
+bytesLengthTests =
+  [ testCase "Arithmetic.t.sol: test_bytesLengthEvaluatesOperand" $ do
+      let (o, w1) = call alice t "lengthOfCall" [] w0
+      o @?= Success [uint 2]
+      query alice t "lengthCalls" [] w1 @?= Success [uint 1]
+      query alice t "lengthOfQuotient" [uint 6, uint 3] w0 @?= Success [uint 2]
+      query alice t "lengthOfQuotient" [uint 1, uint 0] w0 @?= Reverted (RevertPanic 0x12)
+      -- dentro de unchecked e sobre um bytes32
+      query alice t "lengthUnchecked" [bytes 7] w0 @?= Success [uint 32]
+  ]
+  where
+    b2 = bytesN 2
+    prog =
+      [ contract "BytesLength" [stateVar Public uint256 "lengthCalls" Nothing]
+          [ fun "bump" [] [("", b2)] Internal Nonpayable [st "lengthCalls" +=: lit 1, ret (hex 4 0x1234)]
+          , fun "lengthOfCall" [] [("", uint8)] External Nonpayable [ret (lengthE (callE "bump" []))]
+          , fun "lengthOfQuotient" [("x", uintN 16), ("y", uintN 16)] [("", uint8)] External Pure
+              [ret (lengthE (conv b2 (divE (var "x") (var "y"))))]
+          , fun "lengthUnchecked" [("b", bytesN 32)] [("", uint8)] External Pure
+              [unchecked [ret (lengthE (var "b"))]] ]
+          Nothing ]
+    src = either (error . renderTypeError) id (fromSrc prog)
+    (t, w0) = case deploy alice "BytesLength" [] src of
+      (Success [], a', w') -> (a', w')
+      (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
 
 -- * string: o alvo de tests/semantica/test/Strings.t.sol (StringTarget)
 

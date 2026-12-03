@@ -18,7 +18,7 @@
 -- * Rejeita, com o identificador da especificação, os recursos fora do MiniSol
 --   e as restrições que dependem só da sintaxe e dos nomes declarados; e, como
 --   "não suportado ainda", o que é MiniSol mas não tem forma em @Surface.v@
---   (tamanho de array dado por constante).
+--   (desde a F13d, nada).
 -- * Nomes qualificados (F13c, ADR 0033): @D.T@, com @D@ um contrato ou uma
 --   interface do programa, vira o identificador com ponto @"D.T"@ (tipo,
 --   construtor de struct, evento, erro, @D.E.V@); a elaboração confere que
@@ -56,6 +56,7 @@ import SolPbt.Core.Interp
   , Stup (..)
   , Sstruct_decl (..)
   , Sty (..)
+  , Slen (..)
   , Svar_decl (..)
   , Unop (..)
   , Visibility (..)
@@ -70,6 +71,7 @@ data Env = Env
   , envEnums :: Set.Set Ident           -- ^ enums visíveis
   , envFuns :: Set.Set Ident            -- ^ funções do contrato
   , envScopes :: Map.Map Ident Scope    -- ^ as structs e enums de cada contrato e interface
+  , envConsts :: Map.Map Ident Pos      -- ^ as constantes do contrato e onde são declaradas
   , envPos :: Pos                       -- ^ posição do comando ou declaração atual
   }
 
@@ -99,10 +101,6 @@ outL c m = failL KOutOfScope (Just c) ("not in MiniSol: " <> m)
 
 restrictL :: Text -> Text -> L a
 restrictL c = failL KRestriction (Just c)
-
--- | MiniSol, mas ainda sem forma na forma concreta de Rocq.
-pendingL :: Text -> L a
-pendingL what = failL KPending Nothing (what <> " are part of MiniSol but not yet supported by the formal core (ADR 0022)")
 
 at :: Pos -> L a -> L a
 at p = local (\e -> e {envPos = p})
@@ -134,7 +132,7 @@ lowerProgram src ds = evalStateT (runReaderT prog env0) 0
     Scope fileStructs fileEnums = scopeOf fms
     fms = [m | TDecl m <- ds]
     env0 = Env src (Set.fromList (map ctName cts)) fileStructs fileEnums Set.empty
-               (Map.fromList [(ctName c, scopeOf (ctMembers c)) | c <- cts]) (Pos 1 1)
+               (Map.fromList [(ctName c, scopeOf (ctMembers c)) | c <- cts]) Map.empty (Pos 1 1)
     prog = do
       (sts, ens, evs, ers) <- typeDecls fms
       MkSProgram sts ens evs ers <$> mapM lowerContract cts
@@ -157,8 +155,9 @@ lowerContract (Contract p iface name ms) = at p $ do
   declName name
   let Scope structs enums = scopeOf ms
       funNames = Set.fromList [n | Member _ (MFunction n _ _ _ _) <- ms]
+      consts = Map.fromList [(n, q) | Member q (MVar _ as n _) <- ms, VaConstant `elem` as]
   local (\e -> e { envStructs = Map.union structs (envStructs e), envEnums = Set.union enums (envEnums e)
-                 , envFuns = funNames }) $ do
+                 , envFuns = funNames, envConsts = consts }) $ do
     (sts, ens, evs, ers) <- typeDecls ms
     vars <- sequence [at q (lowerVar t as n i) | Member q (MVar t as n i) <- ms]
     mods <- sequence [at q (lowerModifier n ps b) | Member q (MModifier n ps b) <- ms]
@@ -250,11 +249,31 @@ lowerTy = \case
     case e of
       ENum n -> fixed t' n
       EHex n _ -> fixed t' n
-      _ -> pendingL "array lengths given by constants or expressions"
+      _ -> SyArrayC t' <$> lowerLen e
   where
     fixed t' n
-      | n >= 1 = pure (SyArray t' n)
-      | otherwise = syntaxL "arrays must have at least one element"
+      | n < 1 = syntaxL "arrays must have at least one element"
+      | n >= 2 ^ (256 :: Int) = failL KType Nothing "array length too large, maximum is 2**256 - 1"
+      | otherwise = pure (SyArray t' n)
+
+-- | O tamanho de um array dado por uma expressão constante (F13d, ADR 0034):
+-- literais inteiros, nomes e operadores, como no solc; a elaboração a avalia.
+-- Uma constante usada no tamanho é declarada antes, no texto, da declaração
+-- que tem o tipo (o solc rejeita o contrário, @type/array-length-constant-later@).
+lowerLen :: Expr -> L Slen
+lowerLen = \case
+  ENum z -> pure (LNum z)
+  EHex z d -> pure (LHex z d)
+  EId x -> do
+    consts <- asks envConsts
+    Pos l c <- asks envPos
+    case Map.lookup x consts of
+      Just (Pos l' c') | (l', c') > (l, c) ->
+        failL KType Nothing ("the constant `" <> T.pack x <> "` is used in an array length before its declaration")
+      _ -> pure (LName x)
+  EUn o a -> LUn o <$> lowerLen a
+  EBin o a b -> LBin o <$> lowerLen a <*> lowerLen b
+  _ -> failL KType Nothing "invalid array length, expected an integer literal or a constant expression"
 
 -- | Tipo de uma local, de um parâmetro ou de um retorno: @memory@ é 'SyMem'.
 -- Uma @string@ ali é sempre @string memory@ (R-STRING-STORAGE, ADR 0031).

@@ -22,6 +22,7 @@ import SolPbt.EDSL.Examples.Ledger (ledger)
 import SolPbt.EDSL.Examples.MyToken (myTokenM1, myTokenM1SelfTransfer, myTokenM1Unchecked)
 import SolPbt.EDSL.Examples.Payroll (payroll)
 import qualified SolPbt.EDSL.Examples.Market as Market
+import qualified SolPbt.EDSL.Examples.Ring as Ring
 import qualified SolPbt.EDSL.Examples.Pool as Pool
 import qualified SolPbt.EDSL.Examples.Profiles as Profiles
 import SolPbt.EDSL.Examples.Registry (registry)
@@ -100,6 +101,11 @@ examples =
       (tr, w2) <- dep alice "Trader" [address b] w1
       (t, w3) <- dep alice "BookTest" [address b] w2
       pure ([b, tr, t], w3)
+  , Example "Ring" B.ringSource Ring.ringProgram $ \w0 -> do
+      (wt, w1) <- dep alice "Watcher" [] w0
+      (r, w2) <- dep alice "Ring" [address wt] w1
+      (t, w3) <- dep alice "RingTest" [address r] w2
+      pure ([wt, r, t], w3)
   ]
 
 -- | O mundo inicial: os atores com ether e os contratos implantados.

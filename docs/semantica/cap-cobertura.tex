@@ -126,14 +126,12 @@ As pendências que a Parte~I deixou para outras fases foram resolvidas assim:
         qualificados $D.T$ (tipos, $D.E.V$, construtores $D.S(\dots)$, \kw{emit}, \kw{revert} e
         \texttt{require} com erro); structs e enums de outro contrato nas chamadas externas
         (corpus \texttt{43-file-level-qualified}).
+  \item \textbf{F13d} (ADR~0034). Tamanho de array fixo dado por uma expressão constante
+        (corpus \texttt{44-array-length-constant}); $e.\sx{length}$ de $\tbytes{M}$; o
+        resultado de uma chamada de baixo nível numa variável de estado
+        (\texttt{45-low-level-state-target}).
 \end{itemize}
 
-\noindent Limitações que continuam. Fazem parte do MiniSol desta especificação, mas ainda não têm
-forma concreta em Rocq, então o parser (ADR~0022) os rejeita como ``não suportados ainda'', e a
-EDSL não os escreve. Os casos do corpus que os usam estão listados em
-\texttt{hs/solpbt-syntax/test/Corpus.hs}.
-\begin{itemize}[nosep]
-  \item tamanho de array fixo dado por uma constante ou expressão (\texttt{uint256[N]});
-  \item $e.\sx{length}$ de $\tbytes{M}$;
-  \item o resultado de uma chamada de baixo nível guardado fora de uma local.
-\end{itemize}
+\noindent Com a F13d, todo o MiniSol desta especificação tem forma concreta em Rocq: o parser não
+rejeita nada como ``não suportado ainda'', e a lista de casos pendentes de
+\texttt{hs/solpbt-syntax/test/Corpus.hs} está vazia.

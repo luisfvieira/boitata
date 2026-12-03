@@ -39,6 +39,7 @@ library
     SolPbt.EDSL.Examples.Profiles
     SolPbt.EDSL.Examples.Pool
     SolPbt.EDSL.Examples.Market
+    SolPbt.EDSL.Examples.Ring
     SolPbt.EDSL.Examples.Crowdfund
     SolPbt.EDSL.Examples.Vault
     SolPbt.EDSL.Examples.Bank

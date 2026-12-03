@@ -2,16 +2,17 @@
 pragma solidity ^0.8.27;
 
 contract FeeVault {
+    uint16 public constant BPS = 10000;
+    uint16 constant MAX_FEE = uint16(BPS) / 20;
+    uint64 constant CAP = uint64(2) ** 40;
+    uint64 constant MIN_DEPOSIT = uint64(CAP) >> 30;
+
     event Deposited(address indexed, uint64, uint64);
 
     error FeeTooHigh(uint16, uint16);
     error BelowMinimum(uint64);
     error OverCap(uint64, uint64);
 
-    uint16 public constant BPS = 10000;
-    uint16 constant MAX_FEE = uint16(BPS) / 20;
-    uint64 constant CAP = uint64(2) ** 40;
-    uint64 constant MIN_DEPOSIT = uint64(CAP) >> 30;
     address public immutable owner;
     uint16 public immutable fee;
     uint64 public immutable cap;

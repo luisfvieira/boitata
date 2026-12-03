@@ -253,8 +253,7 @@ com o identificador `OUT-*`/`R-*`; `for` e `do`-`while` viram `while` com a mesm
 (confirmada no EVM); `e.length`, `e.balance`, `e.push(...)` e `e.pop()` são resolvidos pelo tipo
 de `e` na elaboração (regras novas em `coq/Elab.v`, com as provas). O que é MiniSol mas ainda não
 tem forma em `Surface.v` (na F7: tuplas, valores `string`, declarações de nível de arquivo, nomes
-qualificados, tamanho de array dado por constante; tuplas, `string`, declarações de nível de
-arquivo e nomes qualificados entraram na F13) é rejeitado
+qualificados, tamanho de array dado por constante; todos entraram na F13) é rejeitado
 como não suportado ainda. A
 propriedade `parse ∘ pretty = id` (módulo uma forma canônica) vale em contratos aleatórios da
 EDSL e num gerador da sintaxe toda, e o corpus `tests/minisol` é a suíte de aceitação do
@@ -389,6 +388,18 @@ enums de nível de arquivo (`StructScope`, `EnumScope`), `fileEvent` e `fileErro
 de arquivo passam a outro contrato. O exemplo `examples/Market.sol` foi confirmado no EVM
 (`ExamplesF13.t.sol`).
 
+**F13d: tamanho de array por constante e os itens pequenos**
+([ADR 0034](decisoes/0034-f13d-tamanhos-e-itens-pequenos.md)): o tamanho de um array fixo dado
+por uma expressão constante (literais, constantes e operadores, como no solc), avaliado pela
+elaboração com a avaliação das partes de uma divisão (R-CONST-EVAL); `b.length` de `bytesM`,
+escrito na forma anotada como `(b == 0) ? M : M`, que avalia `b` uma vez; e o resultado de uma
+chamada de baixo nível numa variável de estado, gravado depois da chamada por uma local oculta. O
+núcleo não muda, e os teoremas continuam sem axiomas. A regra de ordem do solc (a constante de um
+tamanho é declarada antes do uso) fica no parser, e o pretty-printer escreve as constantes
+primeiro. A EDSL ganhou `bytesLen` e `lowCallIntoState`. O exemplo `examples/Ring.sol` foi
+confirmado no EVM (`ExamplesF13.t.sol`). Com a F13d, todo o MiniSol da especificação está no
+núcleo, e `pendingCases` ficou vazio.
+
 **Base de confiança (sem prova):** kernel do Coq, extração (inclusive os `import`s que o
 `coq/Makefile` acrescenta ao arquivo extraído), GHC, realizadores de `ExtrSolPbt.v` (mapas,
 comparações e divisão de inteiros), e o Haskell fora do núcleo (EDSL, parser, pretty-printer,
@@ -447,7 +458,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
-| F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas ([ADR 0032](decisoes/0032-f13b-tuplas.md)); F13c: declarações de nível de arquivo ([ADR 0033](decisoes/0033-f13c-nivel-de-arquivo.md)); F13d: tamanho de array por constante | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
+| F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas ([ADR 0032](decisoes/0032-f13b-tuplas.md)); F13c: declarações de nível de arquivo ([ADR 0033](decisoes/0033-f13c-nivel-de-arquivo.md)); F13d: tamanho de array por constante ([ADR 0034](decisoes/0034-f13d-tamanhos-e-itens-pequenos.md)) | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
 
 ## 6. Riscos
 

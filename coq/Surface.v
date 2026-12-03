@@ -67,10 +67,11 @@
       [SyNamed "D.S"], [SxEnumVal "D.E" v], o construtor [SxCall "D.S" args]
       e [SsEmit "D.Ev" args]. Identificadores do Solidity não têm ponto.
 
+    - tamanho de array dado por uma expressão constante (F13d, ADR 0034):
+      [SyArrayC t l], com [l : slen]; a elaboração o avalia.
+
     O fragmento é o da forma anotada (M1, os incrementos 1, 3a, 3b, 3c, 4, 5,
-    6, 7, 8a e 8b da F3b, a F11a, a F13a, a F13b e a F13c).
-    Fica de fora [b.length] de [bytesM], que a forma anotada não representa
-    (o solc avalia [b]). Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
+    6, 7, 8a e 8b da F3b, a F11a e a F13). Unidades, escapes e [uint]/[int] sem largura são resolvidos pelo
     parser. Parâmetros e retornos sem nome usam o nome vazio; a elaboração
     lhes dá nomes ocultos. *)
 
@@ -79,6 +80,17 @@ From SolPbt Require Import Syntax.
 Import ListNotations.
 
 (** ** Tipos *)
+
+(** O tamanho de um array fixo dado por uma expressão constante (F13d,
+    ADR 0034): literais inteiros, constantes do contrato e operadores, como
+    no solc ("integer literal or constant expression"). Um tamanho que é só
+    um literal é [SyArray t n]. *)
+Inductive slen : Type :=
+| LNum (z : Z)                           (** literal decimal *)
+| LHex (z : Z) (d : Z)                   (** literal hexadecimal com [d] dígitos *)
+| LName (x : ident)                      (** uma constante *)
+| LUn (op : unop) (l : slen)
+| LBin (op : binop) (l1 l2 : slen).
 
 Inductive sty : Type :=
 | SyBool
@@ -92,7 +104,8 @@ Inductive sty : Type :=
 | SyArray (t : sty) (n : Z)
 | SyDArray (t : sty)
 | SyMem (t : sty)                        (** [t memory] *)
-| SyString.                              (** [string] (ADR 0031) *)
+| SyString                               (** [string] (ADR 0031) *)
+| SyArrayC (t : sty) (l : slen).         (** [t[l]] com [l] uma expressão constante (F13d) *)
 
 (** ** Expressões *)
 

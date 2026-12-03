@@ -2,6 +2,8 @@
 pragma solidity ^0.8.27;
 
 contract CoinFlip {
+    bytes32 public constant DOMAIN = keccak256(abi.encode(uint256(1)));
+
     event Committed(address indexed, bytes32);
     event Revealed(address indexed, uint256);
 
@@ -9,7 +11,6 @@ contract CoinFlip {
     error BadReveal(address);
     error Pending();
 
-    bytes32 public constant DOMAIN = keccak256(abi.encode(uint256(1)));
     address public immutable alice;
     address public immutable bob;
     mapping(address => bytes32) public commitments;

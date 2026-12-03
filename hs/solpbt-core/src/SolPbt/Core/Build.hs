@@ -21,6 +21,7 @@ module SolPbt.Core.Build
   , stringT
   , mapping
   , arrayOf
+  , arrayLen
   , dynArray
   , named
   , memory
@@ -185,6 +186,11 @@ dynArray = SyDArray
 -- | Uma struct ou um enum declarado no contrato ('contractT').
 named :: String -> Sty
 named = SyNamed
+
+-- | @T[l]@ com o tamanho dado por uma expressão constante (F13d): literais,
+-- constantes e operadores ('Slen').
+arrayLen :: Sty -> Slen -> Sty
+arrayLen = SyArrayC
 
 -- | @T memory@: uma local, um parâmetro ou um retorno em memória. Um tipo
 -- referência sem 'memory' é um ponteiro de storage.

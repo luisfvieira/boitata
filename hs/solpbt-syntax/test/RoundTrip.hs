@@ -112,10 +112,32 @@ genTy d
       , (1, SyMapping <$> oneof [genElem, pure SyString, SyNamed <$> oneof [enumNames, elements contracts]]
                <*> genTy (d - 1))
       , (1, SyArray <$> genTy (d - 1) <*> choose (1, 5))
+      , (1, SyArrayC <$> genTy (d - 1) <*> genLen)
       , (1, SyDArray <$> genTy (d - 1))
       ]
   where base = frequency [ (4, genElem), (1, pure SyString)
                          , (2, SyNamed <$> oneof [structNames, enumNames, elements (contracts <> interfaces)]) ]
+
+-- | O tamanho de um array dado por uma expressão constante (F13d): nunca só um
+-- literal, que o parser lê como 'SyArray'; literais não negativos (o
+-- negativo é lido como @-z@). Os nomes não são de variáveis do programa: uma
+-- constante declarada depois do uso seria rejeitada pelo parser.
+genLen :: Gen Slen
+genLen = oneof
+  [ LName <$> lenName
+  , LUn <$> elements [UNeg, UBitNot] <*> sub
+  , LBin <$> elements [BAdd, BSub, BMul, BDiv, BMod, BExp, BShl, BShr] <*> sub <*> sub ]
+  where
+    sub = frequency
+      [ (3, LNum <$> choose (0, 1000))
+      , (1, do z <- choose (0, 4096); extra <- choose (0, 2)
+               pure (LHex z (toInteger (length (hexDigits z)) + extra)))
+      , (2, LName <$> lenName)
+      , (1, LUn UNeg . LName <$> lenName)
+      , (1, LBin BMul <$> (LNum <$> choose (1, 9)) <*> (LName <$> lenName)) ]
+
+lenName :: Gen Ident
+lenName = elements ["LEN", "K2"]
 
 -- | Tipo de local, parâmetro ou retorno: pode estar em @memory@; uma
 -- @string@ está sempre (R-STRING-STORAGE).
