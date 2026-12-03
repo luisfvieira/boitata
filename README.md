@@ -36,9 +36,9 @@ $ solpbt test Savings.sol
 ```
 
 Os contratos são escritos em **MiniSol**, o subconjunto de Solidity 0.8.x com semântica formal.
-Ele tem tipos valor, `mapping`, arrays, structs, enums, modificadores, eventos, erros customizados,
-ether, chamadas externas, `try`/`catch` e `keccak256`. Herança, `import`, bibliotecas e `new`
-ficam de fora.
+Ele tem tipos valor, `string`, tuplas, `mapping`, arrays, structs, enums, declarações de nível de
+arquivo, modificadores, eventos, erros customizados, ether, chamadas externas, `try`/`catch` e
+`keccak256`. Herança, `import`, bibliotecas e `new` ficam de fora.
 
 ## Documentação
 
@@ -52,7 +52,8 @@ ficam de fora.
 
 ## Status
 
-As fases F0 a F12 do [plano](docs/PLANO.md) estão concluídas.
+As fases F0 a F13 do [plano](docs/PLANO.md) estão concluídas: todo o MiniSol da especificação está
+no núcleo Rocq.
 - **Formalização.** A sintaxe, a tipagem, o type checker, a elaboração, a semântica relacional e o
   interpretador estão em Rocq, com os teoremas obrigatórios provados sem axiomas: correção e
   completude do interpretador, determinismo, segurança de tipos, correção do type checker e da
@@ -65,8 +66,10 @@ As fases F0 a F12 do [plano](docs/PLANO.md) estão concluídas.
 - **Comparação.** Com o mesmo orçamento de chamadas, o `solpbt` achou 106 de 110 variantes com
   defeito, o Medusa 104, o Echidna 95 e o Foundry 93 ([resultados](experiments/RESULTADOS.md)).
 
-A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release, e a primeira release
-ainda não foi publicada. Até lá, o `solpbt` é compilado a partir do código-fonte.
+A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release com a versão da ação. A
+primeira release (`v0.1.0`) já foi publicada, mas o repositório ainda é privado, e o download sem
+autenticação só funciona quando ele for público. Até lá, o `solpbt` é compilado a partir do
+código-fonte.
 
 ## Toolchain
 

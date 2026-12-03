@@ -22,7 +22,7 @@ jobs:
     name: Rocq (extração)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: coq-community/docker-coq-action@v1
         with:
           custom_image: ${{ env.ROCQ_IMAGE }}
@@ -31,7 +31,7 @@ jobs:
             sudo chown -R "$(id -u):$(id -g)" .
             make -C coq -j"$(nproc)"
             sudo chown -R 1001:116 .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extracted
           path: hs/solpbt-core/extracted/
@@ -42,8 +42,8 @@ jobs:
     needs: extract
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: extracted
           path: hs/solpbt-core/extracted
@@ -52,7 +52,7 @@ jobs:
         with:
           ghc-version: ${{ env.GHC_VERSION }}
           cabal-version: ${{ env.CABAL_VERSION }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
           key: release-cabal-${{ runner.os }}-ghc-${{ env.GHC_VERSION }}-${{ hashFiles('cabal.project', 'hs/*/*.cabal') }}
