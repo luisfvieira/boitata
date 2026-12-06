@@ -11,7 +11,7 @@ configuração em [`solpbt.toml`](solidity/solpbt.toml) e a saída esperada em
 ## 1. Preparação
 
 O `solpbt` é compilado a partir do código-fonte. A toolchain é descrita no
-[README](../../README.md#toolchain), e o interpretador vem do Rocq, que precisa ser extraído
+[README](../../README.pt-BR.md#toolchain), e o interpretador vem do Rocq, que precisa ser extraído
 antes da compilação Haskell:
 
 ```sh

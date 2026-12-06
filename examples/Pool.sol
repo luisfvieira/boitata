@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
 /// Uma reserva de troca entre dois saldos contábeis, com taxa de 0,3% (F13b,

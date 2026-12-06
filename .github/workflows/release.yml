@@ -93,3 +93,11 @@ jobs:
             gh release create "$TAG" solpbt-linux-x86_64.tar.gz solpbt-linux-x86_64.tar.gz.sha256 \
               --title "solpbt $TAG" --generate-notes
           fi
+
+  # Confere a release publicada pelo caminho de download da Action (sha256 incluído).
+  download:
+    name: Action (download da release)
+    needs: build
+    uses: ./.github/workflows/action-download.yml
+    with:
+      version: ${{ github.ref_name }}

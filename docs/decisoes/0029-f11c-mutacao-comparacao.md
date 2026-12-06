@@ -113,61 +113,70 @@ partir de contratos), e Echidna, Medusa e Foundry implantam um contrato sem argu
 ## Resultados
 
 A tabela completa está em `experiments/RESULTADOS.md` (14 campanhas com 10 sementes e 228
-mutantes com uma semente, nas quatro ferramentas, 1 472 execuções).
+mutantes com uma semente, nas quatro ferramentas, 1 472 execuções). Os números abaixo são da
+rodada de 2026-12-05, com a `v0.2.0` (todo o MiniSol no núcleo). A primeira rodada, de
+2026-12-01, era da `v0.1.0`. Nas variantes, a segunda mudou duas células: o Medusa, que não
+aceita semente, achou o `BankReentrant` em 4 de 10 (antes 5), e o Foundry achou o
+`TokenInfiniteAllowance` em 8 de 10 (antes 9). Nos mutantes, mudaram três, cada um numa
+ferramenta (um a mais para o Foundry, dois a menos para o Medusa). O solpbt e o Echidna deram
+as mesmas detecções.
 
 - **Detecção nas variantes** (11 variantes com 10 sementes, 110 campanhas):
 
   | Ferramenta | Achadas |
   |---|---|
   | solpbt | 106 |
-  | Medusa | 104 |
+  | Medusa | 103 |
   | Echidna | 95 |
-  | Foundry | 93 |
+  | Foundry | 92 |
 
   Nenhuma ferramenta acusou falha nas versões corretas. Onde cada uma falhou:
   - Echidna: não achou o `TokenInfiniteAllowance` em nenhuma semente.
   - Foundry: não achou o `BlackJackUnchecked` em nenhuma semente, e o `BankReentrant` em 5 de 10.
-  - Medusa: achou o `BankReentrant` em 5 de 10.
+  - Medusa: achou o `BankReentrant` em 4 de 10.
   - solpbt: achou o `BankReentrant` e o `BlackJackUnchecked` em 8 de 10 cada.
 - **Tempo.** O tempo de uma campanha correta inteira, com cerca de 116 mil chamadas, ficou:
 
   | Ferramenta | Tempo |
   |---|---|
-  | solpbt | 2,2–5,1 s |
-  | Foundry | 6–9 s |
-  | Medusa | 36–81 s |
-  | Echidna | 110–249 s |
+  | solpbt | 2,0–5,0 s |
+  | Foundry | 5,6–8,7 s |
+  | Medusa | 33–78 s |
+  | Echidna | 105–240 s |
 
   Todas rodaram com um worker. O interpretador extraído, com o Keccak extraído, é mais rápido
   que o EVM das outras ferramentas neste uso. Nas outras três, cada passo passa pelo harness
-  (um `prank` e uma chamada a mais). Nas variantes, o solpbt chega à detecção em até 3,3 s
-  (mediana), e o Echidna em até 53 s.
+  (um `prank` e uma chamada a mais). Nas variantes, o solpbt chega à detecção em até 2,6 s
+  (mediana), e o Echidna em até 49 s.
 - **Chamadas até a detecção.** Só o solpbt e o Foundry as informam. O solpbt precisa de menos
   chamadas nos defeitos rasos, porque as sequências começam curtas:
   - `BlackJackBlockRandom`: 88 contra 1 131;
-  - `TokenSelfTransfer`: 237 contra 1 876.
+  - `TokenSelfTransfer`: 237 contra 1 500.
 
   O Foundry, guiado por cobertura, precisa de menos chamadas em alguns defeitos de vários passos:
-  - `TokenUnchecked`: 1 550 contra 8 342;
+  - `TokenUnchecked`: 1 346 contra 8 342;
   - `BlackJackNoAccessControl`: 9 152 contra 38 770;
   - `BlackJackReentrant`: 18 807 contra 39 092.
-- **Tamanho do contraexemplo.** É o mesmo nas quatro ferramentas (1 a 3 passos), com duas
-  exceções: o Foundry deixa 6 passos no `BankReentrant` e 3 no `TokenUnchecked`, onde as outras
-  deixam 3 e 2.
+- **Tamanho do contraexemplo.** É quase sempre o mesmo nas quatro ferramentas (1 a 3 passos), com
+  três exceções:
+  - o Foundry deixa 8 passos no `BankReentrant`, onde as outras deixam 3;
+  - no `BlackJackReentrant`, o Medusa deixa 4 e o Foundry 3, onde o solpbt e o Echidna deixam 2;
+  - no `BlackJackUnchecked`, o Medusa deixa 2, onde o solpbt e o Echidna deixam 1.
 - **Mutantes.** Dos 228, as ferramentas mataram 56 (25%) juntas:
 
   | Ferramenta | Mortos |
   |---|---|
-  | Medusa | 55 |
   | solpbt | 54 |
-  | Foundry | 53 |
+  | Foundry | 54 |
+  | Medusa | 53 |
   | Echidna | 47 |
 
-  Nenhum mutante foi morto por uma ferramenta só. Dos nove mortos que o Echidna perdeu, sete são
-  do `Token`: cinco no `_spendAllowance` (o mesmo ponto cego do `TokenInfiniteAllowance`) e dois
-  que trocam `-` por `/` no saldo (`_transfer` e `_burn`). O solpbt perdeu dois mutantes do
-  BlackJack, cada um achado por duas das outras ferramentas: um `join` sem a conferência da fase
-  e um `reveal` com a fase negada.
+  Só um mutante foi morto por uma ferramenta sozinha: o `reveal` do BlackJack com a fase negada
+  (`BlackJack/m0074`), que só o Echidna matou, com 4 passos (na primeira rodada, o Medusa também
+  o matou). Dos nove mortos que o Echidna perdeu, sete são do `Token`: cinco no `_spendAllowance`
+  (o mesmo ponto cego do `TokenInfiniteAllowance`) e dois que trocam `-` por `/` no saldo
+  (`_transfer` e `_burn`). O solpbt perdeu dois mutantes do BlackJack: esse
+  `reveal` e um `join` sem a conferência da fase, que o Foundry e o Medusa mataram.
 
   Os 172 vivos mostram sobretudo o limite das propriedades dos estudos, não das ferramentas. Os
   contratos de teste conferem solvência, conservação, controle de acesso e imprevisibilidade, e
@@ -187,7 +196,7 @@ fecha com os contratos de teste da F11b como estão, e a limitação fica regist
 
 **Motivos.**
 - O objetivo da F11c é comparar as ferramentas. Com as mesmas propriedades nas quatro, a
-  comparação vale, e as diferenças de detecção (variantes) e de mortos (47 a 55) são das
+  comparação vale, e as diferenças de detecção (variantes) e de mortos (47 a 54) são das
   ferramentas.
 - Fortalecer as propriedades muda os estudos da F11b (contratos de teste, golden
   `case-studies/expected.txt`, contraexemplos exportados) e exige rodar de novo todos os

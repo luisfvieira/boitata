@@ -8,7 +8,8 @@ nos [ADRs](decisoes/). O método e as tabelas completas dos experimentos estão 
 [`experiments/RESULTADOS.md`](../experiments/RESULTADOS.md).
 
 Os números são de dezembro de 2026, na versão desta fase, e foram medidos na máquina de
-desenvolvimento.
+desenvolvimento. Os experimentos da seção 6 foram refeitos com a `v0.2.0` em 5 de dezembro de
+2026.
 
 ## 1. Objetivo
 
@@ -108,10 +109,10 @@ O MiniSol é um subconjunto **fiel** (princípio P1): todo programa aceito compi
 não especifica a ordem de avaliação, a disciplina de efeitos (`R-EFFECTS`) rejeita os programas
 em que a ordem mudaria o estado.
 
-- **Corpus** ([`tests/minisol/`](../tests/minisol/)): 255 casos. São 41 aceitos, 54 rejeitados
-  por uma restrição do MiniSol, 22 fora do escopo e 138 com erro de tipo. Cada caso declara o que
+- **Corpus** ([`tests/minisol/`](../tests/minisol/)): 306 casos. São 46 aceitos, 65 rejeitados
+  por uma restrição do MiniSol, 22 fora do escopo e 173 com erro de tipo. Cada caso declara o que
   o `solc` faz, e o CI confere.
-- **Fatos de execução** ([`tests/semantica/`](../tests/semantica/)): 199 testes Foundry, nos dois
+- **Fatos de execução** ([`tests/semantica/`](../tests/semantica/)): 242 testes Foundry, nos dois
   geradores. A especificação cita cada teste pelo nome.
 - **Teste diferencial** ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)): contratos aleatórios
   da EDSL e os exemplos, com sequências aleatórias, viram testes Foundry. Eles comparam no EVM
@@ -169,25 +170,27 @@ mesmo, cerca de 116 mil chamadas, com um worker, em 10 sementes:
 
 | | solpbt | Medusa | Echidna | Foundry |
 |---|---|---|---|---|
-| Variantes achadas (de 110) | 106 | 104 | 95 | 93 |
+| Variantes achadas (de 110) | 106 | 103 | 95 | 92 |
 | Falsos positivos nas versões corretas | 0 | 0 | 0 | 0 |
-| Campanha correta inteira | 2,2–5,1 s | 36–81 s | 110–249 s | 6–9 s |
-| Mutantes mortos (de 228) | 54 | 55 | 47 | 53 |
+| Campanha correta inteira | 2,0–5,0 s | 33–78 s | 105–240 s | 6–9 s |
+| Mutantes mortos (de 228) | 54 | 53 | 47 | 54 |
 
 - **Onde cada uma falhou.**
   - O Echidna não achou a allowance infinita em nenhuma semente.
   - O Foundry não achou o overflow do BlackJack em nenhuma semente e achou a reentrância do banco
     em 5 de 10.
-  - O Medusa achou a reentrância do banco em 5 de 10.
+  - O Medusa achou a reentrância do banco em 4 de 10.
   - O solpbt achou essa reentrância e o overflow do BlackJack em 8 de 10 cada.
 - **Chamadas até a detecção.** O solpbt precisa de menos chamadas nos defeitos rasos, porque as
   sequências começam curtas. No `BlackJackBlockRandom`, foram 88 contra 1 131 do Foundry. O
   Foundry, guiado por cobertura, precisa de menos em alguns defeitos de vários passos. No
   `BlackJackNoAccessControl`, foram 9 152 contra 38 770.
-- **Tamanho do contraexemplo.** É o mesmo nas quatro ferramentas (1 a 3 passos), com duas
-  exceções do Foundry: 6 passos na reentrância do banco e 3 no overflow do token.
-- **Mutantes.** As ferramentas mataram 56 dos 228 mutantes (25%) juntas, e nenhum só por uma
-  delas. O solpbt perdeu dois mutantes do BlackJack que duas outras acharam.
+- **Tamanho do contraexemplo.** É quase sempre o mesmo nas quatro ferramentas (1 a 3 passos). O
+  Foundry deixa 8 passos na reentrância do banco, onde as outras deixam 3. Na reentrância do
+  BlackJack, o Medusa deixa 4 e o Foundry 3, onde o solpbt e o Echidna deixam 2.
+- **Mutantes.** As ferramentas mataram 56 dos 228 mutantes (25%) juntas. Só um foi morto por uma
+  ferramenta sozinha: um `reveal` do BlackJack com a fase negada, que o Echidna matou. O solpbt
+  perdeu esse e um `join` sem a conferência da fase, que o Foundry e o Medusa mataram.
 
 **O que os mutantes medem.** Os 172 sobreviventes mostram sobretudo o limite das propriedades
 dos estudos, não das ferramentas. Os contratos de teste conferem solvência, conservação,
@@ -239,7 +242,7 @@ no ADR 0029, com o caminho descrito.
 
 A pergunta da monografia era se testes baseados em propriedades são eficazes para achar falhas
 em contratos Solidity. Nos estudos de caso, sim. Com as mesmas propriedades e o mesmo número de
-chamadas, o solpbt achou tantos defeitos quanto o Medusa e mais que o Echidna e o Foundry. Os
+chamadas, o solpbt achou um pouco mais defeitos que o Medusa e mais que o Echidna e o Foundry. Os
 contraexemplos ficaram do mesmo tamanho, e a campanha rodou mais rápido. O atacante gerado achou
 as reentrâncias sem código do usuário.
 

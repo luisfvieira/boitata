@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
 // Um livro de ofertas (F13c, ADR 0033). O lado, a oferta, o evento e o erro são declarações de

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
 // Uma janela móvel de leituras (F13d, ADR 0034). Os tamanhos dos arrays são dados por
