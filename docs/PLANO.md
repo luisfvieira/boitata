@@ -332,7 +332,9 @@ corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no 
 alguma, de 47 a 54 por ferramenta, um só por uma): os vivos mostram o limite das propriedades
 dos estudos, que conferem solvência e conservação, e não o comportamento funcional. Por decisão do
 usuário, a F11c fecha com essas propriedades; o ADR 0029 registra como fortalecê-las e refazer os
-experimentos, caso a decisão seja revista.
+experimentos, caso a decisão seja revista. A revisão começou no
+[ADR 0035](decisoes/0035-propriedades-dos-estudos.md): o BlackJack ganhou `invariant_covered`, que
+acha o `BlackJackUnchecked` sem esperar um natural; faltam o Bank e a nova rodada dos experimentos.
 
 **F12: documentação** ([ADR 0030](decisoes/0030-f12-documentacao.md)): o tutorial
 (`docs/tutorial/`) tem duas partes, propriedades em Solidity com a CLI e a EDSL com a API
