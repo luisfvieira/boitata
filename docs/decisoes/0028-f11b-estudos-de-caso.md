@@ -2,6 +2,7 @@
 
 - **Status:** aceita (F11b, 2026-11-30)
 - **Refina:** D8 do plano, ADR 0023 (motor PBT), ADR 0025 (CLI)
+- **Estendida por:** ADR 0035 (propriedades mais fortes), ADR 0036 (cofre ERC-4626)
 
 ## Contexto
 
@@ -50,6 +51,8 @@ construtor os contratos que observa (ADR 0025). Uma `property_*` precisa ser `vi
    que o mesmo endereço é banca e jogador, o overflow some (o crédito volta ao mesmo dono) e a
    soma conferida reverte. As invariantes:
    - `invariant_solvent`: a mesa guarda os créditos conhecidos e os potes;
+   - `invariant_covered`: o bankroll de cada mesa cobre o natural além da aposta (acrescentada
+     pelo [ADR 0035](0035-propriedades-dos-estudos.md), com a função `stake` na interface);
    - `invariant_onlyPlayerDraws`: a mão do `Gambler` tem 2 cartas mais os `hit`s dele;
    - `invariant_unpredictableDeck`: a semente do baralho não é a que o jogador calcula com o
      bloco ao apostar.

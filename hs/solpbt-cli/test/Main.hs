@@ -88,7 +88,8 @@ goldenTests = testGroup "golden"
         [ "OK      BlackJackTest[IBlackJack=BlackJack]"
         , "OK      TokenTest[IERC20=Token]"
         , "OK      BankTest[IBank=Bank]"
-        , "resumo: 3 passaram, 11 falharam, 0 com erro (3 arquivos)" ]
+        , "OK      VaultTest[IERC4626=Vault]"
+        , "resumo: 4 passaram, 14 falharam, 0 com erro (4 arquivos)" ]
   , testCase "sem falhas nem erros, a saída é 0" $ do
       (code, _) <- cli ["test", "tests/pbt/BankSolvency.sol", "--contract", "BankSolvencyTest[IBank=Bank]", "--seed", "2", "--runs", "50"]
       code @?= ExitSuccess

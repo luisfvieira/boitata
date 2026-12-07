@@ -189,6 +189,10 @@ as mesmas detecções.
 
 ## Decisão sobre as propriedades dos estudos (revisável)
 
+> Em revisão pelo [ADR 0035](0035-propriedades-dos-estudos.md) (BlackJack feito; Bank e a nova
+> rodada dos experimentos pendentes). Os números deste ADR são os das propriedades antigas e dos
+> três primeiros estudos; o [ADR 0036](0036-estudo-erc4626.md) acrescenta o cofre ERC-4626.
+
 Os mutantes mostraram que as propriedades dos estudos de caso são fracas para medir mutação: 172 dos
 228 mutantes sobrevivem às quatro ferramentas, e a maioria é equivalente em relação às propriedades,
 não um defeito que as ferramentas deixaram passar. Por decisão do usuário (2026-12-01), a F11c

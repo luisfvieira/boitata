@@ -32,6 +32,7 @@ interface IBlackJack {
     function credits(address account) external view returns (uint256);
     function tableCount() external view returns (uint256);
     function escrow(uint256 id) external view returns (uint256);
+    function stake(uint256 id) external view returns (uint256);
     function deckSeed(uint256 id) external view returns (bytes32);
     function playerCards(uint256 id) external view returns (uint256);
 }
@@ -154,6 +155,10 @@ contract BlackJack {
 
     function escrow(uint256 id) external view returns (uint256) {
         return tables[id].bankroll + tables[id].bet;
+    }
+
+    function stake(uint256 id) external view returns (uint256) {
+        return tables[id].bet;
     }
 
     function deckSeed(uint256 id) external view returns (bytes32) {
@@ -370,6 +375,10 @@ contract BlackJackBlockRandom {
         return tables[id].bankroll + tables[id].bet;
     }
 
+    function stake(uint256 id) external view returns (uint256) {
+        return tables[id].bet;
+    }
+
     function deckSeed(uint256 id) external view returns (bytes32) {
         return tables[id].seed;
     }
@@ -582,6 +591,10 @@ contract BlackJackReentrant {
 
     function escrow(uint256 id) external view returns (uint256) {
         return tables[id].bankroll + tables[id].bet;
+    }
+
+    function stake(uint256 id) external view returns (uint256) {
+        return tables[id].bet;
     }
 
     function deckSeed(uint256 id) external view returns (bytes32) {
@@ -797,6 +810,10 @@ contract BlackJackUnchecked {
 
     function escrow(uint256 id) external view returns (uint256) {
         return tables[id].bankroll + tables[id].bet;
+    }
+
+    function stake(uint256 id) external view returns (uint256) {
+        return tables[id].bet;
     }
 
     function deckSeed(uint256 id) external view returns (bytes32) {
@@ -1016,6 +1033,10 @@ contract BlackJackNoAccessControl {
         return tables[id].bankroll + tables[id].bet;
     }
 
+    function stake(uint256 id) external view returns (uint256) {
+        return tables[id].bet;
+    }
+
     function deckSeed(uint256 id) external view returns (bytes32) {
         return tables[id].seed;
     }
@@ -1214,6 +1235,21 @@ contract BlackJackTest {
             i += 1;
         }
         return address(game).balance >= owed;
+    }
+
+    /// A banca cobre o maior prêmio de cada mesa: o bankroll paga o natural (3:2) além de devolver
+    /// a aposta. Confere a garantia de join antes de sair um natural.
+    function invariant_covered() public view returns (bool) {
+        uint256 n = game.tableCount();
+        uint256 i = 0;
+        while (i < n) {
+            uint256 b = game.stake(i);
+            if (game.escrow(i) - b < b + b / 2) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
     }
 
     /// Só o jogador compra cartas para a própria mão: nas mesas do jogador, a mão tem as duas
