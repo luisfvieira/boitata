@@ -70,9 +70,8 @@ no núcleo Rocq.
   ([resultados](experiments/RESULTADOS.md)).
 
 A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release com a versão da ação. A
-release mais recente é a `v0.2.0`, com todo o MiniSol, mas o repositório ainda é privado, e o
-download sem autenticação só funciona quando ele for público. Até lá, o `solpbt` é compilado a
-partir do código-fonte.
+release mais recente é a `v0.2.0`, com todo o MiniSol. O binário da release é para Linux x86_64;
+nas outras plataformas, o `solpbt` é compilado a partir do código-fonte.
 
 ## Toolchain
 

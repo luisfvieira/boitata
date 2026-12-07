@@ -212,8 +212,7 @@ no ADR 0029, com o caminho descrito.
   Foundry que importa o arquivo do usuário e falha enquanto o defeito existir.
 - **CI.** Uma GitHub Action roda a CLI, escreve o resumo e envia os contraexemplos. Ela baixa o
   binário da release. A primeira release (`v0.1.0`) foi publicada em 1º de dezembro de 2026, e a
-  `v0.2.0` traz a F13 (todo o MiniSol no núcleo). O repositório ainda é privado, então a Action só
-  baixa o binário quando ele for público.
+  `v0.2.0` traz a F13 (todo o MiniSol no núcleo).
 - **Haskell.** A EDSL recusa na compilação Haskell os programas que o type checker extraído
   recusaria: tipos, permissões, efeitos e escopo. A API dá invariantes sobre o estado inteiro e
   roteiros de preparo.

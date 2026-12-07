@@ -73,9 +73,8 @@ specification is in the Rocq core.
   Medusa 103, Echidna 95 and Foundry 92 ([results](experiments/RESULTADOS.md)).
 
 The GitHub Action ([`action.yml`](action.yml)) downloads the release binary matching the action's
-version. The latest release is `v0.2.0`, with all of MiniSol, but the repository is still
-private, and the unauthenticated download only works once it is public. Until then, `solpbt` is
-built from source.
+version. The latest release is `v0.2.0`, with all of MiniSol. The release binary is for Linux
+x86_64; on other platforms, `solpbt` is built from source.
 
 ## Toolchain
 
