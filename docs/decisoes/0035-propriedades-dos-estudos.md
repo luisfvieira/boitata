@@ -1,7 +1,7 @@
 # ADR 0035 — Propriedades mais fortes nos estudos de caso
 
-- **Status:** em andamento (2026-12-06): BlackJack feito; Bank e a nova rodada dos experimentos
-  pendentes
+- **Status:** em andamento (2026-12-07): BlackJack e Bank feitos; a nova rodada dos experimentos
+  pendente
 - **Revê:** a decisão "propriedades dos estudos (revisável)" do ADR 0029
 - **Refina:** ADR 0028 (estudos de caso)
 
@@ -33,12 +33,25 @@ Nos experimentos da F11c (`experiments/RESULTADOS.md`), o solpbt achou o `BankRe
    é aceita, sem esperar o natural. Numa mesa em que sai o natural na própria rodada, a mesa é
    encerrada na mesma transação (a aposta volta a zero) e quem quebra é `invariant_solvent`, como
    antes.
-2. **Bank.** Pendente.
+2. **Bank.** `IBank` e as quatro implementações ganham a lista de quem já depositou
+   (`holders(i)`, `holderCount()`, com `isHolder` para não repetir), e `invariant_solvent` soma o
+   saldo de todos eles, não só dos três atores e do contrato de teste. Assim a invariante vê o
+   atacante gerado, que o teste não conhece, e quebra no primeiro saldo que fica maior que o ether
+   que o sustenta, sem esperar o atacante levar mais do que depositou. Saem as constantes `A1`–`A3`
+   do `BankTest`.
+
+   O endereço do atacante não entra no teste como constante. No solpbt ele é sempre
+   `0xc0000002` (o terceiro contrato implantado), mas o harness das outras ferramentas
+   (ADR 0029) implanta com `new` a partir do primeiro ator, e o atacante fica em outro endereço:
+   uma constante daria a invariante mais forte só ao solpbt. A lista vale do mesmo jeito nas quatro
+   ferramentas.
 3. **Experimentos.** A nova rodada fica para depois do Bank, para refazer os experimentos uma vez
    só (o roteiro do ADR 0029, seção "Como rever"). Até lá, os números de `experiments/RESULTADOS.md`,
    do ADR 0029, do relatório e dos READMEs são os das propriedades antigas.
 
 ## Verificação
+
+### BlackJack
 
 - 100 sementes (11 a 110) com o orçamento dos estudos e a configuração de detecção dos
   experimentos (`candidates = 1`, `shrink-budget = 0`), arquivo antigo × novo:
@@ -61,10 +74,29 @@ Nos experimentos da F11c (`experiments/RESULTADOS.md`), o solpbt achou o `BankRe
 - `scripts/check-corpus.py` e `scripts/check-pbt-export.py --root case-studies` (11 contraexemplos
   no EVM, legado e via-IR) passam.
 
+### Bank
+
+- As mesmas 100 sementes e a mesma configuração, arquivo antigo × novo:
+
+  | Campanha | Antes | Depois |
+  |---|---|---|
+  | `Bank` (correta) | 0/100 falhas | 0/100 falhas |
+  | `BankReentrant` | 89/100; mediana 5 251 | 100/100; mediana 1 724 |
+  | `BankUnchecked` | 100/100; mediana 561 | 100/100; mediana 545 |
+  | `BankOpenFees` | 100/100; mediana 11 | 100/100; mediana 12,5 |
+- O golden `case-studies/expected.txt` mudou só no Bank. Com a semente 10, o contraexemplo do
+  `BankReentrant` tem 3 passos (sequência 1 107, antes 4 passos na 7 658): o atacante se arma para
+  reentrar com `withdraw(1)`, deposita 1 wei e saca 0; na reentrada ele leva o 1 wei, e o saque de
+  fora grava o saldo antigo de volta.
+- `scripts/check-corpus.py` (306 casos e os exemplos) e `scripts/check-pbt-export.py --root
+  case-studies` (14 contraexemplos no EVM, legado e via-IR, com o ERC-4626 do ADR 0036) passam.
+
 ## Consequências
 
 - O `BlackJackReentrant`, achado em 86 de 100 sementes, é o próximo candidato a uma propriedade
   mais direta.
+- O Bank ganhou código (a lista de depositantes), e com ele mutantes novos; a contagem de mutantes
+  da nova rodada não se compara número a número com a do ADR 0029.
 - Entre os mutantes de `join` vivos nas quatro ferramentas no ADR 0029, os que aceitam apostas sem
   cobertura (como o m0037, `||` por `&&`) devem morrer com `invariant_covered`; a nova rodada dos
   experimentos vai medir isso.

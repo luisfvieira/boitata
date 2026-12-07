@@ -81,7 +81,9 @@ construtor os contratos que observa (ADR 0025). Uma `property_*` precisa ser `vi
    | `BankUnchecked` | confere o ether do banco, não o saldo de quem saca, e subtrai em `unchecked` |
    | `BankOpenFees` | `collectFees` sem o dono |
 
-   A reentrância fica com o atacante gerado (ADR 0023), sem atacante escrito à mão.
+   A reentrância fica com o atacante gerado (ADR 0023), sem atacante escrito à mão. Desde o
+   ADR 0035, o banco expõe a lista de quem já depositou, e a invariante de solvência soma o saldo
+   de todos, o atacante incluído.
 
 5. **Orçamento.** O padrão da CLI (500 sequências, cerca de 6 mil chamadas) acha os defeitos
    rasos. Os do BlackJack precisam de uma rodada completa, e o overflow só aparece num natural
