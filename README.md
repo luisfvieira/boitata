@@ -67,8 +67,8 @@ specification is in the Rocq core.
 - **Fidelity.** It is checked against `solc` 0.8.39 and the EVM, with both the legacy and via-IR
   code generators, by the corpus, the execution tests and continuous differential testing in CI.
 - **Performance.** The extracted interpreter runs about 159,000 transactions per second.
-- **Case studies.** In the case studies (a commit-reveal BlackJack, an ERC-20 and a bank),
-  `solpbt` finds all 11 planted bugs.
+- **Case studies.** In the case studies (a commit-reveal BlackJack, an ERC-20, a bank and an
+  ERC-4626 vault), `solpbt` finds all 14 planted bugs.
 - **Comparison.** With the same call budget, `solpbt` `v0.2.0` found 106 of 110 bug variants,
   Medusa 103, Echidna 95 and Foundry 92 ([results](experiments/RESULTADOS.md)).
 
@@ -133,7 +133,7 @@ make -C docs/semantica               # specification as PDF
 | `hs/solpbt-experiments/` | Mutator and harness for the other tools (`solpbt-exp`, F11c) |
 | `hs/solpbt-tutorial/` | The tutorial's Haskell code and the tests that check the tutorial |
 | `examples/` | Example MiniSol contracts, with test contracts |
-| `case-studies/` | Case studies (BlackJack, ERC-20, Bank): correct version, bug variants and test contract |
+| `case-studies/` | Case studies (BlackJack, ERC-20, Bank, ERC-4626): correct version, bug variants and test contract |
 | `experiments/` | Mutants and comparison with Echidna, Medusa and Foundry: driver, results (CSV) and report |
 | `tests/minisol/` | MiniSol corpus: accepted and rejected cases, with the rule identifier |
 | `tests/semantica/` | Execution facts of the semantics, confirmed on the EVM (Foundry) |

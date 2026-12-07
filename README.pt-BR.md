@@ -63,8 +63,8 @@ no núcleo Rocq.
 - **Fidelidade.** É conferida contra o `solc` 0.8.39 e o EVM, nos geradores legado e via-IR, pelo
   corpus, pelos testes de execução e pelo teste diferencial contínuo no CI.
 - **Desempenho.** O interpretador extraído roda cerca de 159 mil transações por segundo.
-- **Estudos de caso.** Nos estudos de caso (BlackJack com *commit-reveal*, ERC-20 e um banco), o
-  `solpbt` acha os 11 defeitos plantados.
+- **Estudos de caso.** Nos estudos de caso (BlackJack com *commit-reveal*, ERC-20, um banco e um
+  cofre ERC-4626), o `solpbt` acha os 14 defeitos plantados.
 - **Comparação.** Com o mesmo orçamento de chamadas, o `solpbt` `v0.2.0` achou 106 de 110
   variantes com defeito, o Medusa 103, o Echidna 95 e o Foundry 92
   ([resultados](experiments/RESULTADOS.md)).
@@ -130,7 +130,7 @@ make -C docs/semantica               # especificação em PDF
 | `hs/solpbt-experiments/` | Mutador e harness das outras ferramentas (`solpbt-exp`, F11c) |
 | `hs/solpbt-tutorial/` | Código Haskell do tutorial e os testes que conferem o tutorial |
 | `examples/` | Contratos de exemplo em MiniSol, com contratos de teste |
-| `case-studies/` | Estudos de caso (BlackJack, ERC-20, Bank): versão correta, variantes com defeitos e contrato de teste |
+| `case-studies/` | Estudos de caso (BlackJack, ERC-20, Bank, ERC-4626): versão correta, variantes com defeitos e contrato de teste |
 | `experiments/` | Mutantes e comparação com Echidna, Medusa e Foundry: driver, resultados (CSV) e relatório |
 | `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
 | `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |

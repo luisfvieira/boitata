@@ -220,7 +220,7 @@ jobs:
       # final, depois de refazer os passos.
       - run: python3 scripts/check-pbt-export.py --root tests/cli
       # Os estudos de caso (F11b, ADR 0028), com o orçamento de case-studies/solpbt.toml: as
-      # versões corretas passam, cada variante com defeito falha, e os 11 contraexemplos
+      # versões corretas passam, cada variante com defeito falha, e os 14 contraexemplos
       # exportados (que importam os arquivos testados) falham no EVM nos dois geradores.
       - id: cases
         uses: ./
@@ -237,7 +237,7 @@ jobs:
           CODE: ${{ steps.cases.outputs.exit-code }}
         run: |
           test "$CODE" = "1"
-          test "$(ls case-studies/export/*.t.sol | wc -l)" = "11"
+          test "$(ls case-studies/export/*.t.sol | wc -l)" = "14"
       - run: python3 scripts/check-pbt-export.py --root case-studies
       # O exemplo do tutorial (F12, ADR 0030), com o orçamento de docs/tutorial/solidity/solpbt.toml:
       # a versão correta passa, as duas variantes falham, e os contraexemplos exportados falham no

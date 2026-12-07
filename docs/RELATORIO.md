@@ -41,7 +41,7 @@ O projeto atualizou a proposta para o ecossistema atual. As decisões estão no
 | Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 902 linhas | 125 testes; contraexemplos exportados conferidos no EVM |
 | Teste diferencial | [`hs/solpbt-difftest`](../hs/solpbt-difftest/) | 256 linhas | 300 programas novos a cada execução do CI, nos dois geradores |
 | Linha de comando e GitHub Action | [`hs/solpbt-cli`](../hs/solpbt-cli/), [`action.yml`](../action.yml) | 1 055 linhas | 26 testes (golden dos exemplos e dos estudos de caso) |
-| Estudos de caso | [`case-studies/`](../case-studies/) | 3 estudos, 11 variantes | Golden da CLI; contraexemplos exportados no EVM |
+| Estudos de caso | [`case-studies/`](../case-studies/) | 4 estudos, 14 variantes | Golden da CLI; contraexemplos exportados no EVM |
 | Experimentos | [`hs/solpbt-experiments`](../hs/solpbt-experiments/), [`experiments/`](../experiments/) | 980 linhas | 4 testes; 1 472 execuções registradas |
 | Tutorial | [`docs/tutorial/`](tutorial/), [`hs/solpbt-tutorial`](../hs/solpbt-tutorial/) | 2 partes | 12 testes: o exemplo, a saída da CLI e os trechos dos textos |
 
@@ -150,21 +150,25 @@ cerca de 116 mil chamadas, levou de 2 a 5 s no solpbt e de 6 a 9 s no Foundry, c
 ### Estudos de caso
 
 Os estudos de caso ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)) foram escritos para o
-projeto. São três:
+projeto. São quatro:
 - um BlackJack com sorteio por *commit-reveal*;
 - um ERC-20;
-- um banco com taxa.
+- um banco com taxa;
+- um cofre ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)).
 
 Cada um tem a versão correta, variantes com um defeito conhecido cada e um contrato de teste com
 as propriedades. Os defeitos são aleatoriedade do bloco, reentrância no pagamento, overflow em
-`unchecked`, controle de acesso, allowance infinita e transferência para si mesmo. Com a semente
-do golden, o `solpbt` passa nas três versões corretas e acha as 11 variantes. Os contraexemplos
-têm de 1 a 4 passos, e cada um, exportado, falha no EVM.
+`unchecked`, controle de acesso, allowance infinita, transferência para si mesmo, arredondamento a
+favor do usuário e o ataque de inflação do cofre. Com a semente do golden, o `solpbt` passa nas
+quatro versões corretas e acha as 14 variantes. Os contraexemplos têm de 1 a 4 passos, e cada um,
+exportado, falha no EVM.
 
 ### Comparação com Echidna, Medusa e Foundry
 
 A F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)) rodou as quatro ferramentas nas
-mesmas campanhas. Um harness em Solidity, gerado da campanha do solpbt, refaz as mesmas
+mesmas campanhas. Os números abaixo são dos três primeiros estudos, com as propriedades da F11b;
+a nova rodada, com o cofre ERC-4626 e as propriedades do
+[ADR 0035](decisoes/0035-propriedades-dos-estudos.md), está pendente. Um harness em Solidity, gerado da campanha do solpbt, refaz as mesmas
 implantações, as mesmas funções, o atacante gerado e as mesmas propriedades. O orçamento é o
 mesmo, cerca de 116 mil chamadas, com um worker, em 10 sementes:
 

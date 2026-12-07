@@ -314,8 +314,10 @@ tem três estudos que a CLI roda (`solpbt test` no diretório): o BlackJack escr
 metadados em string e um banco com taxas. Cada arquivo tem uma interface, a versão correta,
 variantes com um defeito conhecido cada uma (aleatoriedade do bloco, reentrância, overflow em
 `unchecked`, controle de acesso e os defeitos típicos de tokens) e um contrato de teste, e a CLI
-roda uma campanha por implementação: as versões corretas passam e as 11 variantes falham, com
-contraexemplos de 1 a 4 passos conferidos no EVM nos dois geradores. O orçamento é de 10 000
+roda uma campanha por implementação: as versões corretas passam e as variantes falham, com
+contraexemplos de 1 a 4 passos conferidos no EVM nos dois geradores. Um quarto estudo, um cofre
+ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)), acrescenta o arredondamento e o ataque de
+inflação; com ele, são 14 variantes. O orçamento é de 10 000
 sequências (`case-studies/solpbt.toml`), na ordem do padrão do Echidna. Os exemplos ganharam
 contratos de teste com os seus invariantes, e a CLI os confere sem configuração.
 
@@ -458,7 +460,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
-| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank. F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
+| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank; cofre ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)). F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
 | F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas ([ADR 0032](decisoes/0032-f13b-tuplas.md)); F13c: declarações de nível de arquivo ([ADR 0033](decisoes/0033-f13c-nivel-de-arquivo.md)); F13d: tamanho de array por constante ([ADR 0034](decisoes/0034-f13d-tamanhos-e-itens-pequenos.md)) | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
 

@@ -2,7 +2,7 @@
 """Experimentos da F11c (ADR 0029): o solpbt, o Echidna, o Medusa e o Foundry nos estudos de caso.
 
     experiments/run.py prepare            # gera experiments/work com o solpbt-exp
-    experiments/run.py variants [opções]  # as 14 campanhas dos estudos, várias sementes
+    experiments/run.py variants [opções]  # as campanhas dos estudos, várias sementes
     experiments/run.py mutants [opções]   # os mutantes das versões corretas, uma semente
     experiments/run.py report             # escreve experiments/RESULTADOS.md
 
@@ -47,6 +47,7 @@ STUDIES = [
     ("Bank", "case-studies/Bank.sol", "BankTest[IBank=Bank]", "Bank", None),
     ("ERC20", "case-studies/ERC20.sol", "TokenTest[IERC20=Token]", "Token", None),
     ("BlackJack", "case-studies/BlackJack.sol", "BlackJackTest[IBlackJack=BlackJack]", "BlackJack", 100),
+    ("ERC4626", "case-studies/ERC4626.sol", "VaultTest[IERC4626=Vault]", "Vault", 100),
 ]
 SAMPLE_SEED = 1
 
@@ -74,8 +75,8 @@ def cabal_bin(name):
 
 
 def study_of(campaign):
-    for s, _, _, _, _ in STUDIES:
-        if campaign.startswith({"Bank": "BankTest", "ERC20": "TokenTest", "BlackJack": "BlackJackTest"}[s]):
+    for s, _, correct, _, _ in STUDIES:
+        if campaign.split("[")[0] == correct.split("[")[0]:
             return s
     return "?"
 
@@ -467,7 +468,7 @@ def report(args):
                     continue
                 fails = [r for r in rs if r["verdict"] == "fail"]
                 errs = [r for r in rs if r["verdict"] in ("error", "timeout")]
-                correct = "=" in c and c.split("=")[1].rstrip("]") in ("Bank", "Token", "BlackJack")
+                correct = c in [camp for _, _, camp, _, _ in STUDIES]
                 if correct:
                     passed = [r for r in rs if r["verdict"] == "pass"]
                     cell = f"{len(passed)}/{len(rs)} ok · {med(r['seconds'] for r in passed)} s"

@@ -4,7 +4,7 @@
 # completa (abrir, entrar e revelar) antes de qualquer defeito. 10 000 sequências de até 30
 # passos dão cerca de 116 mil chamadas, a ordem de grandeza do padrão do Echidna (50 mil) e do
 # Foundry (256 x 500).
-files = ["BlackJack.sol", "ERC20.sol", "Bank.sol"]
+files = ["BlackJack.sol", "ERC20.sol", "Bank.sol", "ERC4626.sol"]
 
 [test]
 runs = 10000

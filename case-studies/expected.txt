@@ -87,4 +87,33 @@ Bank.sol
           contraexemplo com 1 passo (semente 10, sequência 10 após 10 passos, reduzida de 1 passo):
             1. ator1 → BankTest(bankTest).strangerCollects()  ⇒ revert Panic(0x1): assert falhou
 
-resumo: 3 passaram, 11 falharam, 0 com erro (3 arquivos)
+ERC4626.sol
+  OK      VaultTest[IERC4626=Vault]  (10000 sequências, 116193 passos, 32% sem sucesso)
+  FALHOU  VaultTest[IERC4626=VaultWithdrawRoundsDown]
+          implantado: asset = Asset()
+          implantado: vaultWithdrawRoundsDown = VaultWithdrawRoundsDown(a = asset)
+          implantado: depositor = Depositor(v = vaultWithdrawRoundsDown, a = asset)
+          implantado: vaultTest = VaultTest(v = vaultWithdrawRoundsDown, a = asset, d = depositor)
+          chamada terminou em revert Panic(0x1): assert falhou
+          contraexemplo com 2 passos (semente 10, sequência 859 após 1443 passos, reduzida de 2 passos):
+            1. ator1 → VaultTest(vaultTest).inflation(0, 1, 0)  ⇒ ok
+            2. ator1 → VaultTest(vaultTest).withdrawBurns(1)  ⇒ revert Panic(0x1): assert falhou
+  FALHOU  VaultTest[IERC4626=VaultNoOffset]
+          implantado: asset = Asset()
+          implantado: vaultNoOffset = VaultNoOffset(a = asset)
+          implantado: depositor = Depositor(v = vaultNoOffset, a = asset)
+          implantado: vaultTest = VaultTest(v = vaultNoOffset, a = asset, d = depositor)
+          chamada terminou em revert Panic(0x1): assert falhou
+          contraexemplo com 1 passo (semente 10, sequência 651 após 902 passos, reduzida de 2 passos):
+            1. ator1 → VaultTest(vaultTest).inflation(1, 1, 1)  ⇒ revert Panic(0x1): assert falhou
+  FALHOU  VaultTest[IERC4626=VaultOpenRedeem]
+          implantado: asset = Asset()
+          implantado: vaultOpenRedeem = VaultOpenRedeem(a = asset)
+          implantado: depositor = Depositor(v = vaultOpenRedeem, a = asset)
+          implantado: vaultTest = VaultTest(v = vaultOpenRedeem, a = asset, d = depositor)
+          chamada terminou em revert Panic(0x1): assert falhou
+          contraexemplo com 2 passos (semente 10, sequência 5063 após 39576 passos, reduzida de 29 passos):
+            1. ator1 → SolpbtAttacker(solpbtAttacker).call_Depositor_deposit(1)  ⇒ ok
+            2. ator1 → VaultTest(vaultTest).redeemWithoutAllowance(depositor, 1)  ⇒ revert Panic(0x1): assert falhou
+
+resumo: 4 passaram, 14 falharam, 0 com erro (4 arquivos)

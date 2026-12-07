@@ -2,6 +2,7 @@
 
 - **Status:** aceita (F11b, 2026-11-30)
 - **Refina:** D8 do plano, ADR 0023 (motor PBT), ADR 0025 (CLI)
+- **Estendida por:** ADR 0035 (propriedades mais fortes), ADR 0036 (cofre ERC-4626)
 
 ## Contexto
 
