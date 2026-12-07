@@ -342,10 +342,9 @@ contraexemplos exportados como artefato:
     args: --runs 2000
 ```
 
-A Action baixa o binário da release com a versão dela. A release mais recente é a `v0.2.0`, mas o
-repositório ainda é privado, e o download sem autenticação só funciona quando ele for público. Até
-lá, use `binary:` com um binário compilado no próprio workflow, como faz o CI deste repositório
-(`.github/workflows/ci.yml`, job `cli`). As entradas estão em
+A Action baixa o binário da release com a versão dela (linux x86_64). A release mais recente é a
+`v0.2.0`. Com `binary:`, ela usa um binário compilado no próprio workflow, como faz o CI deste
+repositório (`.github/workflows/ci.yml`, job `cli`). As entradas estão em
 [`action.yml`](../../action.yml).
 
 ## 9. Dicas e limites
