@@ -326,10 +326,10 @@ Echidna, Medusa e Foundry rodarem a mesma campanha do solpbt: as mesmas implanta
 do primeiro ator), as mesmas funções, o atacante gerado e as mesmas propriedades. O driver
 `experiments/run.py` roda as quatro ferramentas com o mesmo número de chamadas e escreve
 `experiments/RESULTADOS.md`. Nas 110 campanhas das variantes (10 sementes), o solpbt achou o defeito
-em 106, o Medusa em 104, o Echidna em 95 e o Foundry em 93, sem falsos positivos nas versões
-corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no Foundry, de 36 a
-81 s no Medusa e de 110 a 249 s no Echidna. Os 228 mutantes empatam as ferramentas (25% mortos por
-alguma, de 47 a 55 por ferramenta, nenhum por uma só): os vivos mostram o limite das propriedades
+em 106, o Medusa em 103, o Echidna em 95 e o Foundry em 92, sem falsos positivos nas versões
+corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no Foundry, de 33 a
+78 s no Medusa e de 105 a 240 s no Echidna. Os 228 mutantes empatam as ferramentas (25% mortos por
+alguma, de 47 a 54 por ferramenta, um só por uma): os vivos mostram o limite das propriedades
 dos estudos, que conferem solvência e conservação, e não o comportamento funcional. Por decisão do
 usuário, a F11c fecha com essas propriedades; o ADR 0029 registra como fortalecê-las e refazer os
 experimentos, caso a decisão seja revista.

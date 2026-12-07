@@ -1,13 +1,15 @@
 # solpbt
 
-Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com semântica
-formal em Rocq e interpretador extraído para Haskell.
+**English** · [Português](README.pt-BR.md)
 
-Você escreve em Solidity o que deve valer, em funções `invariant_*` e `property_*`. O `solpbt`
-gera sequências de transações com vários atores, envios de ether, avanços do relógio e um
-contrato atacante que procura reentrâncias. Ele executa as sequências num interpretador
-provado correto em relação à semântica formal e confere as propriedades depois de cada passo.
-Uma falha vira um contraexemplo mínimo, que pode ser exportado como teste Foundry.
+Property-based testing (QuickCheck style) for Solidity contracts, with a formal semantics in
+Rocq and an interpreter extracted to Haskell.
+
+You write what must hold in Solidity, as `invariant_*` and `property_*` functions. `solpbt`
+generates transaction sequences with several actors, ether transfers, clock advances and an
+attacker contract that looks for reentrancy. It runs the sequences on an interpreter proved
+correct with respect to the formal semantics and checks the properties after every step. A
+failure becomes a minimal counterexample, which can be exported as a Foundry test.
 
 ```solidity
 contract SavingsTest {
@@ -17,13 +19,15 @@ contract SavingsTest {
         savings = s;
     }
 
-    /// O cofre guarda pelo menos o que deve aos atores.
+    /// The vault holds at least what it owes the actors.
     function invariant_solvent() public view returns (bool) { ... }
 
-    /// Sacar mais nunca custa uma taxa menor.
+    /// Withdrawing more never costs a smaller fee.
     function property_feeMonotonic(uint256 a, uint256 b) public view returns (bool) { ... }
 }
 ```
+
+The command line currently reports in Portuguese ("FALHOU" means "FAILED"):
 
 ```text
 $ solpbt test Savings.sol
@@ -35,102 +39,111 @@ $ solpbt test Savings.sol
             ...
 ```
 
-Os contratos são escritos em **MiniSol**, o subconjunto de Solidity 0.8.x com semântica formal.
-Ele tem tipos valor, `string`, tuplas, `mapping`, arrays, structs, enums, declarações de nível de
-arquivo, modificadores, eventos, erros customizados, ether, chamadas externas, `try`/`catch` e
-`keccak256`. Herança, `import`, bibliotecas e `new` ficam de fora.
+Contracts are written in **MiniSol**, the subset of Solidity 0.8.x with a formal semantics. It
+has value types, `string`, tuples, `mapping`, arrays, structs, enums, file-level declarations,
+modifiers, events, custom errors, ether, external calls, `try`/`catch` and `keccak256`.
+Inheritance, `import`, libraries and `new` are left out.
 
-## Documentação
+## Documentation
 
-- [**Tutorial**](docs/tutorial/): propriedades em Solidity com a linha de comando e, na segunda
-  parte, a EDSL tipada e a API Haskell.
-- [**Relatório de resultados**](docs/RELATORIO.md): o que foi construído, o que está provado, a
-  fidelidade ao `solc`, o desempenho e a comparação com Echidna, Medusa e Foundry.
-- [**Especificação do MiniSol**](docs/semantica/minisol.tex): gramática, tipos, restrições e
-  semântica operacional (`make -C docs/semantica` gera o PDF).
-- [**Plano**](docs/PLANO.md) e [**decisões**](docs/decisoes/) (ADRs).
+The documentation is in Portuguese.
+
+- [**Tutorial**](docs/tutorial/): properties in Solidity with the command line and, in the second
+  part, the typed EDSL and the Haskell API.
+- [**Results report**](docs/RELATORIO.md): what was built, what is proved, fidelity to `solc`,
+  performance and the comparison with Echidna, Medusa and Foundry.
+- [**MiniSol specification**](docs/semantica/minisol.tex): grammar, types, restrictions and
+  operational semantics (`make -C docs/semantica` builds the PDF).
+- [**Plan**](docs/PLANO.md) and [**decisions**](docs/decisoes/) (ADRs).
 
 ## Status
 
-As fases F0 a F13 do [plano](docs/PLANO.md) estão concluídas: todo o MiniSol da especificação está
-no núcleo Rocq.
-- **Formalização.** A sintaxe, a tipagem, o type checker, a elaboração, a semântica relacional e o
-  interpretador estão em Rocq, com os teoremas obrigatórios provados sem axiomas: correção e
-  completude do interpretador, determinismo, segurança de tipos, correção do type checker e da
-  elaboração, e atomicidade do revert.
-- **Fidelidade.** É conferida contra o `solc` 0.8.39 e o EVM, nos geradores legado e via-IR, pelo
-  corpus, pelos testes de execução e pelo teste diferencial contínuo no CI.
-- **Desempenho.** O interpretador extraído roda cerca de 159 mil transações por segundo.
-- **Estudos de caso.** Nos estudos de caso (BlackJack com *commit-reveal*, ERC-20 e um banco), o
-  `solpbt` acha os 11 defeitos plantados.
-- **Comparação.** Com o mesmo orçamento de chamadas, o `solpbt` achou 106 de 110 variantes com
-  defeito, o Medusa 104, o Echidna 95 e o Foundry 93 ([resultados](experiments/RESULTADOS.md)).
+Phases F0 to F13 of the [plan](docs/PLANO.md) are complete: all of the MiniSol in the
+specification is in the Rocq core.
+- **Formalization.** The syntax, typing, type checker, elaboration, relational semantics and
+  interpreter are in Rocq, with the required theorems proved without axioms: soundness and
+  completeness of the interpreter, determinism, type safety, correctness of the type checker and
+  of the elaboration, and revert atomicity.
+- **Fidelity.** It is checked against `solc` 0.8.39 and the EVM, with both the legacy and via-IR
+  code generators, by the corpus, the execution tests and continuous differential testing in CI.
+- **Performance.** The extracted interpreter runs about 159,000 transactions per second.
+- **Case studies.** In the case studies (a commit-reveal BlackJack, an ERC-20 and a bank),
+  `solpbt` finds all 11 planted bugs.
+- **Comparison.** With the same call budget, `solpbt` `v0.2.0` found 106 of 110 bug variants,
+  Medusa 103, Echidna 95 and Foundry 92 ([results](experiments/RESULTADOS.md)).
 
-A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release com a versão da ação. A
-release mais recente é a `v0.2.0`, com todo o MiniSol, mas o repositório ainda é privado, e o
-download sem autenticação só funciona quando ele for público. Até lá, o `solpbt` é compilado a
-partir do código-fonte.
+The GitHub Action ([`action.yml`](action.yml)) downloads the release binary matching the action's
+version. The latest release is `v0.2.0`, with all of MiniSol, but the repository is still
+private, and the unauthenticated download only works once it is public. Until then, `solpbt` is
+built from source.
 
 ## Toolchain
 
-Versões fixadas em [ADR 0001](docs/decisoes/0001-toolchain.md): Rocq 9.1 + QuickChick 2.2.0,
-GHC 9.10.3, cabal 3.16.1.0, Foundry (stable) com solc 0.8.39.
+Versions pinned in [ADR 0001](docs/decisoes/0001-toolchain.md): Rocq 9.1 + QuickChick 2.2.0,
+GHC 9.10.3, cabal 3.16.1.0, Foundry (stable) with solc 0.8.39.
 
-Para instalar tudo no `$HOME`, sem sudo (cerca de 6 GB):
+To install everything under `$HOME`, without sudo (about 6 GB):
 
 ```sh
-scripts/setup-toolchain.sh           # ou: haskell | rocq | solidity | experiments
+scripts/setup-toolchain.sh           # or: haskell | rocq | solidity | experiments
 eval $(opam env --switch=solpbt)
 ```
 
-## Build e uso
+## Build and usage
 
 ```sh
-make -C coq                          # provas + extração para hs/solpbt-core/extracted/
+make -C coq                          # proofs + extraction to hs/solpbt-core/extracted/
 cabal build solpbt
 alias solpbt="$(cabal list-bin solpbt)"
-solpbt test examples tests/pbt       # roda as campanhas; --help mostra as opções
-(cd case-studies && solpbt test)     # estudos de caso, com o solpbt.toml do diretório
+solpbt test examples tests/pbt       # runs the campaigns; --help lists the options
+(cd case-studies && solpbt test)     # case studies, with the directory's solpbt.toml
 ```
 
-O código extraído é gerado, não versionado e nunca editado à mão
+The extracted code is generated, not versioned and never edited by hand
 ([ADR 0002](docs/decisoes/0002-extracao.md)).
 
-## Testes
+## Tests
 
 ```sh
-make -C coq qc                       # testes QuickChick
-cabal test all                       # testes Haskell (depois do make)
-cabal bench solpbt-core-bench        # benchmark do checkpoint do M1 (ADR 0003)
-(cd ci/smoke && forge test)          # fumaça da toolchain Solidity
-scripts/check-corpus.py              # corpus do MiniSol, exemplos e tutorial contra o solc 0.8.39
-tests/semantica/run-both.sh          # fatos de execução da semântica (legado e via-IR)
-scripts/check-edsl-ill-typed.py      # programas mal tipados da EDSL não compilam
-scripts/check-pretty.py              # Solidity impresso no solc e no EVM
-scripts/check-pbt-export.py          # contraexemplos exportados do motor PBT no EVM
-scripts/check-difftest.py            # teste diferencial: interpretador × solc + EVM
-experiments/run.py prepare           # experimentos da F11c (ver experiments/README.md)
-make -C docs/semantica               # especificação em PDF
+make -C coq qc                       # QuickChick tests
+cabal test all                       # Haskell tests (after make)
+cabal bench solpbt-core-bench        # M1 checkpoint benchmark (ADR 0003)
+(cd ci/smoke && forge test)          # Solidity toolchain smoke test
+scripts/check-corpus.py              # MiniSol corpus, examples and tutorial against solc 0.8.39
+tests/semantica/run-both.sh          # execution facts of the semantics (legacy and via-IR)
+scripts/check-edsl-ill-typed.py      # ill-typed EDSL programs do not compile
+scripts/check-pretty.py              # printed Solidity on solc and the EVM
+scripts/check-pbt-export.py          # counterexamples exported by the PBT engine, on the EVM
+scripts/check-difftest.py            # differential testing: interpreter × solc + EVM
+experiments/run.py prepare           # F11c experiments (see experiments/README.md)
+make -C docs/semantica               # specification as PDF
 ```
 
-## Estrutura
+## Layout
 
-| Diretório | Conteúdo |
+| Directory | Contents |
 |-----------|----------|
-| `coq/` | Fonte da verdade: sintaxe, tipagem, semântica, interpretador, elaboração, Keccak-256, teoremas (tabela na seção 3 do PLANO), extração (`Extract.v`, `ExtrSolPbt.v`), QuickChick (`qc/`) |
-| `hs/solpbt-core/` | Código extraído + API de execução (`SolPbt.Core.World`) + benchmark |
-| `hs/solpbt-edsl/` | EDSL tipada: contratos MiniSol em Haskell, conferidos na compilação |
-| `hs/solpbt-syntax/` | Parser e pretty-printer do MiniSol |
-| `hs/solpbt-pbt/` | Motor PBT: geradores, execução de sequências, atacante gerado, shrinking, relatórios, exportação para o Foundry |
-| `hs/solpbt-cli/` | Executável `solpbt`: linha de comando, `solpbt.toml` e NatSpec |
-| `hs/solpbt-difftest/` | Teste diferencial (só CI): casos aleatórios exportados como testes Foundry |
-| `hs/solpbt-experiments/` | Mutador e harness das outras ferramentas (`solpbt-exp`, F11c) |
-| `hs/solpbt-tutorial/` | Código Haskell do tutorial e os testes que conferem o tutorial |
-| `examples/` | Contratos de exemplo em MiniSol, com contratos de teste |
-| `case-studies/` | Estudos de caso (BlackJack, ERC-20, Bank): versão correta, variantes com defeitos e contrato de teste |
-| `experiments/` | Mutantes e comparação com Echidna, Medusa e Foundry: driver, resultados (CSV) e relatório |
-| `tests/minisol/` | Corpus do MiniSol: casos aceitos e rejeitados, com o identificador da regra |
-| `tests/semantica/` | Fatos de execução da semântica, confirmados no EVM (Foundry) |
-| `tests/pbt/`, `tests/cli/` | Casos do motor e da CLI, e os contraexemplos exportados |
-| `ci/smoke/` | Projeto Foundry de fumaça (solc + forge) |
-| `docs/` | Tutorial, relatório, especificação do MiniSol em LaTeX, plano e decisões (ADRs) |
+| `coq/` | Source of truth: syntax, typing, semantics, interpreter, elaboration, Keccak-256, theorems (table in section 3 of the plan), extraction (`Extract.v`, `ExtrSolPbt.v`), QuickChick (`qc/`) |
+| `hs/solpbt-core/` | Extracted code + execution API (`SolPbt.Core.World`) + benchmark |
+| `hs/solpbt-edsl/` | Typed EDSL: MiniSol contracts in Haskell, checked at compile time |
+| `hs/solpbt-syntax/` | MiniSol parser and pretty-printer |
+| `hs/solpbt-pbt/` | PBT engine: generators, sequence execution, generated attacker, shrinking, reports, export to Foundry |
+| `hs/solpbt-cli/` | `solpbt` executable: command line, `solpbt.toml` and NatSpec |
+| `hs/solpbt-difftest/` | Differential testing (CI only): random cases exported as Foundry tests |
+| `hs/solpbt-experiments/` | Mutator and harness for the other tools (`solpbt-exp`, F11c) |
+| `hs/solpbt-tutorial/` | The tutorial's Haskell code and the tests that check the tutorial |
+| `examples/` | Example MiniSol contracts, with test contracts |
+| `case-studies/` | Case studies (BlackJack, ERC-20, Bank): correct version, bug variants and test contract |
+| `experiments/` | Mutants and comparison with Echidna, Medusa and Foundry: driver, results (CSV) and report |
+| `tests/minisol/` | MiniSol corpus: accepted and rejected cases, with the rule identifier |
+| `tests/semantica/` | Execution facts of the semantics, confirmed on the EVM (Foundry) |
+| `tests/pbt/`, `tests/cli/` | Engine and CLI cases, and the exported counterexamples |
+| `ci/smoke/` | Foundry smoke-test project (solc + forge) |
+| `docs/` | Tutorial, report, MiniSol specification in LaTeX, plan and decisions (ADRs) |
+
+## License
+
+solpbt is distributed under the [Apache License 2.0](LICENSE) (see also [`NOTICE`](NOTICE)). The
+example Solidity contracts (`examples/`, `case-studies/` and the tutorial) carry
+`SPDX-License-Identifier: MIT`, so they can be copied into other projects without the Apache 2.0
+conditions.

@@ -97,8 +97,9 @@ de execução.
   de `solpbt test examples tests/pbt --seed 1` é golden (`tests/cli/expected.txt`;
   `SOLPBT_ACCEPT=1 cabal test solpbt-cli` o reescreve): uma mudança no motor, nos geradores ou na
   convenção exige revisar o golden. A GitHub Action (`action.yml`) baixa o binário da release
-  (`release.yml`, numa tag `v*`); o job `cli` do CI a usa com o binário do job `haskell` e confere
-  os contraexemplos exportados com `scripts/check-pbt-export.py --root tests/cli`.
+  (`release.yml`, numa tag `v*`) e confere o sha256 publicado nela; `action-download.yml` confere
+  esse caminho depois de cada release. O job `cli` do CI usa a Action com o binário do job
+  `haskell` e confere os contraexemplos exportados com `scripts/check-pbt-export.py --root tests/cli`.
 - Os estudos de caso (`case-studies/`, ADR 0028) são arquivos `.sol` que a CLI roda no
   diretório, com o orçamento de `case-studies/solpbt.toml`: em cada arquivo, uma interface, a
   versão correta, variantes com um defeito cada (marcado `// BUG:`) e um contrato de teste. A
@@ -133,4 +134,5 @@ de execução.
 - Semântica: `tests/semantica/run-both.sh` confirma no EVM (legado e via-IR) cada fato de execução
   usado pela semântica; a especificação cita os testes pelo nome, e o check-corpus verifica as citações.
 - Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.
-- Código e identificadores em inglês; documentação em português.
+- Código e identificadores em inglês; documentação em português. A exceção é o `README.md`, em
+  inglês, com a versão em português em `README.pt-BR.md`: uma mudança num vale para o outro.

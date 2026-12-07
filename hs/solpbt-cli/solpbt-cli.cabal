@@ -2,7 +2,7 @@ cabal-version:      3.0
 name:               solpbt-cli
 version:            0.2.0.0
 synopsis:           Executável solpbt (F10, ADR 0025)
-license:            NONE
+license:            Apache-2.0
 build-type:         Simple
 
 common shared

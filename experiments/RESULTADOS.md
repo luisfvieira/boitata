@@ -13,20 +13,20 @@ mil chamadas).
 
 | Campanha | solpbt | echidna | medusa | foundry |
 |---|---|---|---|---|
-| `BankTest[IBank=Bank]` | 10/10 ok · 2.2 s | 10/10 ok · 110 s | 10/10 ok · 36.1 s | 10/10 ok · 6.0 s |
+| `BankTest[IBank=Bank]` | 10/10 ok · 2.0 s | 10/10 ok · 105 s | 10/10 ok · 33.1 s | 10/10 ok · 5.7 s |
 | `BankTest[IBank=BankOpenFees]` | 10/10 · 0.01 s · 10 ch · 1 p | 10/10 · 0.04 s · — ch · 1 p | 10/10 · 0.01 s · — ch · 1 p | 10/10 · 0.00 s · 18 ch · 1 p |
-| `BankTest[IBank=BankReentrant]` | 8/10 · 0.49 s · 27100 ch · 3 p | 8/10 · 19.7 s · — ch · 3 p | 5/10 · 3.0 s · — ch · 3 p | 5/10 · 1.8 s · 37528 ch · 6 p |
-| `BankTest[IBank=BankUnchecked]` | 10/10 · 0.02 s · 870 ch · 2 p | 10/10 · 0.48 s · — ch · 2 p | 10/10 · 0.01 s · — ch · 2 p | 10/10 · 0.04 s · 460 ch · 2 p |
-| `TokenTest[IERC20=Token]` | 10/10 ok · 2.5 s | 10/10 ok · 131 s | 10/10 ok · 42.1 s | 10/10 ok · 6.4 s |
-| `TokenTest[IERC20=TokenInfiniteAllowance]` | 10/10 · 0.85 s · 37738 ch · 2 p | 0/10 · — s · — ch · — p | 9/10 · 14.7 s · — ch · 2 p | 9/10 · 1.2 s · 24366 ch · 2 p |
-| `TokenTest[IERC20=TokenOpenBurn]` | 10/10 · 0.02 s · 325 ch · 1 p | 10/10 · 4.2 s · — ch · 1 p | 10/10 · 0.28 s · — ch · 1 p | 10/10 · 0.03 s · 292 ch · 1 p |
-| `TokenTest[IERC20=TokenSelfTransfer]` | 10/10 · 0.02 s · 237 ch · 1 p | 9/10 · 8.6 s · — ch · 1 p | 10/10 · 1.6 s · — ch · 1 p | 10/10 · 0.11 s · 1876 ch · 1 p |
-| `TokenTest[IERC20=TokenUnchecked]` | 10/10 · 0.18 s · 8342 ch · 2 p | 10/10 · 8.0 s · — ch · 2 p | 10/10 · 0.12 s · — ch · 2 p | 10/10 · 0.10 s · 1550 ch · 3 p |
-| `BlackJackTest[IBlackJack=BlackJack]` | 10/10 ok · 5.1 s | 10/10 ok · 249 s | 10/10 ok · 81.1 s | 10/10 ok · 9.1 s |
-| `BlackJackTest[IBlackJack=BlackJackBlockRandom]` | 10/10 · 0.02 s · 88 ch · 1 p | 10/10 · 0.80 s · — ch · 1 p | 10/10 · 0.07 s · — ch · 1 p | 10/10 · 0.10 s · 1131 ch · 1 p |
-| `BlackJackTest[IBlackJack=BlackJackNoAccessControl]` | 10/10 · 1.6 s · 38770 ch · 2 p | 9/10 · 47.4 s · — ch · 2 p | 10/10 · 8.7 s · — ch · 2 p | 10/10 · 0.68 s · 9152 ch · 2 p |
-| `BlackJackTest[IBlackJack=BlackJackReentrant]` | 10/10 · 1.5 s · 39092 ch · 2 p | 10/10 · 23.8 s · — ch · 2 p | 10/10 · 2.0 s · — ch · 3 p | 9/10 · 1.2 s · 18807 ch · 3 p |
-| `BlackJackTest[IBlackJack=BlackJackUnchecked]` | 8/10 · 3.3 s · 65996 ch · 1 p | 9/10 · 52.8 s · — ch · 1 p | 10/10 · 4.6 s · — ch · 1 p | 0/10 · — s · — ch · — p |
+| `BankTest[IBank=BankReentrant]` | 8/10 · 0.47 s · 27100 ch · 3 p | 8/10 · 21.1 s · — ch · 3 p | 4/10 · 20.5 s · — ch · 3 p | 5/10 · 1.8 s · 37528 ch · 8 p |
+| `BankTest[IBank=BankUnchecked]` | 10/10 · 0.02 s · 870 ch · 2 p | 10/10 · 0.48 s · — ch · 2 p | 10/10 · 0.04 s · — ch · 2 p | 10/10 · 0.04 s · 460 ch · 2 p |
+| `BlackJackTest[IBlackJack=BlackJack]` | 10/10 ok · 5.0 s | 10/10 ok · 240 s | 10/10 ok · 78.1 s | 10/10 ok · 8.7 s |
+| `BlackJackTest[IBlackJack=BlackJackBlockRandom]` | 10/10 · 0.02 s · 88 ch · 1 p | 10/10 · 0.68 s · — ch · 1 p | 10/10 · 0.10 s · — ch · 1 p | 10/10 · 0.08 s · 1131 ch · 1 p |
+| `BlackJackTest[IBlackJack=BlackJackNoAccessControl]` | 10/10 · 1.5 s · 38770 ch · 2 p | 9/10 · 48.5 s · — ch · 2 p | 10/10 · 4.1 s · — ch · 2 p | 10/10 · 0.65 s · 9152 ch · 2 p |
+| `BlackJackTest[IBlackJack=BlackJackReentrant]` | 10/10 · 1.6 s · 39092 ch · 2 p | 10/10 · 24.4 s · — ch · 2 p | 10/10 · 2.8 s · — ch · 4 p | 9/10 · 1.2 s · 18807 ch · 3 p |
+| `BlackJackTest[IBlackJack=BlackJackUnchecked]` | 8/10 · 2.6 s · 65996 ch · 1 p | 9/10 · 48.6 s · — ch · 1 p | 10/10 · 4.3 s · — ch · 2 p | 0/10 · — s · — ch · — p |
+| `TokenTest[IERC20=Token]` | 10/10 ok · 2.1 s | 10/10 ok · 111 s | 10/10 ok · 39.1 s | 10/10 ok · 5.6 s |
+| `TokenTest[IERC20=TokenInfiniteAllowance]` | 10/10 · 0.67 s · 37738 ch · 2 p | 0/10 · — s · — ch · — p | 9/10 · 5.5 s · — ch · 2 p | 8/10 · 1.3 s · 25372 ch · 2 p |
+| `TokenTest[IERC20=TokenOpenBurn]` | 10/10 · 0.02 s · 325 ch · 1 p | 10/10 · 3.7 s · — ch · 1 p | 10/10 · 0.08 s · — ch · 1 p | 10/10 · 0.03 s · 292 ch · 1 p |
+| `TokenTest[IERC20=TokenSelfTransfer]` | 10/10 · 0.02 s · 237 ch · 1 p | 9/10 · 7.6 s · — ch · 1 p | 10/10 · 0.39 s · — ch · 1 p | 10/10 · 0.08 s · 1500 ch · 1 p |
+| `TokenTest[IERC20=TokenUnchecked]` | 10/10 · 0.20 s · 8342 ch · 2 p | 10/10 · 6.9 s · — ch · 2 p | 10/10 · 0.42 s · — ch · 2 p | 10/10 · 0.08 s · 1346 ch · 2 p |
 
 ## Mutantes
 
@@ -36,29 +36,29 @@ por ferramenta, com uma semente. "Alguma" conta os mortos por pelo menos uma fer
 
 | Estudo | Mutantes | solpbt | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|---|
-| Bank | 52 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 13/52 (25%) · só ela: 0 | 14 (27%) |
-| ERC20 | 76 | 30/76 (39%) · só ela: 0 | 23/76 (30%) · só ela: 0 | 29/76 (38%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30 (39%) |
-| BlackJack | 100 | 10/100 (10%) · só ela: 0 | 10/100 (10%) · só ela: 0 | 12/100 (12%) · só ela: 0 | 10/100 (10%) · só ela: 0 | 12 (12%) |
-| Total | 228 | 54/228 (24%) · só ela: 0 | 47/228 (21%) · só ela: 0 | 55/228 (24%) · só ela: 0 | 53/228 (23%) · só ela: 0 | 56 (25%) |
+| Bank | 52 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14 (27%) |
+| ERC20 | 76 | 30/76 (39%) · só ela: 0 | 23/76 (30%) · só ela: 0 | 28/76 (37%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30 (39%) |
+| BlackJack | 100 | 10/100 (10%) · só ela: 0 | 10/100 (10%) · só ela: 1 | 11/100 (11%) · só ela: 0 | 10/100 (10%) · só ela: 0 | 12 (12%) |
+| Total | 228 | 54/228 (24%) · só ela: 0 | 47/228 (21%) · só ela: 1 | 53/228 (23%) · só ela: 0 | 54/228 (24%) · só ela: 0 | 56 (25%) |
 
 Tempo mediano por mutante (s), mortos e vivos:
 
 | Ferramenta | Mortos | Vivos |
 |---|---|---|
-| solpbt | 0.02 | 3.7 |
+| solpbt | 0.01 | 3.8 |
 | echidna | 1.1 | 119 |
-| medusa | 0.14 | 60.1 |
-| foundry | 0.01 | 7.0 |
+| medusa | 0.12 | 60.1 |
+| foundry | 0.02 | 7.2 |
 
 Por operador (mortos por alguma ferramenta / total):
 
 | Operador | solpbt | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|
-| AOR | 24/79 | 18/79 | 23/79 | 22/79 | 24/79 |
+| AOR | 24/79 | 18/79 | 22/79 | 23/79 | 24/79 |
 | LIT | 2/23 | 2/23 | 2/23 | 2/23 | 2/23 |
 | LOR | 0/1 | 0/1 | 0/1 | 0/1 | 0/1 |
 | NEG | 5/14 | 4/14 | 5/14 | 5/14 | 5/14 |
-| ROR | 11/73 | 12/73 | 12/73 | 11/73 | 12/73 |
+| ROR | 11/73 | 12/73 | 11/73 | 11/73 | 12/73 |
 | SDL | 12/38 | 11/38 | 13/38 | 13/38 | 13/38 |
 
 ### Mutantes vivos em todas as ferramentas

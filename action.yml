@@ -7,7 +7,8 @@
 #       paths: src/MyToken.sol test/solpbt
 #
 # O binário vem da release com a versão da ação (linux x86_64; os runners Ubuntu do GitHub
-# já têm a libgmp). Com `binary`, usa um binário local (o CI deste repositório faz isso).
+# já têm a libgmp) e é conferido com o sha256 publicado na release. Com `binary`, usa um
+# binário local (o CI deste repositório faz isso).
 name: solpbt
 description: Testes baseados em propriedades (invariant_* e property_*) para contratos MiniSol
 branding:
@@ -91,8 +92,21 @@ runs:
           repo="${ACTION_REPOSITORY:-luisfvieira/solidity-pbt}"
           dir="$RUNNER_TEMP/solpbt-$version"
           mkdir -p "$dir"
-          curl -fsSL "https://github.com/$repo/releases/download/$version/solpbt-linux-x86_64.tar.gz" \
-            | tar -xz -C "$dir"
+          base="https://github.com/$repo/releases/download/$version"
+          asset=solpbt-linux-x86_64.tar.gz
+          # O .sha256 é publicado junto com o binário pelo release.yml; o binário só é
+          # extraído depois de conferido.
+          for f in "$asset" "$asset.sha256"; do
+            if ! curl -fsSL --retry 3 -o "$dir/$f" "$base/$f"; then
+              echo "::error::não consegui baixar $base/$f (a release $version existe e o repositório $repo é público?)"
+              exit 2
+            fi
+          done
+          if ! (cd "$dir" && sha256sum --check --status "$asset.sha256"); then
+            echo "::error::o sha256 de $asset não confere com $asset.sha256 da release $version"
+            exit 2
+          fi
+          tar -xzf "$dir/$asset" -C "$dir"
           bin="$dir/solpbt"
         fi
         "$bin" --version
