@@ -10,8 +10,8 @@ Foundry, com o mesmo orçamento de chamadas. O método está no
 ```sh
 scripts/setup-toolchain.sh experiments   # Echidna, Medusa, crytic-compile e Slither (~200 MB)
 experiments/run.py prepare               # experiments/work: campanhas e mutantes (solpbt-exp)
-experiments/run.py variants --jobs 4     # 14 campanhas × 10 sementes × 4 ferramentas
-experiments/run.py mutants --jobs 4      # 228 mutantes × 4 ferramentas, semente 1
+experiments/run.py variants --jobs 4     # 18 campanhas × 10 sementes × 4 ferramentas
+experiments/run.py mutants --jobs 4      # 332 mutantes × 4 ferramentas, semente 1
 experiments/run.py report                # escreve RESULTADOS.md
 ```
 

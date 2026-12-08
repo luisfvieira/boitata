@@ -13,20 +13,24 @@ mil chamadas).
 
 | Campanha | solpbt | echidna | medusa | foundry |
 |---|---|---|---|---|
-| `BankTest[IBank=Bank]` | 10/10 ok · 2.0 s | 10/10 ok · 105 s | 10/10 ok · 33.1 s | 10/10 ok · 5.7 s |
-| `BankTest[IBank=BankOpenFees]` | 10/10 · 0.01 s · 10 ch · 1 p | 10/10 · 0.04 s · — ch · 1 p | 10/10 · 0.01 s · — ch · 1 p | 10/10 · 0.00 s · 18 ch · 1 p |
-| `BankTest[IBank=BankReentrant]` | 8/10 · 0.47 s · 27100 ch · 3 p | 8/10 · 21.1 s · — ch · 3 p | 4/10 · 20.5 s · — ch · 3 p | 5/10 · 1.8 s · 37528 ch · 8 p |
-| `BankTest[IBank=BankUnchecked]` | 10/10 · 0.02 s · 870 ch · 2 p | 10/10 · 0.48 s · — ch · 2 p | 10/10 · 0.04 s · — ch · 2 p | 10/10 · 0.04 s · 460 ch · 2 p |
-| `BlackJackTest[IBlackJack=BlackJack]` | 10/10 ok · 5.0 s | 10/10 ok · 240 s | 10/10 ok · 78.1 s | 10/10 ok · 8.7 s |
-| `BlackJackTest[IBlackJack=BlackJackBlockRandom]` | 10/10 · 0.02 s · 88 ch · 1 p | 10/10 · 0.68 s · — ch · 1 p | 10/10 · 0.10 s · — ch · 1 p | 10/10 · 0.08 s · 1131 ch · 1 p |
-| `BlackJackTest[IBlackJack=BlackJackNoAccessControl]` | 10/10 · 1.5 s · 38770 ch · 2 p | 9/10 · 48.5 s · — ch · 2 p | 10/10 · 4.1 s · — ch · 2 p | 10/10 · 0.65 s · 9152 ch · 2 p |
-| `BlackJackTest[IBlackJack=BlackJackReentrant]` | 10/10 · 1.6 s · 39092 ch · 2 p | 10/10 · 24.4 s · — ch · 2 p | 10/10 · 2.8 s · — ch · 4 p | 9/10 · 1.2 s · 18807 ch · 3 p |
-| `BlackJackTest[IBlackJack=BlackJackUnchecked]` | 8/10 · 2.6 s · 65996 ch · 1 p | 9/10 · 48.6 s · — ch · 1 p | 10/10 · 4.3 s · — ch · 2 p | 0/10 · — s · — ch · — p |
-| `TokenTest[IERC20=Token]` | 10/10 ok · 2.1 s | 10/10 ok · 111 s | 10/10 ok · 39.1 s | 10/10 ok · 5.6 s |
-| `TokenTest[IERC20=TokenInfiniteAllowance]` | 10/10 · 0.67 s · 37738 ch · 2 p | 0/10 · — s · — ch · — p | 9/10 · 5.5 s · — ch · 2 p | 8/10 · 1.3 s · 25372 ch · 2 p |
-| `TokenTest[IERC20=TokenOpenBurn]` | 10/10 · 0.02 s · 325 ch · 1 p | 10/10 · 3.7 s · — ch · 1 p | 10/10 · 0.08 s · — ch · 1 p | 10/10 · 0.03 s · 292 ch · 1 p |
-| `TokenTest[IERC20=TokenSelfTransfer]` | 10/10 · 0.02 s · 237 ch · 1 p | 9/10 · 7.6 s · — ch · 1 p | 10/10 · 0.39 s · — ch · 1 p | 10/10 · 0.08 s · 1500 ch · 1 p |
-| `TokenTest[IERC20=TokenUnchecked]` | 10/10 · 0.20 s · 8342 ch · 2 p | 10/10 · 6.9 s · — ch · 2 p | 10/10 · 0.42 s · — ch · 2 p | 10/10 · 0.08 s · 1346 ch · 2 p |
+| `BankTest[IBank=Bank]` | 10/10 ok · 1.9 s | 10/10 ok · 89.5 s | 10/10 ok · 33.1 s | 10/10 ok · 6.5 s |
+| `BankTest[IBank=BankOpenFees]` | 10/10 · 0.01 s · 10 ch · 1 p | 10/10 · 0.02 s · — ch · 1 p | 10/10 · 0.01 s · — ch · 1 p | 10/10 · 0.00 s · 14 ch · 1 p |
+| `BankTest[IBank=BankReentrant]` | 10/10 · 0.09 s · 5624 ch · 3 p | 10/10 · 2.1 s · — ch · 3 p | 10/10 · 0.61 s · — ch · 3 p | 10/10 · 0.18 s · 3204 ch · 3 p |
+| `BankTest[IBank=BankUnchecked]` | 10/10 · 0.02 s · 594 ch · 2 p | 10/10 · 0.49 s · — ch · 2 p | 10/10 · 0.03 s · — ch · 2 p | 10/10 · 0.02 s · 263 ch · 2 p |
+| `BlackJackTest[IBlackJack=BlackJack]` | 10/10 ok · 5.3 s | 10/10 ok · 282 s | 10/10 ok · 88.6 s | 10/10 ok · 9.4 s |
+| `BlackJackTest[IBlackJack=BlackJackBlockRandom]` | 10/10 · 0.03 s · 156 ch · 1 p | 10/10 · 0.61 s · — ch · 1 p | 10/10 · 0.04 s · — ch · 1 p | 10/10 · 0.10 s · 1324 ch · 1 p |
+| `BlackJackTest[IBlackJack=BlackJackNoAccessControl]` | 10/10 · 1.4 s · 31014 ch · 2 p | 8/10 · 55.4 s · — ch · 2 p | 10/10 · 3.9 s · — ch · 2 p | 10/10 · 0.36 s · 4548 ch · 3 p |
+| `BlackJackTest[IBlackJack=BlackJackReentrant]` | 9/10 · 1.8 s · 40182 ch · 2 p | 10/10 · 19.5 s · — ch · 2 p | 10/10 · 4.2 s · — ch · 3 p | 5/10 · 1.4 s · 18034 ch · 3 p |
+| `BlackJackTest[IBlackJack=BlackJackUnchecked]` | 10/10 · 0.06 s · 982 ch · 1 p | 10/10 · 2.8 s · — ch · 1 p | 10/10 · 0.58 s · — ch · 1 p | 10/10 · 2.5 s · 29808 ch · 1 p |
+| `TokenTest[IERC20=Token]` | 10/10 ok · 2.2 s | 10/10 ok · 112 s | 10/10 ok · 39.1 s | 10/10 ok · 5.8 s |
+| `TokenTest[IERC20=TokenInfiniteAllowance]` | 10/10 · 0.73 s · 37738 ch · 2 p | 0/10 · — s · — ch · — p | 7/10 · 8.2 s · — ch · 2 p | 8/10 · 1.2 s · 25372 ch · 2 p |
+| `TokenTest[IERC20=TokenOpenBurn]` | 10/10 · 0.02 s · 325 ch · 1 p | 10/10 · 4.1 s · — ch · 1 p | 10/10 · 0.32 s · — ch · 1 p | 10/10 · 0.03 s · 292 ch · 1 p |
+| `TokenTest[IERC20=TokenSelfTransfer]` | 10/10 · 0.02 s · 237 ch · 1 p | 9/10 · 8.4 s · — ch · 1 p | 10/10 · 0.94 s · — ch · 1 p | 10/10 · 0.09 s · 1500 ch · 1 p |
+| `TokenTest[IERC20=TokenUnchecked]` | 10/10 · 0.17 s · 8342 ch · 2 p | 10/10 · 7.7 s · — ch · 2 p | 10/10 · 0.42 s · — ch · 2 p | 10/10 · 0.09 s · 1346 ch · 2 p |
+| `VaultTest[IERC4626=Vault]` | 10/10 ok · 3.1 s | 10/10 ok · 121 s | 10/10 ok · 45.1 s | 10/10 ok · 6.3 s |
+| `VaultTest[IERC4626=VaultNoOffset]` | 10/10 · 0.02 s · 270 ch · 1 p | 7/10 · 46.1 s · — ch · 1 p | 10/10 · 7.7 s · — ch · 1 p | 7/10 · 1.3 s · 24717 ch · 1 p |
+| `VaultTest[IERC4626=VaultOpenRedeem]` | 10/10 · 1.2 s · 41492 ch · 2 p | 3/10 · 35.6 s · — ch · 2 p | 8/10 · 13.1 s · — ch · 2 p | 10/10 · 0.07 s · 953 ch · 2 p |
+| `VaultTest[IERC4626=VaultWithdrawRoundsDown]` | 10/10 · 0.49 s · 15147 ch · 2 p | 4/10 · 62.5 s · — ch · 2 p | 10/10 · 9.3 s · — ch · 2 p | 10/10 · 0.39 s · 6340 ch · 2 p |
 
 ## Mutantes
 
@@ -36,30 +40,31 @@ por ferramenta, com uma semente. "Alguma" conta os mortos por pelo menos uma fer
 
 | Estudo | Mutantes | solpbt | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|---|
-| Bank | 52 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14/52 (27%) · só ela: 0 | 14 (27%) |
-| ERC20 | 76 | 30/76 (39%) · só ela: 0 | 23/76 (30%) · só ela: 0 | 28/76 (37%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30 (39%) |
-| BlackJack | 100 | 10/100 (10%) · só ela: 0 | 10/100 (10%) · só ela: 1 | 11/100 (11%) · só ela: 0 | 10/100 (10%) · só ela: 0 | 12 (12%) |
-| Total | 228 | 54/228 (24%) · só ela: 0 | 47/228 (21%) · só ela: 1 | 53/228 (23%) · só ela: 0 | 54/228 (24%) · só ela: 0 | 56 (25%) |
+| Bank | 56 | 16/56 (29%) · só ela: 0 | 16/56 (29%) · só ela: 0 | 16/56 (29%) · só ela: 0 | 14/56 (25%) · só ela: 0 | 16 (29%) |
+| ERC20 | 76 | 30/76 (39%) · só ela: 0 | 23/76 (30%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30 (39%) |
+| BlackJack | 100 | 13/100 (13%) · só ela: 0 | 11/100 (11%) · só ela: 0 | 14/100 (14%) · só ela: 1 | 12/100 (12%) · só ela: 0 | 14 (14%) |
+| ERC4626 | 100 | 42/100 (42%) · só ela: 0 | 35/100 (35%) · só ela: 0 | 44/100 (44%) · só ela: 3 | 44/100 (44%) · só ela: 1 | 47 (47%) |
+| Total | 332 | 101/332 (30%) · só ela: 0 | 85/332 (26%) · só ela: 0 | 104/332 (31%) · só ela: 4 | 100/332 (30%) · só ela: 1 | 107 (32%) |
 
 Tempo mediano por mutante (s), mortos e vivos:
 
 | Ferramenta | Mortos | Vivos |
 |---|---|---|
-| solpbt | 0.01 | 3.8 |
-| echidna | 1.1 | 119 |
-| medusa | 0.12 | 60.1 |
-| foundry | 0.02 | 7.2 |
+| solpbt | 0.03 | 3.1 |
+| echidna | 0.36 | 130 |
+| medusa | 0.15 | 45.1 |
+| foundry | 0.01 | 7.1 |
 
 Por operador (mortos por alguma ferramenta / total):
 
 | Operador | solpbt | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|
-| AOR | 24/79 | 18/79 | 22/79 | 23/79 | 24/79 |
-| LIT | 2/23 | 2/23 | 2/23 | 2/23 | 2/23 |
-| LOR | 0/1 | 0/1 | 0/1 | 0/1 | 0/1 |
-| NEG | 5/14 | 4/14 | 5/14 | 5/14 | 5/14 |
-| ROR | 11/73 | 12/73 | 11/73 | 11/73 | 12/73 |
-| SDL | 12/38 | 11/38 | 13/38 | 13/38 | 13/38 |
+| AOR | 47/126 | 40/126 | 49/126 | 47/126 | 50/126 |
+| LIT | 9/39 | 8/39 | 9/39 | 9/39 | 9/39 |
+| LOR | 1/1 | 1/1 | 1/1 | 1/1 | 1/1 |
+| NEG | 5/16 | 5/16 | 5/16 | 5/16 | 5/16 |
+| ROR | 17/85 | 12/85 | 17/85 | 17/85 | 19/85 |
+| SDL | 22/65 | 19/65 | 23/65 | 21/65 | 23/65 |
 
 ### Mutantes vivos em todas as ferramentas
 
@@ -67,42 +72,44 @@ Por operador (mortos por alguma ferramenta / total):
 |---|---|---|---|---|
 | Bank/m0001 | LIT | Bank.FEE_BPS | `uint256 public constant FEE_BPS = 100;` | `uint256 public constant FEE_BPS = 0;` |
 | Bank/m0002 | LIT | Bank.FEE_BPS | `uint256 public constant FEE_BPS = 100;` | `uint256 public constant FEE_BPS = 101;` |
-| Bank/m0003 | SDL | Bank.deposit | `balances[msg.sender] += msg.value;` | `` |
-| Bank/m0004 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] -= msg.value;` |
-| Bank/m0005 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] *= msg.value;` |
-| Bank/m0006 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] /= msg.value;` |
-| Bank/m0007 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] %= msg.value;` |
-| Bank/m0008 | NEG | Bank.withdraw | `if (balance < amount)` | `if (!(balance < amount))` |
-| Bank/m0009 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance <= amount)` |
-| Bank/m0010 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance > amount)` |
-| Bank/m0011 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance >= amount)` |
-| Bank/m0012 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance == amount)` |
-| Bank/m0013 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance != amount)` |
-| Bank/m0014 | SDL | Bank.withdraw | `if (balance < amount) revert InsufficientBalance(balance, amount);` | `if (balance < amount) {}` |
-| Bank/m0019 | AOR | Bank.withdraw | `balances[msg.sender] = balance - amount;` | `balances[msg.sender] = balance % amount;` |
-| Bank/m0020 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS + 10000;` |
-| Bank/m0021 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS - 10000;` |
-| Bank/m0022 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS * 10000;` |
-| Bank/m0023 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS % 10000;` |
-| Bank/m0024 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = (amount + FEE_BPS) / 10000;` |
-| Bank/m0025 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = (amount - FEE_BPS) / 10000;` |
-| Bank/m0026 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount / FEE_BPS / 10000;` |
-| Bank/m0027 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount % FEE_BPS / 10000;` |
-| Bank/m0028 | LIT | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS / 0;` |
-| Bank/m0029 | LIT | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS / 10001;` |
-| Bank/m0030 | SDL | Bank.withdraw | `fees += fee;` | `` |
-| Bank/m0031 | AOR | Bank.withdraw | `fees += fee;` | `fees -= fee;` |
-| Bank/m0032 | AOR | Bank.withdraw | `fees += fee;` | `fees *= fee;` |
-| Bank/m0033 | AOR | Bank.withdraw | `fees += fee;` | `fees /= fee;` |
-| Bank/m0034 | AOR | Bank.withdraw | `fees += fee;` | `fees %= fee;` |
-| Bank/m0038 | AOR | Bank.withdraw | `(bool ok, ) = msg.sender.call{value: amount - fee}("");` | `(bool ok, ) = msg.sender.call{value: amount % fee}("");` |
-| Bank/m0039 | NEG | Bank.withdraw | `if (!ok)` | `if (ok)` |
-| Bank/m0040 | SDL | Bank.withdraw | `if (!ok) revert TransferFailed();` | `if (!ok) {}` |
-| Bank/m0044 | ROR | Bank.collectFees | `if (msg.sender != owner)` | `if (msg.sender > owner)` |
-| Bank/m0045 | ROR | Bank.collectFees | `if (msg.sender != owner)` | `if (msg.sender >= owner)` |
-| Bank/m0050 | NEG | Bank.collectFees | `if (!ok)` | `if (ok)` |
-| Bank/m0051 | SDL | Bank.collectFees | `if (!ok) revert TransferFailed();` | `if (!ok) {}` |
-| Bank/m0052 | SDL | Bank.constructor | `constructor() { owner = msg.sender; }` | `constructor() {}` |
+| Bank/m0003 | NEG | Bank.deposit | `if (!isHolder[msg.sender]) {` | `if (isHolder[msg.sender]) {` |
+| Bank/m0006 | SDL | Bank.deposit | `holders.push(msg.sender);` | `` |
+| Bank/m0007 | SDL | Bank.deposit | `balances[msg.sender] += msg.value;` | `` |
+| Bank/m0008 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] -= msg.value;` |
+| Bank/m0009 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] *= msg.value;` |
+| Bank/m0010 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] /= msg.value;` |
+| Bank/m0011 | AOR | Bank.deposit | `balances[msg.sender] += msg.value;` | `balances[msg.sender] %= msg.value;` |
+| Bank/m0012 | NEG | Bank.withdraw | `if (balance < amount)` | `if (!(balance < amount))` |
+| Bank/m0013 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance <= amount)` |
+| Bank/m0014 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance > amount)` |
+| Bank/m0015 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance >= amount)` |
+| Bank/m0016 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance == amount)` |
+| Bank/m0017 | ROR | Bank.withdraw | `if (balance < amount)` | `if (balance != amount)` |
+| Bank/m0018 | SDL | Bank.withdraw | `if (balance < amount) revert InsufficientBalance(balance, amount);` | `if (balance < amount) {}` |
+| Bank/m0023 | AOR | Bank.withdraw | `balances[msg.sender] = balance - amount;` | `balances[msg.sender] = balance % amount;` |
+| Bank/m0024 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS + 10000;` |
+| Bank/m0025 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS - 10000;` |
+| Bank/m0026 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS * 10000;` |
+| Bank/m0027 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS % 10000;` |
+| Bank/m0028 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = (amount + FEE_BPS) / 10000;` |
+| Bank/m0029 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = (amount - FEE_BPS) / 10000;` |
+| Bank/m0030 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount / FEE_BPS / 10000;` |
+| Bank/m0031 | AOR | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount % FEE_BPS / 10000;` |
+| Bank/m0032 | LIT | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS / 0;` |
+| Bank/m0033 | LIT | Bank.withdraw | `uint256 fee = amount * FEE_BPS / 10000;` | `uint256 fee = amount * FEE_BPS / 10001;` |
+| Bank/m0034 | SDL | Bank.withdraw | `fees += fee;` | `` |
+| Bank/m0035 | AOR | Bank.withdraw | `fees += fee;` | `fees -= fee;` |
+| Bank/m0036 | AOR | Bank.withdraw | `fees += fee;` | `fees *= fee;` |
+| Bank/m0037 | AOR | Bank.withdraw | `fees += fee;` | `fees /= fee;` |
+| Bank/m0038 | AOR | Bank.withdraw | `fees += fee;` | `fees %= fee;` |
+| Bank/m0042 | AOR | Bank.withdraw | `(bool ok, ) = msg.sender.call{value: amount - fee}("");` | `(bool ok, ) = msg.sender.call{value: amount % fee}("");` |
+| Bank/m0043 | NEG | Bank.withdraw | `if (!ok)` | `if (ok)` |
+| Bank/m0044 | SDL | Bank.withdraw | `if (!ok) revert TransferFailed();` | `if (!ok) {}` |
+| Bank/m0048 | ROR | Bank.collectFees | `if (msg.sender != owner)` | `if (msg.sender > owner)` |
+| Bank/m0049 | ROR | Bank.collectFees | `if (msg.sender != owner)` | `if (msg.sender >= owner)` |
+| Bank/m0054 | NEG | Bank.collectFees | `if (!ok)` | `if (ok)` |
+| Bank/m0055 | SDL | Bank.collectFees | `if (!ok) revert TransferFailed();` | `if (!ok) {}` |
+| Bank/m0056 | SDL | Bank.constructor | `constructor() { owner = msg.sender; }` | `constructor() {}` |
 | BlackJack/m0005 | ROR | BlackJack.open | `require(msg.value > 0, "no bankroll");` | `require(msg.value < 0, "no bankroll");` |
 | BlackJack/m0007 | ROR | BlackJack.open | `require(msg.value > 0, "no bankroll");` | `require(msg.value >= 0, "no bankroll");` |
 | BlackJack/m0008 | ROR | BlackJack.open | `require(msg.value > 0, "no bankroll");` | `require(msg.value == 0, "no bankroll");` |
@@ -110,14 +117,13 @@ Por operador (mortos por alguma ferramenta / total):
 | BlackJack/m0024 | ROR | BlackJack.join | `if (t.banker == address(0) \|\| t.phase != Phase.Open)` | `if (t.banker < address(0) \|\| t.phase != Phase.Open)` |
 | BlackJack/m0027 | ROR | BlackJack.join | `if (t.banker == address(0) \|\| t.phase != Phase.Open)` | `if (t.banker >= address(0) \|\| t.phase != Phase.Open)` |
 | BlackJack/m0034 | ROR | BlackJack.join | `if (t.banker == address(0) \|\| t.phase != Phase.Open)` | `if (t.banker == address(0) \|\| t.phase == Phase.Open)` |
-| BlackJack/m0037 | LOR | BlackJack.join | `if (msg.value == 0 \|\| msg.value + msg.value / 2 > t.bankroll)` | `if (msg.value == 0 && msg.value + msg.value / 2 > t.bankroll)` |
 | BlackJack/m0043 | LIT | BlackJack.join | `if (msg.value == 0 \|\| msg.value + msg.value / 2 > t.bankroll)` | `if (msg.value == 1 \|\| msg.value + msg.value / 2 > t.bankroll)` |
 | BlackJack/m0048 | ROR | BlackJack.join | `if (msg.value == 0 \|\| msg.value + msg.value / 2 > t.bankroll)` | `if (msg.value == 0 \|\| msg.value + msg.value / 2 != t.bankroll)` |
-| BlackJack/m0054 | AOR | BlackJack.join | `if (msg.value == 0 \|\| msg.value + msg.value / 2 > t.bankroll)` | `if (msg.value == 0 \|\| msg.value + (msg.value - 2) > t.bankroll)` |
 | BlackJack/m0057 | LIT | BlackJack.join | `if (msg.value == 0 \|\| msg.value + msg.value / 2 > t.bankroll)` | `if (msg.value == 0 \|\| msg.value + msg.value / 0 > t.bankroll)` |
 | BlackJack/m0063 | SDL | BlackJack.join | `t.deadline = block.timestamp + TIMEOUT;` | `` |
 | BlackJack/m0064 | AOR | BlackJack.join | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp - TIMEOUT;` |
 | BlackJack/m0066 | AOR | BlackJack.join | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp / TIMEOUT;` |
+| BlackJack/m0074 | ROR | BlackJack.reveal | `if (t.phase != Phase.Joined)` | `if (t.phase == Phase.Joined)` |
 | BlackJack/m0077 | ROR | BlackJack.reveal | `if (keccak256(abi.encode(houseSeed)) != t.commitment)` | `if (keccak256(abi.encode(houseSeed)) < t.commitment)` |
 | BlackJack/m0079 | ROR | BlackJack.reveal | `if (keccak256(abi.encode(houseSeed)) != t.commitment)` | `if (keccak256(abi.encode(houseSeed)) > t.commitment)` |
 | BlackJack/m0100 | AOR | BlackJack.hit | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp - TIMEOUT;` |
@@ -144,7 +150,6 @@ Por operador (mortos por alguma ferramenta / total):
 | BlackJack/m0191 | SDL | BlackJack.cancel | `if (msg.sender != t.banker) revert NotBanker(id);` | `if (msg.sender != t.banker) {}` |
 | BlackJack/m0195 | ROR | BlackJack.withdraw | `if (amount == 0)` | `if (amount < 0)` |
 | BlackJack/m0196 | ROR | BlackJack.withdraw | `if (amount == 0)` | `if (amount <= 0)` |
-| BlackJack/m0206 | AOR | BlackJack.escrow | `return tables[id].bankroll + tables[id].bet;` | `return tables[id].bankroll - tables[id].bet;` |
 | BlackJack/m0213 | AOR | BlackJack.deal | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp * TIMEOUT;` |
 | BlackJack/m0214 | AOR | BlackJack.deal | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp / TIMEOUT;` |
 | BlackJack/m0231 | LIT | BlackJack.deal | `bool dealerNatural = handValue(t.dealerTotal, t.dealerAces) == 21;` | `bool dealerNatural = handValue(t.dealerTotal, t.dealerAces) == 0;` |
@@ -237,3 +242,56 @@ Por operador (mortos por alguma ferramenta / total):
 | ERC20/m0070 | SDL | Token._burn | `totalSupply -= value;` | `` |
 | ERC20/m0071 | AOR | Token._burn | `totalSupply -= value;` | `totalSupply += value;` |
 | ERC20/m0076 | SDL | Token.constructor | `balanceOf[msg.sender] = initialSupply;` | `` |
+| ERC4626/m0001 | LIT | Vault.convertToShares | `return toShares(assets, false);` | `return toShares(assets, true);` |
+| ERC4626/m0002 | LIT | Vault.convertToAssets | `return toAssets(shares, false);` | `return toAssets(shares, true);` |
+| ERC4626/m0003 | LIT | Vault.previewDeposit | `return toShares(assets, false);` | `return toShares(assets, true);` |
+| ERC4626/m0007 | SDL | Vault.deposit | `shares = previewDeposit(assets);` | `` |
+| ERC4626/m0009 | SDL | Vault.deposit | `mintShares(receiver, shares);` | `` |
+| ERC4626/m0014 | SDL | Vault.withdraw | `spendAllowance(owner, shares);` | `` |
+| ERC4626/m0016 | SDL | Vault.withdraw | `push(receiver, assets);` | `` |
+| ERC4626/m0020 | SDL | Vault.redeem | `push(receiver, assets);` | `` |
+| ERC4626/m0021 | SDL | Vault.approve | `allowance[msg.sender][spender] = shares;` | `` |
+| ERC4626/m0022 | LIT | Vault.approve | `return true;` | `return false;` |
+| ERC4626/m0024 | AOR | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `balanceOf[msg.sender] += shares;` |
+| ERC4626/m0026 | AOR | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `balanceOf[msg.sender] /= shares;` |
+| ERC4626/m0027 | AOR | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `balanceOf[msg.sender] %= shares;` |
+| ERC4626/m0028 | SDL | Vault.transfer | `balanceOf[to] += shares;` | `` |
+| ERC4626/m0030 | AOR | Vault.transfer | `balanceOf[to] += shares;` | `balanceOf[to] *= shares;` |
+| ERC4626/m0031 | AOR | Vault.transfer | `balanceOf[to] += shares;` | `balanceOf[to] /= shares;` |
+| ERC4626/m0033 | LIT | Vault.transfer | `return true;` | `return false;` |
+| ERC4626/m0034 | SDL | Vault.transferFrom | `spendAllowance(from, shares);` | `` |
+| ERC4626/m0035 | SDL | Vault.transferFrom | `balanceOf[from] -= shares;` | `` |
+| ERC4626/m0037 | AOR | Vault.transferFrom | `balanceOf[from] -= shares;` | `balanceOf[from] *= shares;` |
+| ERC4626/m0040 | SDL | Vault.transferFrom | `balanceOf[to] += shares;` | `` |
+| ERC4626/m0041 | AOR | Vault.transferFrom | `balanceOf[to] += shares;` | `balanceOf[to] -= shares;` |
+| ERC4626/m0043 | AOR | Vault.transferFrom | `balanceOf[to] += shares;` | `balanceOf[to] /= shares;` |
+| ERC4626/m0044 | AOR | Vault.transferFrom | `balanceOf[to] += shares;` | `balanceOf[to] %= shares;` |
+| ERC4626/m0045 | LIT | Vault.transferFrom | `return true;` | `return false;` |
+| ERC4626/m0046 | AOR | Vault.toShares | `return mulDiv(assets, totalSupply + 1, totalAssets() + 1, up);` | `return mulDiv(assets, totalSupply - 1, totalAssets() + 1, up);` |
+| ERC4626/m0053 | AOR | Vault.toShares | `return mulDiv(assets, totalSupply + 1, totalAssets() + 1, up);` | `return mulDiv(assets, totalSupply + 1, totalAssets() * 1, up);` |
+| ERC4626/m0054 | AOR | Vault.toShares | `return mulDiv(assets, totalSupply + 1, totalAssets() + 1, up);` | `return mulDiv(assets, totalSupply + 1, totalAssets() / 1, up);` |
+| ERC4626/m0056 | LIT | Vault.toShares | `return mulDiv(assets, totalSupply + 1, totalAssets() + 1, up);` | `return mulDiv(assets, totalSupply + 1, totalAssets() + 0, up);` |
+| ERC4626/m0057 | LIT | Vault.toShares | `return mulDiv(assets, totalSupply + 1, totalAssets() + 1, up);` | `return mulDiv(assets, totalSupply + 1, totalAssets() + 2, up);` |
+| ERC4626/m0086 | ROR | Vault.mulDiv | `return z / d + (up && z % d != 0 ? 1 : 0);` | `return z / d + (up && z % d >= 0 ? 1 : 0);` |
+| ERC4626/m0094 | LIT | Vault.mulDiv | `return z / d + (up && z % d != 0 ? 1 : 0);` | `return z / d + (up && z % d != 0 ? 2 : 0);` |
+| ERC4626/m0104 | ROR | Vault.spendAllowance | `if (allowed < shares)` | `if (allowed > shares)` |
+| ERC4626/m0105 | ROR | Vault.spendAllowance | `if (allowed < shares)` | `if (allowed >= shares)` |
+| ERC4626/m0107 | ROR | Vault.spendAllowance | `if (allowed < shares)` | `if (allowed != shares)` |
+| ERC4626/m0108 | SDL | Vault.spendAllowance | `if (allowed < shares) revert InsufficientAllowance(owner, msg.sender, allowed, shares);` | `if (allowed < shares) {}` |
+| ERC4626/m0109 | SDL | Vault.spendAllowance | `allowance[owner][msg.sender] = allowed - shares;` | `` |
+| ERC4626/m0110 | AOR | Vault.spendAllowance | `allowance[owner][msg.sender] = allowed - shares;` | `allowance[owner][msg.sender] = allowed + shares;` |
+| ERC4626/m0112 | AOR | Vault.spendAllowance | `allowance[owner][msg.sender] = allowed - shares;` | `allowance[owner][msg.sender] = allowed / shares;` |
+| ERC4626/m0113 | AOR | Vault.spendAllowance | `allowance[owner][msg.sender] = allowed - shares;` | `allowance[owner][msg.sender] = allowed % shares;` |
+| ERC4626/m0114 | SDL | Vault.mintShares | `totalSupply += shares;` | `` |
+| ERC4626/m0117 | AOR | Vault.mintShares | `totalSupply += shares;` | `totalSupply /= shares;` |
+| ERC4626/m0118 | AOR | Vault.mintShares | `totalSupply += shares;` | `totalSupply %= shares;` |
+| ERC4626/m0119 | SDL | Vault.mintShares | `balanceOf[receiver] += shares;` | `` |
+| ERC4626/m0120 | AOR | Vault.mintShares | `balanceOf[receiver] += shares;` | `balanceOf[receiver] -= shares;` |
+| ERC4626/m0121 | AOR | Vault.mintShares | `balanceOf[receiver] += shares;` | `balanceOf[receiver] *= shares;` |
+| ERC4626/m0122 | AOR | Vault.mintShares | `balanceOf[receiver] += shares;` | `balanceOf[receiver] /= shares;` |
+| ERC4626/m0129 | SDL | Vault.burnShares | `totalSupply -= shares;` | `` |
+| ERC4626/m0130 | AOR | Vault.burnShares | `totalSupply -= shares;` | `totalSupply += shares;` |
+| ERC4626/m0132 | AOR | Vault.burnShares | `totalSupply -= shares;` | `totalSupply /= shares;` |
+| ERC4626/m0133 | AOR | Vault.burnShares | `totalSupply -= shares;` | `totalSupply %= shares;` |
+| ERC4626/m0135 | SDL | Vault.pull | `if (!ok) revert TransferFailed();` | `if (!ok) {}` |
+| ERC4626/m0136 | NEG | Vault.push | `if (!ok)` | `if (ok)` |

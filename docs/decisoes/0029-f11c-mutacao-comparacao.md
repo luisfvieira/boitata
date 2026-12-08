@@ -112,75 +112,93 @@ partir de contratos), e Echidna, Medusa e Foundry implantam um contrato sem argu
 
 ## Resultados
 
-A tabela completa está em `experiments/RESULTADOS.md` (14 campanhas com 10 sementes e 228
-mutantes com uma semente, nas quatro ferramentas, 1 472 execuções). Os números abaixo são da
-rodada de 2026-12-05, com a `v0.2.0` (todo o MiniSol no núcleo). A primeira rodada, de
-2026-12-01, era da `v0.1.0`. Nas variantes, a segunda mudou duas células: o Medusa, que não
-aceita semente, achou o `BankReentrant` em 4 de 10 (antes 5), e o Foundry achou o
-`TokenInfiniteAllowance` em 8 de 10 (antes 9). Nos mutantes, mudaram três, cada um numa
-ferramenta (um a mais para o Foundry, dois a menos para o Medusa). O solpbt e o Echidna deram
-as mesmas detecções.
+A tabela completa está em `experiments/RESULTADOS.md` (18 campanhas com 10 sementes e 332
+mutantes com uma semente, nas quatro ferramentas, 2 048 execuções). Os números abaixo são da
+rodada de 2026-12-07, com a `v0.2.0`, os quatro estudos (o cofre ERC-4626 do
+[ADR 0036](0036-estudo-erc4626.md)) e as propriedades do [ADR 0035](0035-propriedades-dos-estudos.md).
+As rodadas anteriores, de 2026-12-01 (`v0.1.0`) e 2026-12-05 (`v0.2.0`), tinham três estudos e
+as propriedades da F11b. O efeito das propriedades novas está no ADR 0035.
 
-- **Detecção nas variantes** (11 variantes com 10 sementes, 110 campanhas):
+- **Detecção nas variantes** (14 variantes com 10 sementes, 140 campanhas):
 
-  | Ferramenta | Achadas |
-  |---|---|
-  | solpbt | 106 |
-  | Medusa | 103 |
-  | Echidna | 95 |
-  | Foundry | 92 |
+  | Ferramenta | Achadas | Sem o ERC-4626 (de 110) | Rodada de 2026-12-05 (de 110) |
+  |---|---|---|---|
+  | solpbt | 139 | 109 | 106 |
+  | Medusa | 135 | 107 | 103 |
+  | Foundry | 130 | 103 | 92 |
+  | Echidna | 111 | 97 | 95 |
 
   Nenhuma ferramenta acusou falha nas versões corretas. Onde cada uma falhou:
-  - Echidna: não achou o `TokenInfiniteAllowance` em nenhuma semente.
-  - Foundry: não achou o `BlackJackUnchecked` em nenhuma semente, e o `BankReentrant` em 5 de 10.
-  - Medusa: achou o `BankReentrant` em 4 de 10.
-  - solpbt: achou o `BankReentrant` e o `BlackJackUnchecked` em 8 de 10 cada.
+  - Echidna: não achou o `TokenInfiniteAllowance` em nenhuma semente; achou o `VaultOpenRedeem`
+    em 3 de 10, o `VaultWithdrawRoundsDown` em 4, o `VaultNoOffset` em 7, o
+    `BlackJackNoAccessControl` em 8 e o `TokenSelfTransfer` em 9.
+  - Foundry: achou o `BlackJackReentrant` em 5 de 10, o `VaultNoOffset` em 7 e o
+    `TokenInfiniteAllowance` em 8.
+  - Medusa: achou o `TokenInfiniteAllowance` em 7 de 10 e o `VaultOpenRedeem` em 8.
+  - solpbt: achou o `BlackJackReentrant` em 9 de 10.
 - **Tempo.** O tempo de uma campanha correta inteira, com cerca de 116 mil chamadas, ficou:
 
   | Ferramenta | Tempo |
   |---|---|
-  | solpbt | 2,0–5,0 s |
-  | Foundry | 5,6–8,7 s |
-  | Medusa | 33–78 s |
-  | Echidna | 105–240 s |
+  | solpbt | 1,9–5,3 s |
+  | Foundry | 5,8–9,4 s |
+  | Medusa | 33–89 s |
+  | Echidna | 90–282 s |
 
   Todas rodaram com um worker. O interpretador extraído, com o Keccak extraído, é mais rápido
   que o EVM das outras ferramentas neste uso. Nas outras três, cada passo passa pelo harness
-  (um `prank` e uma chamada a mais). Nas variantes, o solpbt chega à detecção em até 2,6 s
-  (mediana), e o Echidna em até 49 s.
+  (um `prank` e uma chamada a mais). Nas variantes, o solpbt chega à detecção em até 1,8 s
+  (mediana), e o Echidna em até 63 s.
 - **Chamadas até a detecção.** Só o solpbt e o Foundry as informam. O solpbt precisa de menos
   chamadas nos defeitos rasos, porque as sequências começam curtas:
-  - `BlackJackBlockRandom`: 88 contra 1 131;
-  - `TokenSelfTransfer`: 237 contra 1 500.
+  - `BlackJackBlockRandom`: 156 contra 1 324;
+  - `TokenSelfTransfer`: 237 contra 1 500;
+  - `BlackJackUnchecked`: 982 contra 29 808;
+  - `VaultNoOffset`: 270 contra 24 717.
 
-  O Foundry, guiado por cobertura, precisa de menos chamadas em alguns defeitos de vários passos:
+  O Foundry, guiado por cobertura, precisa de menos chamadas em vários defeitos de vários passos:
   - `TokenUnchecked`: 1 346 contra 8 342;
-  - `BlackJackNoAccessControl`: 9 152 contra 38 770;
-  - `BlackJackReentrant`: 18 807 contra 39 092.
-- **Tamanho do contraexemplo.** É quase sempre o mesmo nas quatro ferramentas (1 a 3 passos), com
-  três exceções:
-  - o Foundry deixa 8 passos no `BankReentrant`, onde as outras deixam 3;
-  - no `BlackJackReentrant`, o Medusa deixa 4 e o Foundry 3, onde o solpbt e o Echidna deixam 2;
-  - no `BlackJackUnchecked`, o Medusa deixa 2, onde o solpbt e o Echidna deixam 1.
-- **Mutantes.** Dos 228, as ferramentas mataram 56 (25%) juntas:
+  - `BankReentrant`: 3 204 contra 5 624;
+  - `BlackJackNoAccessControl`: 4 548 contra 31 014;
+  - `BlackJackReentrant`: 18 034 contra 40 182;
+  - `VaultOpenRedeem`: 953 contra 41 492;
+  - `VaultWithdrawRoundsDown`: 6 340 contra 15 147.
+- **Tamanho do contraexemplo.** É o mesmo nas quatro ferramentas (1 a 3 passos), com duas
+  exceções: o Foundry deixa 3 passos no `BlackJackNoAccessControl`, onde as outras deixam 2, e,
+  no `BlackJackReentrant`, o Medusa e o Foundry deixam 3, onde o solpbt e o Echidna deixam 2.
+- **Mutantes.** Dos 332 (Bank 56, ERC20 76, BlackJack 100 e ERC-4626 100), as ferramentas
+  mataram 107 (32%) juntas:
 
   | Ferramenta | Mortos |
   |---|---|
-  | solpbt | 54 |
-  | Foundry | 54 |
-  | Medusa | 53 |
-  | Echidna | 47 |
+  | Medusa | 104 |
+  | solpbt | 101 |
+  | Foundry | 100 |
+  | Echidna | 85 |
 
-  Só um mutante foi morto por uma ferramenta sozinha: o `reveal` do BlackJack com a fase negada
-  (`BlackJack/m0074`), que só o Echidna matou, com 4 passos (na primeira rodada, o Medusa também
-  o matou). Dos nove mortos que o Echidna perdeu, sete são do `Token`: cinco no `_spendAllowance`
-  (o mesmo ponto cego do `TokenInfiniteAllowance`) e dois que trocam `-` por `/` no saldo
-  (`_transfer` e `_burn`). O solpbt perdeu dois mutantes do BlackJack: esse
-  `reveal` e um `join` sem a conferência da fase, que o Foundry e o Medusa mataram.
+  Cinco mutantes foram mortos por uma ferramenta sozinha, todos com uma falha que a ferramenta
+  achou numa semente só:
+  - o Medusa matou quatro: um `join` do BlackJack que cobre só `msg.value - 2` além da aposta
+    (`BlackJack/m0054`, por `invariant_covered`), um `transfer` do cofre que não debita quem
+    envia (`ERC4626/m0023`) e dois `spendAllowance` que comparam endereços com `>` e `>=` no
+    lugar de `!=` (`ERC4626/m0099` e `m0100`);
+  - o Foundry matou um: um `burnShares` com `totalSupply *= shares` (`ERC4626/m0131`).
 
-  Os 172 vivos mostram sobretudo o limite das propriedades dos estudos, não das ferramentas. Os
-  contratos de teste conferem solvência, conservação, controle de acesso e imprevisibilidade, e
-  não o comportamento funcional. Por exemplo:
+  Fora esses, o solpbt perdeu um mutante que o Medusa e o Foundry mataram: um `mulDiv` que
+  subtrai o arredondamento para cima em vez de somá-lo (`ERC4626/m0074`). Com as sementes 2 a
+  11, o solpbt mata o m0074 em 7, o m0023 em 4 e o m0054 em 2, e não mata os outros três. Os
+  m0099 e m0100 dependem da ordem dos endereços, que muda entre o solpbt e o harness. O m0131 só
+  quebra a invariante com valores enormes: o Foundry deposita cerca de 2,9·10³⁵, o produto de
+  `mulDiv` estoura e a invariante reverte. O gerador do solpbt quase não sorteia inteiros dessa
+  ordem. O Echidna perdeu 22 mortos: os mesmos 7 do `Token` da rodada anterior (cinco no
+  `_spendAllowance`, o ponto cego do `TokenInfiniteAllowance`, e dois que trocam `-` por `/` no
+  saldo), 3 do BlackJack e 12 do ERC-4626. O Foundry perdeu 7 (dois do `withdraw` do Bank, dois
+  do `join` do BlackJack e três do cofre) e o Medusa 3 (dois `spendAllowance` do cofre, que
+  comparam endereços, e o m0131).
+
+  Os 225 vivos mostram sobretudo o limite das propriedades dos estudos, não das ferramentas. Os
+  contratos de teste conferem solvência, conservação, controle de acesso, cobertura das apostas e
+  imprevisibilidade, e não o comportamento funcional. Por exemplo:
   - um `deposit` que não credita o saldo mantém o banco solvente;
   - uma taxa diferente não quebra propriedade nenhuma;
   - um pagamento menor no BlackJack também não.
@@ -189,9 +207,9 @@ as mesmas detecções.
 
 ## Decisão sobre as propriedades dos estudos (revisável)
 
-> Em revisão pelo [ADR 0035](0035-propriedades-dos-estudos.md) (BlackJack feito; Bank e a nova
-> rodada dos experimentos pendentes). Os números deste ADR são os das propriedades antigas e dos
-> três primeiros estudos; o [ADR 0036](0036-estudo-erc4626.md) acrescenta o cofre ERC-4626.
+> Revista pelo [ADR 0035](0035-propriedades-dos-estudos.md), que fortaleceu as propriedades do
+> BlackJack e do Bank; os números da seção Resultados já são os das propriedades novas e dos quatro
+> estudos. O texto abaixo é o da decisão original, com os números da rodada de 2026-12-01.
 
 Os mutantes mostraram que as propriedades dos estudos de caso são fracas para medir mutação: 172 dos
 228 mutantes sobrevivem às quatro ferramentas, e a maioria é equivalente em relação às propriedades,

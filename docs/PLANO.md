@@ -327,18 +327,19 @@ concreta, filtrados pela elaboração extraída) e, para cada campanha, um harne
 Echidna, Medusa e Foundry rodarem a mesma campanha do solpbt: as mesmas implantações (com `prank`
 do primeiro ator), as mesmas funções, o atacante gerado e as mesmas propriedades. O driver
 `experiments/run.py` roda as quatro ferramentas com o mesmo número de chamadas e escreve
-`experiments/RESULTADOS.md`. Nas 110 campanhas das variantes (10 sementes), o solpbt achou o defeito
-em 106, o Medusa em 103, o Echidna em 95 e o Foundry em 92, sem falsos positivos nas versões
-corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no Foundry, de 33 a
-78 s no Medusa e de 105 a 240 s no Echidna. Os 228 mutantes empatam as ferramentas (25% mortos por
-alguma, de 47 a 54 por ferramenta, um só por uma): os vivos mostram o limite das propriedades
-dos estudos, que conferem solvência e conservação, e não o comportamento funcional. Por decisão do
-usuário, a F11c fecha com essas propriedades; o ADR 0029 registra como fortalecê-las e refazer os
-experimentos, caso a decisão seja revista. A revisão começou no
+`experiments/RESULTADOS.md`. A primeira rodada, com três estudos, mostrou propriedades fracas
+para mutação (25% dos 228 mutantes mortos por alguma ferramenta); por decisão do usuário, a F11c
+fechou com elas, e o ADR 0029 registrou como fortalecê-las. A revisão veio no
 [ADR 0035](decisoes/0035-propriedades-dos-estudos.md): o BlackJack ganhou `invariant_covered`, que
 acha o `BlackJackUnchecked` sem esperar um natural, e o Bank expõe quem já depositou, para que
-`invariant_solvent` some o saldo de todos, o atacante gerado incluído; falta a nova rodada dos
-experimentos.
+`invariant_solvent` some o saldo de todos, o atacante gerado incluído. Na rodada com as
+propriedades novas e os quatro estudos, nas 140 campanhas das variantes (10 sementes), o solpbt
+achou o defeito em 139, o Medusa em 135, o Foundry em 130 e o Echidna em 111, sem falsos positivos
+nas versões corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no
+Foundry, de 33 a 89 s no Medusa e de 90 a 282 s no Echidna. Dos 332 mutantes, 107 (32%) morrem
+em alguma ferramenta: 104 no Medusa, 101 no solpbt, 100 no Foundry e 85 no Echidna. Os vivos
+mostram sobretudo o limite das propriedades dos estudos, que conferem solvência, conservação e
+cobertura, e não o comportamento funcional.
 
 **F12: documentação** ([ADR 0030](decisoes/0030-f12-documentacao.md)): o tutorial
 (`docs/tutorial/`) tem duas partes, propriedades em Solidity com a CLI e a EDSL com a API
