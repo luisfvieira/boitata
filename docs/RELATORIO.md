@@ -160,7 +160,7 @@ Cada um tem a versão correta, variantes com um defeito conhecido cada e um cont
 as propriedades. Os defeitos são aleatoriedade do bloco, reentrância no pagamento, overflow em
 `unchecked`, controle de acesso, allowance infinita, transferência para si mesmo, arredondamento a
 favor do usuário e o ataque de inflação do cofre. Com a semente do golden, o `solpbt` passa nas
-quatro versões corretas e acha as 14 variantes. Os contraexemplos têm de 1 a 4 passos, e cada um,
+quatro versões corretas e acha as 14 variantes. Os contraexemplos têm de 1 a 3 passos, e cada um,
 exportado, falha no EVM.
 
 ### Comparação com Echidna, Medusa e Foundry
@@ -169,11 +169,14 @@ A F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)) rodou as quatro fe
 mesmas campanhas, nos quatro estudos, com as propriedades do
 [ADR 0035](decisoes/0035-propriedades-dos-estudos.md). Um harness em Solidity, gerado da campanha
 do solpbt, refaz as mesmas implantações, as mesmas funções, o atacante gerado e as mesmas
-propriedades. O orçamento é o mesmo, cerca de 116 mil chamadas, com um worker, em 10 sementes:
+propriedades. O orçamento é de cerca de 116 mil chamadas, com um worker, em 10 sementes. É um
+alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o solpbt de 114 485 a
+117 281, e o Medusa passa do limite e faz de 116 134 a 127 346 (ADR 0029).
 
 | | solpbt | Medusa | Echidna | Foundry |
 |---|---|---|---|---|
-| Variantes achadas (de 140) | 139 | 135 | 111 | 130 |
+| Variantes achadas em pelo menos uma semente (de 14) | 14 | 14 | 13 | 14 |
+| Campanhas que acharam o defeito (14 variantes × 10 sementes) | 139 | 135 | 111 | 130 |
 | Falsos positivos nas versões corretas | 0 | 0 | 0 | 0 |
 | Campanha correta inteira | 1,9–5,3 s | 33–89 s | 90–282 s | 6–9 s |
 | Mutantes mortos (de 332) | 101 | 104 | 85 | 100 |
@@ -239,7 +242,8 @@ propriedades funcionais.
   tanto quanto as ferramentas.
 - **A comparação tem vieses conhecidos** (ADR 0029):
   - nas outras ferramentas, cada passo passa pelo harness, com um `prank` e uma chamada a mais;
-  - o orçamento é igual em chamadas, não em tempo;
+  - o orçamento é igual em chamadas, não em tempo, e só aproximado: o Medusa fez até 10% mais
+    chamadas que as outras;
   - o Medusa não aceita semente;
   - as configurações das ferramentas foram as padrão, com um worker;
   - tudo rodou numa máquina só.
@@ -253,12 +257,14 @@ propriedades funcionais.
 ## 9. Conclusão
 
 A pergunta da monografia era se testes baseados em propriedades são eficazes para achar falhas
-em contratos Solidity. Nos estudos de caso, sim. Com as mesmas propriedades e o mesmo número de
-chamadas, o solpbt achou um pouco mais defeitos plantados que o Medusa e mais que o Foundry e o
-Echidna, e matou quase tantos mutantes quanto o Medusa (101 contra 104 de 332). Os contraexemplos
-ficaram do mesmo tamanho, e a campanha rodou mais rápido. O atacante gerado achou as
-reentrâncias sem código do usuário. As propriedades mais fortes do ADR 0035 melhoraram a
-detecção nas quatro ferramentas.
+em contratos Solidity. Nos estudos de caso, sim. Com as mesmas propriedades e cerca de 116 mil
+chamadas, o solpbt, o Medusa e o Foundry acharam os 14 defeitos plantados em alguma semente, e o
+Echidna, 13. A diferença está na frequência: o solpbt achou o defeito em 139 das 140 campanhas,
+um pouco mais que o Medusa (135, com até 10% mais chamadas) e mais que o Foundry (130) e o
+Echidna (111). Ele matou quase tantos mutantes quanto o Medusa (101 contra 104 de 332). Os
+contraexemplos ficaram do mesmo tamanho, e a campanha rodou mais rápido. O atacante gerado
+achou as reentrâncias sem código do usuário. As propriedades mais fortes do ADR 0035
+melhoraram a detecção nas quatro ferramentas.
 
 A parte formal entregou o que a decisão D9 prometia: o interpretador que roda é o extraído das
 provas, com desempenho folgado. A especificação, as provas, o corpus, os testes de execução e o

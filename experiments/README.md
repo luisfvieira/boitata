@@ -1,24 +1,29 @@
 # Experimentos da F11c
 
 Mutantes das versões corretas dos estudos de caso e comparação do solpbt com Echidna, Medusa e
-Foundry, com o mesmo orçamento de chamadas. O método está no
+Foundry, com um orçamento de cerca de 116 mil chamadas para cada uma. O método está no
 [ADR 0029](../docs/decisoes/0029-f11c-mutacao-comparacao.md), e os resultados, em
 [`RESULTADOS.md`](RESULTADOS.md).
 
 ## Como reproduzir
 
 ```sh
-scripts/setup-toolchain.sh experiments   # Echidna, Medusa, crytic-compile e Slither (~200 MB)
-experiments/run.py prepare               # experiments/work: campanhas e mutantes (solpbt-exp)
-experiments/run.py variants --jobs 4     # 18 campanhas × 10 sementes × 4 ferramentas
-experiments/run.py mutants --jobs 4      # 332 mutantes × 4 ferramentas, semente 1
-experiments/run.py report                # escreve RESULTADOS.md
+scripts/setup-toolchain.sh experiments       # Echidna, Medusa, crytic-compile e Slither (~200 MB)
+export SOLPBT_EXP_RESULTS=experiments/rerun  # um diretório novo para os resultados
+experiments/run.py prepare                   # experiments/work: campanhas e mutantes (solpbt-exp)
+experiments/run.py variants --jobs 4         # 18 campanhas × 10 sementes × 4 ferramentas
+experiments/run.py mutants --jobs 4          # 332 mutantes × 4 ferramentas, semente 1
+experiments/run.py report                    # escreve experiments/rerun/RESULTADOS.md
 ```
 
-Cada execução vira uma linha em `results/variants.csv` ou `results/mutants.csv`. Uma linha já
-gravada não roda de novo, então a execução pode ser interrompida e retomada. Para refazer uma
-parte, apague as linhas dela, ou use `--only REGEX`, `--tools solpbt,echidna` e `--seeds 1-3`.
-O Medusa não aceita semente, então as execuções dele não se repetem exatamente.
+Cada execução vira uma linha em `variants.csv` ou `mutants.csv`, no diretório de
+`SOLPBT_EXP_RESULTS` (sem ela, em `results/`). Uma linha já gravada não roda de novo, então a
+execução pode ser interrompida e retomada. Os CSVs de `results/` já têm todas as execuções: sem
+um diretório novo, `variants` e `mutants` não rodam nada, e `report` só reescreve o
+`RESULTADOS.md` gravado. Para publicar uma rodada nova, copie os CSVs dela para `results/` e
+rode `report` sem a variável (`unset SOLPBT_EXP_RESULTS`). Para refazer uma parte, apague as linhas dela, ou use
+`--only REGEX`, `--tools solpbt,echidna` e `--seeds 1-3`. O Medusa não aceita semente, então as
+execuções dele não se repetem exatamente.
 
 ## O que cada diretório de `work/` tem
 

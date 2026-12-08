@@ -13,7 +13,8 @@ caso da F11b. Por decisão do usuário:
   (Gambit);
 - as outras ferramentas rodam um harness gerado da campanha do solpbt, e não harnesses escritos à
   mão;
-- todas as ferramentas recebem o mesmo número de chamadas.
+- todas as ferramentas recebem o mesmo número de chamadas (um alvo: o item 5 dá o que cada uma
+  fez).
 
 O contrato de teste dos estudos recebe os alvos pelo construtor (o MiniSol não cria contratos a
 partir de contratos), e Echidna, Medusa e Foundry implantam um contrato sem argumentos (ou um
@@ -79,6 +80,13 @@ partir de contratos), e Echidna, Medusa e Foundry implantam um contrato sem argu
    - Echidna `testLimit`/`seqLen`;
    - Medusa `testLimit`/`callSequenceLength`;
    - Foundry 3 867 execuções de profundidade 30.
+
+   O orçamento é um alvo, não um número exato. Nas campanhas sem falha da rodada de 2026-12-07
+   (coluna `calls` dos CSVs), o Echidna e o Foundry fizeram 116 010 chamadas em todas, o solpbt
+   de 114 485 a 117 281 (as sequências têm tamanho sorteado, e a soma muda com a semente; nos
+   mutantes, com a semente 1, foram 116 178) e o Medusa de 116 134 a 127 346 (mediana de cerca de
+   121 mil), porque passa do `testLimit`. A diferença favorece o Medusa na detecção e pesa no
+   tempo dele em até 10%, menos que as diferenças de tempo entre as ferramentas.
 
    Os remetentes são os três atores do solpbt, com 100 ether cada. Cada ferramenta usa um worker,
    como o solpbt. O Echidna e o Medusa usam o Slither, como no uso normal: sem ele, o Echidna não

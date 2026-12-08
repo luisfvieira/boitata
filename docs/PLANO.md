@@ -315,7 +315,7 @@ metadados em string e um banco com taxas. Cada arquivo tem uma interface, a vers
 variantes com um defeito conhecido cada uma (aleatoriedade do bloco, reentrância, overflow em
 `unchecked`, controle de acesso e os defeitos típicos de tokens) e um contrato de teste, e a CLI
 roda uma campanha por implementação: as versões corretas passam e as variantes falham, com
-contraexemplos de 1 a 4 passos conferidos no EVM nos dois geradores. Um quarto estudo, um cofre
+contraexemplos de 1 a 3 passos conferidos no EVM nos dois geradores. Um quarto estudo, um cofre
 ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)), acrescenta o arredondamento e o ataque de
 inflação; com ele, são 14 variantes. O orçamento é de 10 000
 sequências (`case-studies/solpbt.toml`), na ordem do padrão do Echidna. Os exemplos ganharam
@@ -326,14 +326,16 @@ contratos de teste com os seus invariantes, e a CLI os confere sem configuraçã
 concreta, filtrados pela elaboração extraída) e, para cada campanha, um harness em Solidity que faz
 Echidna, Medusa e Foundry rodarem a mesma campanha do solpbt: as mesmas implantações (com `prank`
 do primeiro ator), as mesmas funções, o atacante gerado e as mesmas propriedades. O driver
-`experiments/run.py` roda as quatro ferramentas com o mesmo número de chamadas e escreve
+`experiments/run.py` roda as quatro ferramentas com cerca de 116 mil chamadas cada (um alvo: o
+Medusa passa dele em até 10%) e escreve
 `experiments/RESULTADOS.md`. A primeira rodada, com três estudos, mostrou propriedades fracas
 para mutação (25% dos 228 mutantes mortos por alguma ferramenta); por decisão do usuário, a F11c
 fechou com elas, e o ADR 0029 registrou como fortalecê-las. A revisão veio no
 [ADR 0035](decisoes/0035-propriedades-dos-estudos.md): o BlackJack ganhou `invariant_covered`, que
 acha o `BlackJackUnchecked` sem esperar um natural, e o Bank expõe quem já depositou, para que
 `invariant_solvent` some o saldo de todos, o atacante gerado incluído. Na rodada com as
-propriedades novas e os quatro estudos, nas 140 campanhas das variantes (10 sementes), o solpbt
+propriedades novas e os quatro estudos, o solpbt, o Medusa e o Foundry acharam as 14 variantes
+em alguma semente, e o Echidna, 13; nas 140 campanhas das variantes (10 sementes), o solpbt
 achou o defeito em 139, o Medusa em 135, o Foundry em 130 e o Echidna em 111, sem falsos positivos
 nas versões corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no
 Foundry, de 33 a 89 s no Medusa e de 90 a 282 s no Echidna. Dos 332 mutantes, 107 (32%) morrem
