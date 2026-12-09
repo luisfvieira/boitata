@@ -63,28 +63,27 @@ ERC20.sol
             1. ator1 → TokenTest(tokenTest).burnWithoutAllowance(ator1, 1)  ⇒ revert Panic(0x1): assert falhou
 
 Bank.sol
-  OK      BankTest[IBank=Bank]  (10000 sequências, 116193 passos, 25% sem sucesso)
+  OK      BankTest[IBank=Bank]  (10000 sequências, 116193 passos, 23% sem sucesso)
   FALHOU  BankTest[IBank=BankReentrant]
           implantado: bankReentrant = BankReentrant()
           implantado: bankTest = BankTest(b = bankReentrant)
           invariante quebrado: BankTest.invariant_solvent()
-          contraexemplo com 4 passos (semente 10, sequência 7658 após 80143 passos, reduzida de 7 passos):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_deposit(3221225305)  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker) envio de 3221225305 wei  ⇒ ok
-            3. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw(3221225305)  ⇒ ok
-            4. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw(4)  ⇒ ok
+          contraexemplo com 3 passos (semente 10, sequência 1107 após 2267 passos, reduzida de 4 passos):
+            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw(1)  ⇒ ok
+            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw(0)  ⇒ ok
   FALHOU  BankTest[IBank=BankUnchecked]
           implantado: bankUnchecked = BankUnchecked()
           implantado: bankTest = BankTest(b = bankUnchecked)
           invariante quebrado: BankTest.invariant_solvent()
-          contraexemplo com 2 passos (semente 10, sequência 518 após 623 passos, reduzida de 3 passos):
-            1. ator1 → BankUnchecked(bankUnchecked).deposit{value: 1}()  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw(1)  ⇒ ok
+          contraexemplo com 2 passos (semente 10, sequência 390 após 423 passos, reduzida de 2 passos):
+            1. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            2. ator1 → BankUnchecked(bankUnchecked).withdraw(1)  ⇒ ok
   FALHOU  BankTest[IBank=BankOpenFees]
           implantado: bankOpenFees = BankOpenFees()
           implantado: bankTest = BankTest(b = bankOpenFees)
           chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 1 passo (semente 10, sequência 10 após 10 passos, reduzida de 1 passo):
+          contraexemplo com 1 passo (semente 10, sequência 21 após 21 passos, reduzida de 1 passo):
             1. ator1 → BankTest(bankTest).strangerCollects()  ⇒ revert Panic(0x1): assert falhou
 
 ERC4626.sol

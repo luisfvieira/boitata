@@ -59,6 +59,8 @@ case-studies/cache-via-ir/
 
 # experimentos da F11c (ADR 0029): diretórios gerados por experiments/run.py prepare
 experiments/work/
+# rodadas novas, com SOLPBT_EXP_RESULTS=experiments/rerun (experiments/README.md)
+experiments/rerun/
 
 # Contraexemplos do exemplo do tutorial exportados no CI (F12, ADR 0030)
 docs/tutorial/solidity/export/

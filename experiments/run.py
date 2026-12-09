@@ -6,10 +6,13 @@
     experiments/run.py mutants [opções]   # os mutantes das versões corretas, uma semente
     experiments/run.py report             # escreve experiments/RESULTADOS.md
 
-Cada execução vira uma linha em experiments/results/*.csv; uma linha já gravada não roda de
-novo, então a execução pode ser interrompida e retomada. As ferramentas recebem o mesmo
-orçamento: o solpbt roda 10 000 sequências de até 30 passos (cerca de 116 mil chamadas), e as
-outras, 116 000 chamadas em sequências de 30. O tempo é o de relógio do processo, sem a
+Cada execução vira uma linha em experiments/results/*.csv (ou no diretório de
+SOLPBT_EXP_RESULTS); uma linha já gravada não roda de novo, então a execução pode ser
+interrompida e retomada. Os CSVs gravados no repositório já têm todas as execuções: para
+refazê-las, aponte SOLPBT_EXP_RESULTS para um diretório novo, onde o report também escreve o
+RESULTADOS.md. O orçamento é de cerca de 116 mil chamadas: o solpbt roda 10 000 sequências de
+até 30 passos, e as outras, 116 000 chamadas em sequências de 30 (o Medusa passa do limite; ver
+o ADR 0029). O tempo é o de relógio do processo, sem a
 compilação do Foundry (feita antes, com `forge build`); o Echidna e o Medusa compilam e rodam o
 Slither dentro da execução (alguns segundos), como no uso normal.
 
@@ -34,7 +37,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXP = ROOT / "experiments"
 WORK = EXP / "work"
-RESULTS = Path(os.environ.get("SOLPBT_EXP_RESULTS", EXP / "results"))
+DEFAULT_RESULTS = EXP / "results"
+RESULTS = Path(os.environ.get("SOLPBT_EXP_RESULTS", DEFAULT_RESULTS)).resolve()
 
 RUNS = 10000
 CALLS = 116000
@@ -434,13 +438,30 @@ def med(xs, integer=False):
     return f"{m:.2f}" if m < 1 else f"{m:.1f}" if m < 100 else f"{m:.0f}"
 
 
+def report_path():
+    """O relatório dos resultados gravados no repositório é experiments/RESULTADOS.md; o de outro
+    diretório de resultados (SOLPBT_EXP_RESULTS) fica nele, para não sobrescrever o gravado."""
+    if RESULTS == DEFAULT_RESULTS.resolve():
+        return EXP / "RESULTADOS.md"
+    return RESULTS / "RESULTADOS.md"
+
+
+def shown(p):
+    try:
+        return p.relative_to(ROOT).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
 def report(args):
+    out = report_path()
+    adr = Path(os.path.relpath(ROOT / "docs/decisoes/0029-f11c-mutacao-comparacao.md", out.parent))
     lines = []
     w = lines.append
     w("# Resultados da F11c: mutantes e comparação com Echidna, Medusa e Foundry")
     w("")
-    w("Gerado por `experiments/run.py report` a partir de `experiments/results/*.csv`. O método está no")
-    w("[ADR 0029](../docs/decisoes/0029-f11c-mutacao-comparacao.md).")
+    w(f"Gerado por `experiments/run.py report` a partir de `{shown(RESULTS)}/*.csv`. O método está no")
+    w(f"[ADR 0029]({adr.as_posix()}).")
     w("")
     tools = TOOLS
     rows = read_rows("variants.csv")
@@ -554,8 +575,8 @@ def report(args):
             for r in errs:
                 w(f"- {r['dir']} · {r['tool']} · semente {r['seed']}: {r['verdict']} {r['failure']}")
             w("")
-    (EXP / "RESULTADOS.md").write_text("\n".join(lines))
-    print(f"escrito {EXP / 'RESULTADOS.md'}")
+    out.write_text("\n".join(lines))
+    print(f"escrito {shown(out)}")
 
 
 def main():

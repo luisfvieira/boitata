@@ -18,6 +18,8 @@ interface IBank {
     function balances(address account) external view returns (uint256);
     function fees() external view returns (uint256);
     function owner() external view returns (address);
+    function holders(uint256 index) external view returns (address);
+    function holderCount() external view returns (uint256);
 }
 
 /// Versão correta.
@@ -27,6 +29,8 @@ contract Bank {
     address public immutable owner;
     uint256 public fees;
     mapping(address => uint256) public balances;
+    mapping(address => bool) public isHolder;
+    address[] public holders;
 
     event Deposit(address indexed account, uint256 amount);
     event Withdrawal(address indexed account, uint256 amount, uint256 fee);
@@ -40,8 +44,16 @@ contract Bank {
     }
 
     function deposit() external payable {
+        if (!isHolder[msg.sender]) {
+            isHolder[msg.sender] = true;
+            holders.push(msg.sender);
+        }
         balances[msg.sender] += msg.value;
         emit Deposit(msg.sender, msg.value);
+    }
+
+    function holderCount() external view returns (uint256) {
+        return holders.length;
     }
 
     function withdraw(uint256 amount) external {
@@ -72,6 +84,8 @@ contract BankReentrant {
     address public immutable owner;
     uint256 public fees;
     mapping(address => uint256) public balances;
+    mapping(address => bool) public isHolder;
+    address[] public holders;
 
     event Deposit(address indexed account, uint256 amount);
     event Withdrawal(address indexed account, uint256 amount, uint256 fee);
@@ -85,8 +99,16 @@ contract BankReentrant {
     }
 
     function deposit() external payable {
+        if (!isHolder[msg.sender]) {
+            isHolder[msg.sender] = true;
+            holders.push(msg.sender);
+        }
         balances[msg.sender] += msg.value;
         emit Deposit(msg.sender, msg.value);
+    }
+
+    function holderCount() external view returns (uint256) {
+        return holders.length;
     }
 
     function withdraw(uint256 amount) external {
@@ -119,6 +141,8 @@ contract BankUnchecked {
     address public immutable owner;
     uint256 public fees;
     mapping(address => uint256) public balances;
+    mapping(address => bool) public isHolder;
+    address[] public holders;
 
     event Deposit(address indexed account, uint256 amount);
     event Withdrawal(address indexed account, uint256 amount, uint256 fee);
@@ -132,8 +156,16 @@ contract BankUnchecked {
     }
 
     function deposit() external payable {
+        if (!isHolder[msg.sender]) {
+            isHolder[msg.sender] = true;
+            holders.push(msg.sender);
+        }
         balances[msg.sender] += msg.value;
         emit Deposit(msg.sender, msg.value);
+    }
+
+    function holderCount() external view returns (uint256) {
+        return holders.length;
     }
 
     function withdraw(uint256 amount) external {
@@ -166,6 +198,8 @@ contract BankOpenFees {
     address public immutable owner;
     uint256 public fees;
     mapping(address => uint256) public balances;
+    mapping(address => bool) public isHolder;
+    address[] public holders;
 
     event Deposit(address indexed account, uint256 amount);
     event Withdrawal(address indexed account, uint256 amount, uint256 fee);
@@ -179,8 +213,16 @@ contract BankOpenFees {
     }
 
     function deposit() external payable {
+        if (!isHolder[msg.sender]) {
+            isHolder[msg.sender] = true;
+            holders.push(msg.sender);
+        }
         balances[msg.sender] += msg.value;
         emit Deposit(msg.sender, msg.value);
+    }
+
+    function holderCount() external view returns (uint256) {
+        return holders.length;
     }
 
     function withdraw(uint256 amount) external {
@@ -206,10 +248,6 @@ contract BankOpenFees {
 /// Contrato de teste: as verificações valem para qualquer implementação de IBank. O dono do
 /// banco é o primeiro ator, que o implanta; o contrato de teste nunca é o dono.
 contract BankTest {
-    address constant A1 = address(uint160(0x10000));
-    address constant A2 = address(uint160(0x20000));
-    address constant A3 = address(uint160(0x30000));
-
     IBank public immutable bank;
 
     constructor(IBank b) {
@@ -218,10 +256,14 @@ contract BankTest {
 
     receive() external payable {}
 
-    /// O banco guarda pelo menos o que deve: os saldos dos atores e do teste e as taxas.
+    /// O banco guarda pelo menos o que deve: os saldos de todos os que já depositaram (os
+    /// atores, o teste e o atacante gerado, que o teste não conhece) e as taxas.
     function invariant_solvent() public view returns (bool) {
-        uint256 owed = bank.balances(A1) + bank.balances(A2) + bank.balances(A3);
-        owed += bank.balances(address(this)) + bank.fees();
+        uint256 owed = bank.fees();
+        uint256 n = bank.holderCount();
+        for (uint256 i = 0; i < n; i++) {
+            owed += bank.balances(bank.holders(i));
+        }
         return address(bank).balance >= owed;
     }
 

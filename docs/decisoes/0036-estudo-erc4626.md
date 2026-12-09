@@ -1,6 +1,6 @@
 # ADR 0036 — Estudo de caso: cofre ERC-4626
 
-- **Status:** aceita (2026-12-07); a nova rodada dos experimentos está pendente (ADR 0035)
+- **Status:** aceita (2026-12-07)
 - **Refina:** ADR 0028 (estudos de caso), ADR 0029 (experimentos)
 
 ## Contexto
@@ -69,7 +69,7 @@ padrão (a reentrância pelo receptor) some, e o resto repete o estudo do ERC-20
 
 4. **Experimentos.** `experiments/run.py` ganha o estudo, com 100 dos 138 mutantes válidos
    sorteados, como no BlackJack, e passa a tirar de `STUDIES` o contrato de teste e a versão
-   correta de cada estudo, sem nomes fixos no código. A nova rodada fica com a do ADR 0035.
+   correta de cada estudo, sem nomes fixos no código. O estudo entra na rodada do ADR 0035.
 
 ## Verificação
 
@@ -95,10 +95,15 @@ padrão (a reentrância pelo receptor) some, e o resto repete o estudo do ERC-20
   ferramentas sem erro: a versão correta passou nas quatro; o solpbt, o Foundry e o Medusa acharam
   as três variantes, e o Echidna só o `VaultNoOffset`. Os tempos dessa rodada não valem para
   comparação.
+- Na rodada de 2026-12-07 (ADR 0029, 10 sementes), o solpbt achou as três variantes em todas as
+  sementes; o Medusa achou o `VaultOpenRedeem` em 8 de 10, o Foundry o `VaultNoOffset` em 7, e o
+  Echidna as três em 7, 3 e 4 de 10 (`VaultNoOffset`, `VaultOpenRedeem`,
+  `VaultWithdrawRoundsDown`). Dos 100 mutantes, 47 morreram em alguma ferramenta: 44 no Medusa e
+  no Foundry, 42 no solpbt e 35 no Echidna.
 
 ## Consequências
 
-- O relatório e os READMEs contam 4 estudos e 14 variantes; os números da comparação continuam os
-  da F11c até a nova rodada.
+- O relatório e os READMEs contam 4 estudos e 14 variantes, e os números da comparação incluem o
+  cofre.
 - Com `bytes` dinâmico e `address.code` no MiniSol, um estudo ERC-721 com `safeTransferFrom`
   passa a fazer sentido.
