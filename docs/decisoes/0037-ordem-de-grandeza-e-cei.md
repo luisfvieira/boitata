@@ -77,8 +77,9 @@ sequências de até 30 passos); "mediana" é a das chamadas até a falha.
   dicionário, e o `TokenInfiniteAllowance`, que pede uma quantia dentro do saldo, perdeu três
   sementes. Com a divisão adotada, ele não muda em nenhuma das 50.
 - Nas versões corretas dos quatro estudos, nenhuma falha nas sementes 1 a 40 com a alternativa de
-  peso 2, que sorteia mais valores grandes, nem nas sementes 1 a 10 da rodada dos experimentos;
-  nos exemplos, `solpbt test examples` passa com as sementes 2 a 8 nos dois pesos.
+  peso 2, que sorteia mais valores grandes, nem nas sementes 1 a 10 da rodada dos experimentos
+  (gerador adotado); nos exemplos, `solpbt test examples` passa com as sementes 2 a 8 nos dois
+  pesos.
 - Testes novos em `hs/solpbt-pbt/test`: em 2 000 sorteios de `uint256`, pelo menos 100 valores
   entre 2⁶⁰ e 2²⁰⁰ e nenhum entre 101 e 2²⁰; a troca conjunta de remetentes.
 
@@ -114,7 +115,27 @@ O núcleo e o Rocq não mudaram.
 
 ### Experimentos
 
-EXPERIMENTOS
+A rodada de 2026-12-10 (`experiments/RESULTADOS.md`, ADR 0029; 2 048 execuções, das 00h07 às
+05h25, quatro de cada vez) comparada com a de 2026-12-07:
+
+| | solpbt | Medusa | Foundry | Echidna |
+|---|---|---|---|---|
+| Campanhas das variantes que acharam o defeito (de 140) | 139 → 140 | 135 → 138 | 130 → 131 | 111 → 111 |
+| `BlackJackReentrant` (de 10) | 9 → 10 | 10 → 10 | 5 → 8 | 10 → 10 |
+| Mutantes mortos (de 332) | 101 → 102 | 104 → 104 | 100 → 101 | 85 → 85 |
+
+- Nenhuma ferramenta acusou falha nas versões corretas. O `BlackJackReentrant` caiu de 40 182
+  para 22 558 chamadas no solpbt (mediana) e é achado pelo `assert` do `Gambler` nas quatro
+  ferramentas (no harness, `invariant_solpbtNoAssertFailure`); o contraexemplo do Medusa caiu de
+  3 para 2 passos.
+- O `ERC4626/m0131` morre no solpbt (27 863 chamadas), como no Foundry. Os mutantes que só o
+  Medusa matou (4) e os que o solpbt perdeu (6) são raros nas outras sementes ou dependem da
+  ordem dos endereços (ADR 0029).
+- As outras mudanças são do acaso: só o BlackJack e o gerador do solpbt mudaram, e o Medusa não
+  aceita semente. O Medusa passou a fazer de 116 025 a 128 593 chamadas nas campanhas sem falha
+  (antes, até 127 346); o solpbt continua de 114 485 a 117 281.
+- Os tempos das campanhas corretas ficaram na mesma faixa: 1,8–5,2 s no solpbt (antes,
+  1,9–5,3 s).
 
 ## Consequências
 

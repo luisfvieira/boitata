@@ -69,9 +69,9 @@ specification is in the Rocq core.
 - **Performance.** The extracted interpreter runs about 159,000 transactions per second.
 - **Case studies.** In the case studies (a commit-reveal BlackJack, an ERC-20, a bank and an
   ERC-4626 vault), `solpbt` finds all 14 planted bugs.
-- **Comparison.** With about 116k calls per campaign and 10 seeds, `solpbt` `v0.2.0` found
-  139 of 140 bug-variant campaigns, Medusa 135, Foundry 130 and Echidna 111; on 332 mutants,
-  Medusa killed 104, `solpbt` 101, Foundry 100 and Echidna 85
+- **Comparison.** With about 116k calls per campaign and 10 seeds, `solpbt` on `main` found
+  all 140 bug-variant campaigns, Medusa 138, Foundry 131 and Echidna 111; on 332 mutants,
+  Medusa killed 104, `solpbt` 102, Foundry 101 and Echidna 85
   ([results](experiments/RESULTADOS.md)).
 
 The GitHub Action ([`action.yml`](action.yml)) downloads the release binary matching the action's
