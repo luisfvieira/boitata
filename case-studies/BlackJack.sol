@@ -1138,12 +1138,17 @@ contract Gambler {
     mapping(uint256 => bool) public playing;
     mapping(uint256 => uint256) public hits;
     mapping(uint256 => bytes32) public predicted;
+    /// O crédito que a mesa mostrava quando pagou pela última vez.
+    uint256 internal creditWhenPaid;
 
     constructor(IBlackJack g) {
         game = g;
     }
 
     receive() external payable {
+        if (msg.sender == address(game)) {
+            creditWhenPaid = game.credits(address(this));
+        }
         if (armed) {
             armed = false;
             try game.withdraw() {} catch {}
@@ -1165,10 +1170,17 @@ contract Gambler {
         game.stand(id);
     }
 
+    /// Saca o crédito; se reenter, tenta sacar de novo quando recebe. A mesa zera o crédito antes
+    /// de pagar (checks-effects-interactions, visto por quem recebe) e paga uma vez só: o saldo
+    /// dela cai exatamente o que o crédito valia.
     function cashOut(bool reenter) external {
+        uint256 owed = game.credits(address(this));
+        uint256 held = address(game).balance;
         armed = reenter;
         game.withdraw();
         armed = false;
+        assert(creditWhenPaid == 0);
+        assert(address(game).balance + owed == held);
     }
 }
 

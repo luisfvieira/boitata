@@ -8,8 +8,9 @@ nos [ADRs](decisoes/). O método e as tabelas completas dos experimentos estão 
 [`experiments/RESULTADOS.md`](../experiments/RESULTADOS.md).
 
 Os números são de dezembro de 2026, na versão desta fase, e foram medidos na máquina de
-desenvolvimento. Os experimentos da seção 6 foram refeitos em 7 de dezembro de 2026, com a
-`v0.2.0`, os quatro estudos de caso e as propriedades do ADR 0035.
+desenvolvimento. Os experimentos da seção 6 foram refeitos em 10 de dezembro de 2026, com os
+quatro estudos de caso, as propriedades do ADR 0035 e o gerador de inteiros e a conferência do
+BlackJack do ADR 0037.
 
 ## 1. Objetivo
 
@@ -37,15 +38,15 @@ O projeto atualizou a proposta para o ecossistema atual. As decisões estão no
 | Formalização: sintaxe, tipagem, type checker, elaboração, semântica relacional, interpretador, Keccak-256 e teoremas | [`coq/`](../coq/) | 17 213 linhas de Rocq, 349 teoremas e lemas | `make -C coq`, sem `Admitted` e sem axiomas; QuickChick |
 | Núcleo extraído e API de execução | [`hs/solpbt-core`](../hs/solpbt-core/) | 19 261 linhas extraídas e 6 066 escritas | 274 testes; benchmark com piso no CI |
 | EDSL tipada | [`hs/solpbt-edsl`](../hs/solpbt-edsl/) | 8 040 linhas | 19 testes; 47 programas mal tipados que não compilam |
-| Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 905 linhas | 400 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
-| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 902 linhas | 125 testes; contraexemplos exportados conferidos no EVM |
+| Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 905 linhas | 401 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
+| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 972 linhas | 127 testes; contraexemplos exportados conferidos no EVM |
 | Teste diferencial | [`hs/solpbt-difftest`](../hs/solpbt-difftest/) | 256 linhas | 300 programas novos a cada execução do CI, nos dois geradores |
 | Linha de comando e GitHub Action | [`hs/solpbt-cli`](../hs/solpbt-cli/), [`action.yml`](../action.yml) | 1 055 linhas | 26 testes (golden dos exemplos e dos estudos de caso) |
 | Estudos de caso | [`case-studies/`](../case-studies/) | 4 estudos, 14 variantes | Golden da CLI; contraexemplos exportados no EVM |
 | Experimentos | [`hs/solpbt-experiments`](../hs/solpbt-experiments/), [`experiments/`](../experiments/) | 980 linhas | 4 testes; 2 048 execuções registradas |
 | Tutorial | [`docs/tutorial/`](tutorial/), [`hs/solpbt-tutorial`](../hs/solpbt-tutorial/) | 2 partes | 12 testes: o exemplo, a saída da CLI e os trechos dos textos |
 
-Ao todo, `cabal test all` roda 861 testes Haskell. O CI roda também:
+Ao todo, `cabal test all` roda 864 testes Haskell. O CI roda também:
 - as provas e a extração;
 - os testes QuickChick;
 - o corpus e os testes de execução no `solc` e no EVM;
@@ -167,26 +168,26 @@ exportado, falha no EVM.
 
 A F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)) rodou as quatro ferramentas nas
 mesmas campanhas, nos quatro estudos, com as propriedades do
-[ADR 0035](decisoes/0035-propriedades-dos-estudos.md). Um harness em Solidity, gerado da campanha
+[ADR 0035](decisoes/0035-propriedades-dos-estudos.md) e do
+[ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md). Um harness em Solidity, gerado da campanha
 do solpbt, refaz as mesmas implantações, as mesmas funções, o atacante gerado e as mesmas
 propriedades. O orçamento é de cerca de 116 mil chamadas, com um worker, em 10 sementes. É um
 alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o solpbt de 114 485 a
-117 281, e o Medusa passa do limite e faz de 116 134 a 127 346 (ADR 0029).
+117 281, e o Medusa passa do limite e faz de 116 025 a 128 593 (ADR 0029).
 
 | | solpbt | Medusa | Echidna | Foundry |
 |---|---|---|---|---|
 | Variantes achadas em pelo menos uma semente (de 14) | 14 | 14 | 13 | 14 |
-| Campanhas que acharam o defeito (14 variantes × 10 sementes) | 139 | 135 | 111 | 130 |
+| Campanhas que acharam o defeito (14 variantes × 10 sementes) | 140 | 138 | 111 | 131 |
 | Falsos positivos nas versões corretas | 0 | 0 | 0 | 0 |
-| Campanha correta inteira | 1,9–5,3 s | 33–89 s | 90–282 s | 6–9 s |
-| Mutantes mortos (de 332) | 101 | 104 | 85 | 100 |
+| Campanha correta inteira | 1,8–5,2 s | 33–87 s | 87–271 s | 6–9 s |
+| Mutantes mortos (de 332) | 102 | 104 | 85 | 101 |
 
 - **Onde cada uma falhou.**
-  - O solpbt achou a reentrância do BlackJack em 9 de 10 sementes e as outras 13 variantes em
-    todas.
-  - O Medusa achou a allowance infinita em 7 de 10 e o resgate sem allowance do cofre em 8.
-  - O Foundry achou a reentrância do BlackJack em 5 de 10, o cofre sem o deslocamento virtual em 7
-    e a allowance infinita em 8.
+  - O solpbt achou as 14 variantes em todas as sementes.
+  - O Medusa achou a allowance infinita e o saque que arredonda a favor do usuário em 9 de 10.
+  - O Foundry achou o cofre sem o deslocamento virtual em 7 de 10 e a reentrância e o overflow do
+    BlackJack e a allowance infinita em 8.
   - O Echidna não achou a allowance infinita em nenhuma semente e achou as três variantes do cofre
     em 3, 4 e 7 de 10.
 - **Propriedades mais fortes.** A invariante de cobertura do BlackJack e a solvência que soma
@@ -195,20 +196,25 @@ alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o sol
   cada, e o Foundry não achava o overflow em nenhuma. Nas 11 variantes dos três estudos antigos, o
   solpbt foi de 106 para 109, o Medusa de 103 para 107, o Foundry de 92 para 103 e o Echidna de 95
   para 97.
+- **Gerador e checks-effects-interactions.** O gerador de inteiros do solpbt passou a sortear
+  também a ordem de grandeza, e o `Gambler` do BlackJack confere que a mesa zera o crédito antes
+  de pagar (ADR 0037). Com isso, o solpbt achou a reentrância do BlackJack nas 10 sementes (antes,
+  9) e matou o mutante que só quebra com um depósito da ordem de 10³⁵, que antes só o Foundry
+  matava.
 - **Chamadas até a detecção.** O solpbt precisa de menos chamadas nos defeitos rasos, porque as
   sequências começam curtas. No `BlackJackBlockRandom`, foram 156 contra 1 324 do Foundry. O
   Foundry, guiado por cobertura, precisa de menos em vários defeitos de vários passos. No
   `VaultOpenRedeem`, foram 953 contra 41 492.
 - **Tamanho do contraexemplo.** É o mesmo nas quatro ferramentas (1 a 3 passos), com diferenças de
   um passo em duas variantes do BlackJack.
-- **Mutantes.** As ferramentas mataram 107 dos 332 mutantes (32%) juntas. O Medusa matou 4 que
-  nenhuma outra matou e o Foundry 1, cada um numa semente só, e o solpbt perdeu 6 que alguma
-  outra matou. Em outras 10 sementes, o solpbt mata três desses seis. Dos outros três, dois
-  comparam endereços com `>` no lugar de `!=` e dependem da ordem dos endereços, que muda entre as
-  ferramentas, e um só quebra a invariante com um depósito da ordem de 10³⁵, que o gerador do
-  solpbt quase não sorteia e o Foundry sim.
+- **Mutantes.** As ferramentas mataram 108 dos 332 mutantes (33%) juntas. O Medusa matou 4 que
+  nenhuma outra matou, cada um na sua única execução, e o solpbt perdeu 6 que alguma outra matou.
+  Em outras 10 sementes, o solpbt mata três desses seis. Dos outros três, dois comparam endereços
+  com `>` no lugar de `!=` e dependem da ordem dos endereços, que muda entre as ferramentas, e um
+  `reveal` com a fase negada é raro em todas: só o Medusa o matou nesta rodada, e nenhuma
+  ferramenta na anterior.
 
-**O que os mutantes medem.** Os 225 sobreviventes mostram sobretudo o limite das propriedades
+**O que os mutantes medem.** Os 224 sobreviventes mostram sobretudo o limite das propriedades
 dos estudos, não das ferramentas. Os contratos de teste conferem solvência, conservação,
 controle de acesso, cobertura das apostas e imprevisibilidade, não o comportamento funcional. Um
 `deposit` que não credita o saldo mantém o banco solvente. O ADR 0029 descreve o caminho para
@@ -242,7 +248,7 @@ propriedades funcionais.
   tanto quanto as ferramentas.
 - **A comparação tem vieses conhecidos** (ADR 0029):
   - nas outras ferramentas, cada passo passa pelo harness, com um `prank` e uma chamada a mais;
-  - o orçamento é igual em chamadas, não em tempo, e só aproximado: o Medusa fez até 10% mais
+  - o orçamento é igual em chamadas, não em tempo, e só aproximado: o Medusa fez até 11% mais
     chamadas que as outras;
   - o Medusa não aceita semente;
   - as configurações das ferramentas foram as padrão, com um worker;
@@ -259,12 +265,12 @@ propriedades funcionais.
 A pergunta da monografia era se testes baseados em propriedades são eficazes para achar falhas
 em contratos Solidity. Nos estudos de caso, sim. Com as mesmas propriedades e cerca de 116 mil
 chamadas, o solpbt, o Medusa e o Foundry acharam os 14 defeitos plantados em alguma semente, e o
-Echidna, 13. A diferença está na frequência: o solpbt achou o defeito em 139 das 140 campanhas,
-um pouco mais que o Medusa (135, com até 10% mais chamadas) e mais que o Foundry (130) e o
-Echidna (111). Ele matou quase tantos mutantes quanto o Medusa (101 contra 104 de 332). Os
+Echidna, 13. A diferença está na frequência: o solpbt achou o defeito nas 140 campanhas, um
+pouco mais que o Medusa (138, com até 11% mais chamadas) e mais que o Foundry (131) e o Echidna
+(111). Ele matou quase tantos mutantes quanto o Medusa (102 contra 104 de 332). Os
 contraexemplos ficaram do mesmo tamanho, e a campanha rodou mais rápido. O atacante gerado
-achou as reentrâncias sem código do usuário. As propriedades mais fortes do ADR 0035
-melhoraram a detecção nas quatro ferramentas.
+achou as reentrâncias sem código do usuário. As propriedades mais fortes do ADR 0035 e do
+ADR 0037 melhoraram a detecção nas quatro ferramentas.
 
 A parte formal entregou o que a decisão D9 prometia: o interpretador que roda é o extraído das
 provas, com desempenho folgado. A especificação, as provas, o corpus, os testes de execução e o

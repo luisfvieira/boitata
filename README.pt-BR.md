@@ -65,9 +65,9 @@ no núcleo Rocq.
 - **Desempenho.** O interpretador extraído roda cerca de 159 mil transações por segundo.
 - **Estudos de caso.** Nos estudos de caso (BlackJack com *commit-reveal*, ERC-20, um banco e um
   cofre ERC-4626), o `solpbt` acha os 14 defeitos plantados.
-- **Comparação.** Com cerca de 116 mil chamadas por campanha e 10 sementes, o `solpbt` `v0.2.0`
-  achou o defeito em 139 de 140 campanhas das variantes, o Medusa em 135, o Foundry em 130 e o
-  Echidna em 111; em 332 mutantes, o Medusa matou 104, o `solpbt` 101, o Foundry 100 e o
+- **Comparação.** Com cerca de 116 mil chamadas por campanha e 10 sementes, o `solpbt` da `main`
+  achou o defeito nas 140 campanhas das variantes, o Medusa em 138, o Foundry em 131 e o
+  Echidna em 111; em 332 mutantes, o Medusa matou 104, o `solpbt` 102, o Foundry 101 e o
   Echidna 85 ([resultados](experiments/RESULTADOS.md)).
 
 A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release com a versão da ação. A

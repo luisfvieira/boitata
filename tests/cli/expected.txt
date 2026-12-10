@@ -40,10 +40,10 @@ examples/MyTokenM1Unchecked.sol
   OK      MyTokenM1Unchecked  (500 sequências, 5823 passos, 27% sem sucesso)
 
 examples/Payroll.sol
-  OK      PayrollTest  (500 sequências, 5823 passos, 26% sem sucesso)
+  OK      PayrollTest  (500 sequências, 5823 passos, 24% sem sucesso)
 
 examples/Pool.sol
-  OK      PoolTest  (500 sequências, 5823 passos, 22% sem sucesso)
+  OK      PoolTest  (500 sequências, 5823 passos, 20% sem sucesso)
 
 examples/Profiles.sol
   OK      ProfilesTest  (500 sequências, 5823 passos, 13% sem sucesso)

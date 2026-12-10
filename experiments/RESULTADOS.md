@@ -13,24 +13,24 @@ mil chamadas).
 
 | Campanha | solpbt | echidna | medusa | foundry |
 |---|---|---|---|---|
-| `BankTest[IBank=Bank]` | 10/10 ok · 1.9 s | 10/10 ok · 89.5 s | 10/10 ok · 33.1 s | 10/10 ok · 6.5 s |
-| `BankTest[IBank=BankOpenFees]` | 10/10 · 0.01 s · 10 ch · 1 p | 10/10 · 0.02 s · — ch · 1 p | 10/10 · 0.01 s · — ch · 1 p | 10/10 · 0.00 s · 14 ch · 1 p |
-| `BankTest[IBank=BankReentrant]` | 10/10 · 0.09 s · 5624 ch · 3 p | 10/10 · 2.1 s · — ch · 3 p | 10/10 · 0.61 s · — ch · 3 p | 10/10 · 0.18 s · 3204 ch · 3 p |
-| `BankTest[IBank=BankUnchecked]` | 10/10 · 0.02 s · 594 ch · 2 p | 10/10 · 0.49 s · — ch · 2 p | 10/10 · 0.03 s · — ch · 2 p | 10/10 · 0.02 s · 263 ch · 2 p |
-| `BlackJackTest[IBlackJack=BlackJack]` | 10/10 ok · 5.3 s | 10/10 ok · 282 s | 10/10 ok · 88.6 s | 10/10 ok · 9.4 s |
-| `BlackJackTest[IBlackJack=BlackJackBlockRandom]` | 10/10 · 0.03 s · 156 ch · 1 p | 10/10 · 0.61 s · — ch · 1 p | 10/10 · 0.04 s · — ch · 1 p | 10/10 · 0.10 s · 1324 ch · 1 p |
-| `BlackJackTest[IBlackJack=BlackJackNoAccessControl]` | 10/10 · 1.4 s · 31014 ch · 2 p | 8/10 · 55.4 s · — ch · 2 p | 10/10 · 3.9 s · — ch · 2 p | 10/10 · 0.36 s · 4548 ch · 3 p |
-| `BlackJackTest[IBlackJack=BlackJackReentrant]` | 9/10 · 1.8 s · 40182 ch · 2 p | 10/10 · 19.5 s · — ch · 2 p | 10/10 · 4.2 s · — ch · 3 p | 5/10 · 1.4 s · 18034 ch · 3 p |
-| `BlackJackTest[IBlackJack=BlackJackUnchecked]` | 10/10 · 0.06 s · 982 ch · 1 p | 10/10 · 2.8 s · — ch · 1 p | 10/10 · 0.58 s · — ch · 1 p | 10/10 · 2.5 s · 29808 ch · 1 p |
-| `TokenTest[IERC20=Token]` | 10/10 ok · 2.2 s | 10/10 ok · 112 s | 10/10 ok · 39.1 s | 10/10 ok · 5.8 s |
-| `TokenTest[IERC20=TokenInfiniteAllowance]` | 10/10 · 0.73 s · 37738 ch · 2 p | 0/10 · — s · — ch · — p | 7/10 · 8.2 s · — ch · 2 p | 8/10 · 1.2 s · 25372 ch · 2 p |
-| `TokenTest[IERC20=TokenOpenBurn]` | 10/10 · 0.02 s · 325 ch · 1 p | 10/10 · 4.1 s · — ch · 1 p | 10/10 · 0.32 s · — ch · 1 p | 10/10 · 0.03 s · 292 ch · 1 p |
-| `TokenTest[IERC20=TokenSelfTransfer]` | 10/10 · 0.02 s · 237 ch · 1 p | 9/10 · 8.4 s · — ch · 1 p | 10/10 · 0.94 s · — ch · 1 p | 10/10 · 0.09 s · 1500 ch · 1 p |
-| `TokenTest[IERC20=TokenUnchecked]` | 10/10 · 0.17 s · 8342 ch · 2 p | 10/10 · 7.7 s · — ch · 2 p | 10/10 · 0.42 s · — ch · 2 p | 10/10 · 0.09 s · 1346 ch · 2 p |
-| `VaultTest[IERC4626=Vault]` | 10/10 ok · 3.1 s | 10/10 ok · 121 s | 10/10 ok · 45.1 s | 10/10 ok · 6.3 s |
-| `VaultTest[IERC4626=VaultNoOffset]` | 10/10 · 0.02 s · 270 ch · 1 p | 7/10 · 46.1 s · — ch · 1 p | 10/10 · 7.7 s · — ch · 1 p | 7/10 · 1.3 s · 24717 ch · 1 p |
-| `VaultTest[IERC4626=VaultOpenRedeem]` | 10/10 · 1.2 s · 41492 ch · 2 p | 3/10 · 35.6 s · — ch · 2 p | 8/10 · 13.1 s · — ch · 2 p | 10/10 · 0.07 s · 953 ch · 2 p |
-| `VaultTest[IERC4626=VaultWithdrawRoundsDown]` | 10/10 · 0.49 s · 15147 ch · 2 p | 4/10 · 62.5 s · — ch · 2 p | 10/10 · 9.3 s · — ch · 2 p | 10/10 · 0.39 s · 6340 ch · 2 p |
+| `BankTest[IBank=Bank]` | 10/10 ok · 1.8 s | 10/10 ok · 86.9 s | 10/10 ok · 33.1 s | 10/10 ok · 6.2 s |
+| `BankTest[IBank=BankOpenFees]` | 10/10 · 0.01 s · 10 ch · 1 p | 10/10 · 0.03 s · — ch · 1 p | 10/10 · 0.01 s · — ch · 1 p | 10/10 · 0.00 s · 14 ch · 1 p |
+| `BankTest[IBank=BankReentrant]` | 10/10 · 0.08 s · 5624 ch · 3 p | 10/10 · 1.9 s · — ch · 3 p | 10/10 · 0.38 s · — ch · 3 p | 10/10 · 0.17 s · 3204 ch · 3 p |
+| `BankTest[IBank=BankUnchecked]` | 10/10 · 0.02 s · 594 ch · 2 p | 10/10 · 0.47 s · — ch · 2 p | 10/10 · 0.04 s · — ch · 2 p | 10/10 · 0.02 s · 263 ch · 2 p |
+| `BlackJackTest[IBlackJack=BlackJack]` | 10/10 ok · 5.2 s | 10/10 ok · 271 s | 10/10 ok · 87.2 s | 10/10 ok · 8.7 s |
+| `BlackJackTest[IBlackJack=BlackJackBlockRandom]` | 10/10 · 0.03 s · 156 ch · 1 p | 10/10 · 0.62 s · — ch · 1 p | 10/10 · 0.08 s · — ch · 1 p | 10/10 · 0.10 s · 1324 ch · 1 p |
+| `BlackJackTest[IBlackJack=BlackJackNoAccessControl]` | 10/10 · 1.4 s · 31014 ch · 2 p | 8/10 · 53.7 s · — ch · 2 p | 10/10 · 7.6 s · — ch · 2 p | 10/10 · 0.44 s · 5484 ch · 3 p |
+| `BlackJackTest[IBlackJack=BlackJackReentrant]` | 10/10 · 0.95 s · 22558 ch · 2 p | 10/10 · 19.1 s · — ch · 3 p | 10/10 · 1.1 s · — ch · 2 p | 8/10 · 1.5 s · 20787 ch · 4 p |
+| `BlackJackTest[IBlackJack=BlackJackUnchecked]` | 10/10 · 0.06 s · 982 ch · 1 p | 10/10 · 2.6 s · — ch · 1 p | 10/10 · 0.36 s · — ch · 1 p | 8/10 · 3.3 s · 40349 ch · 1 p |
+| `TokenTest[IERC20=Token]` | 10/10 ok · 2.3 s | 10/10 ok · 115 s | 10/10 ok · 39.1 s | 10/10 ok · 5.6 s |
+| `TokenTest[IERC20=TokenInfiniteAllowance]` | 10/10 · 0.80 s · 37738 ch · 2 p | 0/10 · — s · — ch · — p | 9/10 · 16.4 s · — ch · 2 p | 8/10 · 1.1 s · 25372 ch · 2 p |
+| `TokenTest[IERC20=TokenOpenBurn]` | 10/10 · 0.02 s · 325 ch · 1 p | 10/10 · 3.6 s · — ch · 1 p | 10/10 · 0.21 s · — ch · 1 p | 10/10 · 0.02 s · 292 ch · 1 p |
+| `TokenTest[IERC20=TokenSelfTransfer]` | 10/10 · 0.02 s · 237 ch · 1 p | 9/10 · 7.2 s · — ch · 1 p | 10/10 · 0.68 s · — ch · 1 p | 10/10 · 0.08 s · 1500 ch · 1 p |
+| `TokenTest[IERC20=TokenUnchecked]` | 10/10 · 0.17 s · 8342 ch · 2 p | 10/10 · 6.9 s · — ch · 2 p | 10/10 · 0.54 s · — ch · 2 p | 10/10 · 0.09 s · 1346 ch · 2 p |
+| `VaultTest[IERC4626=Vault]` | 10/10 ok · 3.2 s | 10/10 ok · 120 s | 10/10 ok · 43.6 s | 10/10 ok · 6.2 s |
+| `VaultTest[IERC4626=VaultNoOffset]` | 10/10 · 0.02 s · 270 ch · 1 p | 7/10 · 39.2 s · — ch · 1 p | 10/10 · 6.9 s · — ch · 1 p | 7/10 · 1.3 s · 24717 ch · 1 p |
+| `VaultTest[IERC4626=VaultOpenRedeem]` | 10/10 · 1.1 s · 41492 ch · 2 p | 3/10 · 29.8 s · — ch · 2 p | 10/10 · 7.3 s · — ch · 2 p | 10/10 · 0.06 s · 953 ch · 2 p |
+| `VaultTest[IERC4626=VaultWithdrawRoundsDown]` | 10/10 · 0.36 s · 12194 ch · 2 p | 4/10 · 57.3 s · — ch · 2 p | 9/10 · 9.9 s · — ch · 2 p | 10/10 · 0.33 s · 6340 ch · 2 p |
 
 ## Mutantes
 
@@ -42,29 +42,29 @@ por ferramenta, com uma semente. "Alguma" conta os mortos por pelo menos uma fer
 |---|---|---|---|---|---|---|
 | Bank | 56 | 16/56 (29%) · só ela: 0 | 16/56 (29%) · só ela: 0 | 16/56 (29%) · só ela: 0 | 14/56 (25%) · só ela: 0 | 16 (29%) |
 | ERC20 | 76 | 30/76 (39%) · só ela: 0 | 23/76 (30%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30 (39%) |
-| BlackJack | 100 | 13/100 (13%) · só ela: 0 | 11/100 (11%) · só ela: 0 | 14/100 (14%) · só ela: 1 | 12/100 (12%) · só ela: 0 | 14 (14%) |
-| ERC4626 | 100 | 42/100 (42%) · só ela: 0 | 35/100 (35%) · só ela: 0 | 44/100 (44%) · só ela: 3 | 44/100 (44%) · só ela: 1 | 47 (47%) |
-| Total | 332 | 101/332 (30%) · só ela: 0 | 85/332 (26%) · só ela: 0 | 104/332 (31%) · só ela: 4 | 100/332 (30%) · só ela: 1 | 107 (32%) |
+| BlackJack | 100 | 13/100 (13%) · só ela: 0 | 11/100 (11%) · só ela: 0 | 15/100 (15%) · só ela: 1 | 13/100 (13%) · só ela: 0 | 15 (15%) |
+| ERC4626 | 100 | 43/100 (43%) · só ela: 0 | 35/100 (35%) · só ela: 0 | 43/100 (43%) · só ela: 3 | 44/100 (44%) · só ela: 0 | 47 (47%) |
+| Total | 332 | 102/332 (31%) · só ela: 0 | 85/332 (26%) · só ela: 0 | 104/332 (31%) · só ela: 4 | 101/332 (30%) · só ela: 0 | 108 (33%) |
 
 Tempo mediano por mutante (s), mortos e vivos:
 
 | Ferramenta | Mortos | Vivos |
 |---|---|---|
-| solpbt | 0.03 | 3.1 |
-| echidna | 0.36 | 130 |
-| medusa | 0.15 | 45.1 |
-| foundry | 0.01 | 7.1 |
+| solpbt | 0.03 | 3.2 |
+| echidna | 0.29 | 118 |
+| medusa | 0.20 | 42.1 |
+| foundry | 0.01 | 6.2 |
 
 Por operador (mortos por alguma ferramenta / total):
 
 | Operador | solpbt | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|
-| AOR | 47/126 | 40/126 | 49/126 | 47/126 | 50/126 |
-| LIT | 9/39 | 8/39 | 9/39 | 9/39 | 9/39 |
+| AOR | 48/126 | 40/126 | 50/126 | 48/126 | 51/126 |
+| LIT | 9/39 | 8/39 | 8/39 | 9/39 | 9/39 |
 | LOR | 1/1 | 1/1 | 1/1 | 1/1 | 1/1 |
 | NEG | 5/16 | 5/16 | 5/16 | 5/16 | 5/16 |
-| ROR | 17/85 | 12/85 | 17/85 | 17/85 | 19/85 |
-| SDL | 22/65 | 19/65 | 23/65 | 21/65 | 23/65 |
+| ROR | 17/85 | 12/85 | 18/85 | 17/85 | 20/85 |
+| SDL | 22/65 | 19/65 | 22/65 | 21/65 | 22/65 |
 
 ### Mutantes vivos em todas as ferramentas
 
@@ -123,7 +123,6 @@ Por operador (mortos por alguma ferramenta / total):
 | BlackJack/m0063 | SDL | BlackJack.join | `t.deadline = block.timestamp + TIMEOUT;` | `` |
 | BlackJack/m0064 | AOR | BlackJack.join | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp - TIMEOUT;` |
 | BlackJack/m0066 | AOR | BlackJack.join | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp / TIMEOUT;` |
-| BlackJack/m0074 | ROR | BlackJack.reveal | `if (t.phase != Phase.Joined)` | `if (t.phase == Phase.Joined)` |
 | BlackJack/m0077 | ROR | BlackJack.reveal | `if (keccak256(abi.encode(houseSeed)) != t.commitment)` | `if (keccak256(abi.encode(houseSeed)) < t.commitment)` |
 | BlackJack/m0079 | ROR | BlackJack.reveal | `if (keccak256(abi.encode(houseSeed)) != t.commitment)` | `if (keccak256(abi.encode(houseSeed)) > t.commitment)` |
 | BlackJack/m0100 | AOR | BlackJack.hit | `t.deadline = block.timestamp + TIMEOUT;` | `t.deadline = block.timestamp - TIMEOUT;` |
@@ -252,8 +251,8 @@ Por operador (mortos por alguma ferramenta / total):
 | ERC4626/m0020 | SDL | Vault.redeem | `push(receiver, assets);` | `` |
 | ERC4626/m0021 | SDL | Vault.approve | `allowance[msg.sender][spender] = shares;` | `` |
 | ERC4626/m0022 | LIT | Vault.approve | `return true;` | `return false;` |
+| ERC4626/m0023 | SDL | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `` |
 | ERC4626/m0024 | AOR | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `balanceOf[msg.sender] += shares;` |
-| ERC4626/m0026 | AOR | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `balanceOf[msg.sender] /= shares;` |
 | ERC4626/m0027 | AOR | Vault.transfer | `balanceOf[msg.sender] -= shares;` | `balanceOf[msg.sender] %= shares;` |
 | ERC4626/m0028 | SDL | Vault.transfer | `balanceOf[to] += shares;` | `` |
 | ERC4626/m0030 | AOR | Vault.transfer | `balanceOf[to] += shares;` | `balanceOf[to] *= shares;` |

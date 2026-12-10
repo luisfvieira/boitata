@@ -1,7 +1,8 @@
 -- | Shrinking de sequências de passos.
 --
 -- Os candidatos vêm em ordem do mais agressivo para o mais fino: remover
--- blocos de passos (do maior para o menor), depois trocar o remetente por um
+-- blocos de passos (do maior para o menor), trocar um remetente por um ator
+-- anterior em todos os seus passos, depois trocar o remetente de um passo por um
 -- ator anterior e reduzir argumentos, valores e avanços do bloco. Cada
 -- candidato é estritamente menor numa ordem bem fundada (tamanho da
 -- sequência; posição do ator; valor dos inteiros), então 'minimize' sempre
@@ -38,13 +39,31 @@ minimize actors budget test = go budget 0
       Nothing -> firstFailing (b - 1) cs
 
 shrinkSequence :: [Address] -> [Step] -> [[Step]]
-shrinkSequence actors xs = removals <> perStep
+shrinkSequence actors xs = removals <> renames <> perStep
   where
     len = length xs
     sizes = takeWhile (>= 1) (iterate (`div` 2) len)
     removals = [take i xs <> drop (i + k) xs | k <- sizes, i <- [0, k .. len - k]]
+    -- Um remetente de dois ou mais passos trocado por um ator anterior em
+    -- todos eles de uma vez: quando os passos dependem de terem o mesmo
+    -- remetente (o dono de uma entrada a atualiza), trocar um de cada vez
+    -- não mantém a falha.
+    senders = [s | Just s <- map stepSender xs]
+    renames =
+      [ map (renameSender x y) xs
+      | x <- nub senders, length (filter (== x) senders) >= 2, y <- earlierActors actors x ]
     perStep =
       [take i xs <> [c'] <> drop (i + 1) xs | (i, c) <- zip [0 ..] xs, c' <- shrinkStep actors c]
+
+stepSender :: Step -> Maybe Address
+stepSender (StepCall c) = Just (callSender c)
+stepSender (StepSend from _ _) = Just from
+stepSender _ = Nothing
+
+renameSender :: Address -> Address -> Step -> Step
+renameSender x y (StepCall c) | callSender c == x = StepCall c {callSender = y}
+renameSender x y (StepSend from t v) | from == x = StepSend y t v
+renameSender _ _ s = s
 
 shrinkStep :: [Address] -> Step -> [Step]
 shrinkStep actors (StepCall c) = map StepCall (shrinkCall actors c)

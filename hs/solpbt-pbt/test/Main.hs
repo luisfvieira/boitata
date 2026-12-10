@@ -8,8 +8,8 @@ import SolPbt.Core.Examples
 import SolPbt.Core.Interp (Scontract (..), Sfun_decl (..), Sprogram, contractsOf, programOf)
 import SolPbt.Core.World
 import SolPbt.PBT
-import SolPbt.PBT.Gen (GenEnv (..), genValue, uintEdges)
-import SolPbt.PBT.Shrink (shrinkValue)
+import SolPbt.PBT.Gen (GenEnv (..), genUint, genValue, uintEdges)
+import SolPbt.PBT.Shrink (shrinkSequence, shrinkValue)
 import Test.Tasty
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -295,6 +295,16 @@ deepTests =
         @?= [arrayV [], arrayV [uint 2], arrayV [uint 0], arrayV [uint 0, uint 0], arrayV [uint 0, uint 1]]
   , testCase "shrink de array fixo mantém o comprimento" $
       shrinkValue actors (TArray (TUint 8) 2) (arrayV [uint 0, uint 0]) @?= []
+  , testCase "shrink troca um remetente por um ator anterior em todos os seus passos" $ do
+      let t = SendTarget 0xC0 "Piggy" True
+          xs = [StepSend bob t 1, StepWarp 5, StepSend bob t 2]
+      assertBool "bob vira alice nos dois envios" $
+        [StepSend alice t 1, StepWarp 5, StepSend alice t 2] `elem` shrinkSequence actors xs
+  , testCase "uint256: ordens de grandeza médias, nenhum valor entre 101 e 2^20" $ do
+      let vs = [unGen (genUint [] 256) (mkQCGen k) 10 | k <- [1 .. 2000]]
+          medium = length [v | v <- vs, v >= 2 ^ (60 :: Int), v <= 2 ^ (200 :: Int)]
+      assertBool ("valores entre 2^60 e 2^200: " <> show medium) (medium >= 100)
+      filter (\v -> v > 100 && v <= 2 ^ (20 :: Int)) vs @?= []
   ]
   where
     payment who amt = structV [address who, uint amt]

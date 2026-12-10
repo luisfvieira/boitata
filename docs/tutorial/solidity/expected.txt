@@ -1,7 +1,7 @@
 solpbt 0.2.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
 
 Savings.sol
-  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 32% sem sucesso)
+  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 31% sem sucesso)
   FALHOU  SavingsTest[ISavings=SavingsReentrant]
           implantado: savingsReentrant = SavingsReentrant(lock = 86400, bps = 50)
           implantado: savingsTest = SavingsTest(s = savingsReentrant)
@@ -16,7 +16,7 @@ Savings.sol
           implantado: savingsUncheckedFee = SavingsUncheckedFee(lock = 86400, bps = 50)
           implantado: savingsTest = SavingsTest(s = savingsUncheckedFee)
           propriedade falsa: SavingsTest.property_feeMonotonic
-          contraexemplo com 1 passo (semente 1, sequência 104 após 122 passos, reduzida de 1 passo):
-            1. ator1 → SavingsTest(savingsTest).property_feeMonotonic(521012517784263507090651247144158090562454083377848514898360429295284489602, 25995272149993826500276267949055497818281850667961328468256750761912754007393)  ⇒ ok (false)
+          contraexemplo com 1 passo (semente 1, sequência 121 após 157 passos, reduzida de 1 passo):
+            1. ator1 → SavingsTest(savingsTest).property_feeMonotonic(87703934645548311479360747910219654852047920255419782412544915514029862936, 32509488921094083030079236550342833853767643517336470104273471263834745079220)  ⇒ ok (false)
 
 resumo: 1 passaram, 2 falharam, 0 com erro (1 arquivo)

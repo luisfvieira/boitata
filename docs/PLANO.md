@@ -327,19 +327,22 @@ concreta, filtrados pela elaboração extraída) e, para cada campanha, um harne
 Echidna, Medusa e Foundry rodarem a mesma campanha do solpbt: as mesmas implantações (com `prank`
 do primeiro ator), as mesmas funções, o atacante gerado e as mesmas propriedades. O driver
 `experiments/run.py` roda as quatro ferramentas com cerca de 116 mil chamadas cada (um alvo: o
-Medusa passa dele em até 10%) e escreve
+Medusa passa dele em até 11%) e escreve
 `experiments/RESULTADOS.md`. A primeira rodada, com três estudos, mostrou propriedades fracas
 para mutação (25% dos 228 mutantes mortos por alguma ferramenta); por decisão do usuário, a F11c
 fechou com elas, e o ADR 0029 registrou como fortalecê-las. A revisão veio no
 [ADR 0035](decisoes/0035-propriedades-dos-estudos.md): o BlackJack ganhou `invariant_covered`, que
 acha o `BlackJackUnchecked` sem esperar um natural, e o Bank expõe quem já depositou, para que
-`invariant_solvent` some o saldo de todos, o atacante gerado incluído. Na rodada com as
-propriedades novas e os quatro estudos, o solpbt, o Medusa e o Foundry acharam as 14 variantes
-em alguma semente, e o Echidna, 13; nas 140 campanhas das variantes (10 sementes), o solpbt
-achou o defeito em 139, o Medusa em 135, o Foundry em 130 e o Echidna em 111, sem falsos positivos
-nas versões corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no
-Foundry, de 33 a 89 s no Medusa e de 90 a 282 s no Echidna. Dos 332 mutantes, 107 (32%) morrem
-em alguma ferramenta: 104 no Medusa, 101 no solpbt, 100 no Foundry e 85 no Echidna. Os vivos
+`invariant_solvent` some o saldo de todos, o atacante gerado incluído. O
+[ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md) deu ao gerador de inteiros do solpbt um
+sorteio de ordem de grandeza (o número de bits, a partir de 2²¹, ou uma potência de 10) e ao
+`Gambler` do BlackJack a conferência de que a mesa zera o crédito antes de pagar. Na rodada com
+essas mudanças e os quatro estudos, o solpbt, o Medusa e o Foundry acharam as 14 variantes em
+alguma semente, e o Echidna, 13; nas 140 campanhas das variantes (10 sementes), o solpbt achou o
+defeito em todas, o Medusa em 138, o Foundry em 131 e o Echidna em 111, sem falsos positivos nas
+versões corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no
+Foundry, de 33 a 87 s no Medusa e de 87 a 271 s no Echidna. Dos 332 mutantes, 108 (33%) morrem
+em alguma ferramenta: 104 no Medusa, 102 no solpbt, 101 no Foundry e 85 no Echidna. Os vivos
 mostram sobretudo o limite das propriedades dos estudos, que conferem solvência, conservação e
 cobertura, e não o comportamento funcional.
 
@@ -465,7 +468,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
 | F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)) | Roda os exemplos sem configuração manual |
-| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank; cofre ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)). F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
+| F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank; cofre ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)). F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`); propriedades e gerador revistos ([ADR 0035](decisoes/0035-propriedades-dos-estudos.md), [ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md)) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
 | F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas ([ADR 0032](decisoes/0032-f13b-tuplas.md)); F13c: declarações de nível de arquivo ([ADR 0033](decisoes/0033-f13c-nivel-de-arquivo.md)); F13d: tamanho de array por constante ([ADR 0034](decisoes/0034-f13d-tamanhos-e-itens-pequenos.md)) | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |
 

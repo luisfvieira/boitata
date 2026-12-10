@@ -81,12 +81,12 @@ partir de contratos), e Echidna, Medusa e Foundry implantam um contrato sem argu
    - Medusa `testLimit`/`callSequenceLength`;
    - Foundry 3 867 execuções de profundidade 30.
 
-   O orçamento é um alvo, não um número exato. Nas campanhas sem falha da rodada de 2026-12-07
+   O orçamento é um alvo, não um número exato. Nas campanhas sem falha da rodada de 2026-12-10
    (coluna `calls` dos CSVs), o Echidna e o Foundry fizeram 116 010 chamadas em todas, o solpbt
    de 114 485 a 117 281 (as sequências têm tamanho sorteado, e a soma muda com a semente; nos
-   mutantes, com a semente 1, foram 116 178) e o Medusa de 116 134 a 127 346 (mediana de cerca de
-   121 mil), porque passa do `testLimit`. A diferença favorece o Medusa na detecção e pesa no
-   tempo dele em até 10%, menos que as diferenças de tempo entre as ferramentas.
+   mutantes, com a semente 1, foram 116 178) e o Medusa de 116 025 a 128 593 (mediana de cerca de
+   119 mil), porque passa do `testLimit`. A diferença favorece o Medusa na detecção e pesa no
+   tempo dele em até 11%, menos que as diferenças de tempo entre as ferramentas.
 
    Os remetentes são os três atores do solpbt, com 100 ether cada. Cada ferramenta usa um worker,
    como o solpbt. O Echidna e o Medusa usam o Slither, como no uso normal: sem ele, o Echidna não
@@ -122,89 +122,96 @@ partir de contratos), e Echidna, Medusa e Foundry implantam um contrato sem argu
 
 A tabela completa está em `experiments/RESULTADOS.md` (18 campanhas com 10 sementes e 332
 mutantes com uma semente, nas quatro ferramentas, 2 048 execuções). Os números abaixo são da
-rodada de 2026-12-07, com a `v0.2.0`, os quatro estudos (o cofre ERC-4626 do
-[ADR 0036](0036-estudo-erc4626.md)) e as propriedades do [ADR 0035](0035-propriedades-dos-estudos.md).
-As rodadas anteriores, de 2026-12-01 (`v0.1.0`) e 2026-12-05 (`v0.2.0`), tinham três estudos e
-as propriedades da F11b. O efeito das propriedades novas está no ADR 0035.
+rodada de 2026-12-10, com os quatro estudos (o cofre ERC-4626 do
+[ADR 0036](0036-estudo-erc4626.md)), as propriedades do [ADR 0035](0035-propriedades-dos-estudos.md)
+e o gerador de inteiros e a conferência do `Gambler` do
+[ADR 0037](0037-ordem-de-grandeza-e-cei.md). As rodadas anteriores: 2026-12-01 (`v0.1.0`) e
+2026-12-05 (`v0.2.0`), com três estudos e as propriedades da F11b; 2026-12-07 (`v0.2.0`), com os
+quatro estudos e as propriedades do ADR 0035. O efeito de cada mudança está no ADR dela.
 
 - **Detecção nas variantes** (14 variantes com 10 sementes, 140 campanhas):
 
-  | Ferramenta | Achadas | Sem o ERC-4626 (de 110) | Rodada de 2026-12-05 (de 110) |
-  |---|---|---|---|
-  | solpbt | 139 | 109 | 106 |
-  | Medusa | 135 | 107 | 103 |
-  | Foundry | 130 | 103 | 92 |
-  | Echidna | 111 | 97 | 95 |
+  | Ferramenta | Achadas | Rodada de 2026-12-07 |
+  |---|---|---|
+  | solpbt | 140 | 139 |
+  | Medusa | 138 | 135 |
+  | Foundry | 131 | 130 |
+  | Echidna | 111 | 111 |
 
-  Nenhuma ferramenta acusou falha nas versões corretas. Onde cada uma falhou:
+  Nenhuma ferramenta acusou falha nas versões corretas. O solpbt, o Medusa e o Foundry acharam as
+  14 variantes em alguma semente, e o Echidna, 13. Onde cada uma falhou:
   - Echidna: não achou o `TokenInfiniteAllowance` em nenhuma semente; achou o `VaultOpenRedeem`
     em 3 de 10, o `VaultWithdrawRoundsDown` em 4, o `VaultNoOffset` em 7, o
     `BlackJackNoAccessControl` em 8 e o `TokenSelfTransfer` em 9.
-  - Foundry: achou o `BlackJackReentrant` em 5 de 10, o `VaultNoOffset` em 7 e o
-    `TokenInfiniteAllowance` em 8.
-  - Medusa: achou o `TokenInfiniteAllowance` em 7 de 10 e o `VaultOpenRedeem` em 8.
-  - solpbt: achou o `BlackJackReentrant` em 9 de 10.
+  - Foundry: achou o `VaultNoOffset` em 7 de 10 e o `BlackJackReentrant`, o `BlackJackUnchecked`
+    e o `TokenInfiniteAllowance` em 8.
+  - Medusa: achou o `TokenInfiniteAllowance` e o `VaultWithdrawRoundsDown` em 9 de 10.
+  - solpbt: achou todas em todas as sementes.
+
+  Entre as rodadas, só o BlackJack e o gerador do solpbt mudaram; as outras diferenças são do
+  acaso das sementes (e do Medusa, que não aceita semente).
 - **Tempo.** O tempo de uma campanha correta inteira, com cerca de 116 mil chamadas, ficou:
 
   | Ferramenta | Tempo |
   |---|---|
-  | solpbt | 1,9–5,3 s |
-  | Foundry | 5,8–9,4 s |
-  | Medusa | 33–89 s |
-  | Echidna | 90–282 s |
+  | solpbt | 1,8–5,2 s |
+  | Foundry | 5,6–8,7 s |
+  | Medusa | 33–87 s |
+  | Echidna | 87–271 s |
 
   Todas rodaram com um worker. O interpretador extraído, com o Keccak extraído, é mais rápido
   que o EVM das outras ferramentas neste uso. Nas outras três, cada passo passa pelo harness
-  (um `prank` e uma chamada a mais). Nas variantes, o solpbt chega à detecção em até 1,8 s
-  (mediana), e o Echidna em até 63 s.
+  (um `prank` e uma chamada a mais). Nas variantes, o solpbt chega à detecção em até 1,4 s
+  (mediana), e o Echidna em até 57 s.
 - **Chamadas até a detecção.** Só o solpbt e o Foundry as informam. O solpbt precisa de menos
   chamadas nos defeitos rasos, porque as sequências começam curtas:
   - `BlackJackBlockRandom`: 156 contra 1 324;
   - `TokenSelfTransfer`: 237 contra 1 500;
-  - `BlackJackUnchecked`: 982 contra 29 808;
+  - `BlackJackUnchecked`: 982 contra 40 349;
   - `VaultNoOffset`: 270 contra 24 717.
 
   O Foundry, guiado por cobertura, precisa de menos chamadas em vários defeitos de vários passos:
   - `TokenUnchecked`: 1 346 contra 8 342;
   - `BankReentrant`: 3 204 contra 5 624;
-  - `BlackJackNoAccessControl`: 4 548 contra 31 014;
-  - `BlackJackReentrant`: 18 034 contra 40 182;
+  - `BlackJackNoAccessControl`: 5 484 contra 31 014;
+  - `BlackJackReentrant`: 20 787 contra 22 558;
   - `VaultOpenRedeem`: 953 contra 41 492;
-  - `VaultWithdrawRoundsDown`: 6 340 contra 15 147.
+  - `VaultWithdrawRoundsDown`: 6 340 contra 12 194.
 - **Tamanho do contraexemplo.** É o mesmo nas quatro ferramentas (1 a 3 passos), com duas
   exceções: o Foundry deixa 3 passos no `BlackJackNoAccessControl`, onde as outras deixam 2, e,
-  no `BlackJackReentrant`, o Medusa e o Foundry deixam 3, onde o solpbt e o Echidna deixam 2.
+  no `BlackJackReentrant`, o Echidna deixa 3 e o Foundry 4, onde o solpbt e o Medusa deixam 2.
 - **Mutantes.** Dos 332 (Bank 56, ERC20 76, BlackJack 100 e ERC-4626 100), as ferramentas
-  mataram 107 (32%) juntas:
+  mataram 108 (33%) juntas:
 
-  | Ferramenta | Mortos |
-  |---|---|
-  | Medusa | 104 |
-  | solpbt | 101 |
-  | Foundry | 100 |
-  | Echidna | 85 |
+  | Ferramenta | Mortos | Rodada de 2026-12-07 |
+  |---|---|---|
+  | Medusa | 104 | 104 |
+  | solpbt | 102 | 101 |
+  | Foundry | 101 | 100 |
+  | Echidna | 85 | 85 |
 
-  Cinco mutantes foram mortos por uma ferramenta sozinha, todos com uma falha que a ferramenta
-  achou numa semente só:
-  - o Medusa matou quatro: um `join` do BlackJack que cobre só `msg.value - 2` além da aposta
-    (`BlackJack/m0054`, por `invariant_covered`), um `transfer` do cofre que não debita quem
-    envia (`ERC4626/m0023`) e dois `spendAllowance` que comparam endereços com `>` e `>=` no
-    lugar de `!=` (`ERC4626/m0099` e `m0100`);
-  - o Foundry matou um: um `burnShares` com `totalSupply *= shares` (`ERC4626/m0131`).
+  Quatro mutantes foram mortos só pelo Medusa, cada um na sua única execução: um `reveal` com a
+  fase negada (`BlackJack/m0074`, por `invariant_onlyPlayerDraws`), um `transfer` do cofre com
+  `/=` no lugar de `-=` no saldo de quem envia (`ERC4626/m0026`) e dois `spendAllowance` que
+  comparam endereços com `>` e `>=` no lugar de `!=` (`ERC4626/m0099` e `m0100`).
 
-  Fora esses, o solpbt perdeu um mutante que o Medusa e o Foundry mataram: um `mulDiv` que
+  Fora esses, o solpbt perdeu dois mutantes que o Medusa e o Foundry mataram: um `join` do
+  BlackJack que cobre só `msg.value - 2` além da aposta (`BlackJack/m0054`) e um `mulDiv` que
   subtrai o arredondamento para cima em vez de somá-lo (`ERC4626/m0074`). Com as sementes 2 a
-  11, o solpbt mata o m0074 em 7, o m0023 em 4 e o m0054 em 2, e não mata os outros três. Os
-  m0099 e m0100 dependem da ordem dos endereços, que muda entre o solpbt e o harness. O m0131 só
-  quebra a invariante com valores enormes: o Foundry deposita cerca de 2,9·10³⁵, o produto de
-  `mulDiv` estoura e a invariante reverte. O gerador do solpbt quase não sorteia inteiros dessa
-  ordem. O Echidna perdeu 22 mortos: os mesmos 7 do `Token` da rodada anterior (cinco no
-  `_spendAllowance`, o ponto cego do `TokenInfiniteAllowance`, e dois que trocam `-` por `/` no
-  saldo), 3 do BlackJack e 12 do ERC-4626. O Foundry perdeu 7 (dois do `withdraw` do Bank, dois
-  do `join` do BlackJack e três do cofre) e o Medusa 3 (dois `spendAllowance` do cofre, que
-  comparam endereços, e o m0131).
+  11, o solpbt mata o m0074 em 7, o m0026 em 5 e o m0054 em 2, e não mata o `BlackJack/m0074`;
+  o ADR 0035 já o registrava como raro (o Echidna o matou na rodada de 2026-12-05, e nenhuma
+  ferramenta na de 2026-12-07). Os m0099 e m0100 dependem da ordem dos endereços, que muda entre
+  o solpbt e o harness. O `burnShares` com `totalSupply *= shares` (`ERC4626/m0131`), que só
+  quebra a invariante com um depósito da ordem de 10³⁵ e que só o Foundry matava, agora morre
+  também no solpbt (27 863 chamadas), com o sorteio de ordem de grandeza do ADR 0037.
 
-  Os 225 vivos mostram sobretudo o limite das propriedades dos estudos, não das ferramentas. Os
+  O Echidna perdeu 23 mortos: os mesmos 7 do `Token` (cinco no `_spendAllowance`, o ponto cego do
+  `TokenInfiniteAllowance`, e dois que trocam `-` por `/` no saldo), 4 do BlackJack e 12 do
+  ERC-4626. O Foundry perdeu 7 (dois do `withdraw` do Bank, o `join` sem o `revert` da fase e o
+  `reveal` do BlackJack, e três do cofre) e o Medusa 4 (o m0131, um `previewRedeem` que arredonda
+  para cima e dois `spendAllowance` que comparam endereços com `<` e `<=`).
+
+  Os 224 vivos mostram sobretudo o limite das propriedades dos estudos, não das ferramentas. Os
   contratos de teste conferem solvência, conservação, controle de acesso, cobertura das apostas e
   imprevisibilidade, e não o comportamento funcional. Por exemplo:
   - um `deposit` que não credita o saldo mantém o banco solvente;
