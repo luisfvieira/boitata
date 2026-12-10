@@ -166,32 +166,73 @@ genString env = frequency $
   where
     asciiChars = ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9'] <> " _-"
 
--- | Inteiro de @n@ bits: bordas, pequenos, vizinhos do dicionário ou
--- uniformes no intervalo todo.
+-- | Inteiro de @n@ bits: bordas, pequenos, vizinhos do dicionário, uniformes
+-- no intervalo todo ou, nos tipos largos, de ordem de grandeza sorteada
+-- (ADR 0037).
 genUint :: [Integer] -> Integer -> Gen Integer
 genUint dict n = frequency $
   [ (3, elements (uintEdges n))
   , (4, choose (0, min top 100))
-  , (2, choose (0, top))
   ]
+  <> spread (choose (0, top)) top pure
   <> [(3, elements near) | not (null near)]
   where
     top = 2 ^ n - 1
     near = nub [v | d <- dict, v <- [d - 1, d, d + 1], v >= 0, v <= top]
 
--- | Inteiro de @n@ bits com sinal: bordas, pequenos (perto de zero), vizinhos
--- do dicionário ou uniformes no intervalo todo.
+-- | Inteiro de @n@ bits com sinal: bordas, pequenos (perto de zero),
+-- vizinhos do dicionário, uniformes no intervalo todo ou, nos tipos largos,
+-- de ordem de grandeza sorteada, com sinal sorteado.
 genInt :: [Integer] -> Integer -> Gen Integer
 genInt dict n = frequency $
   [ (3, elements (intEdges n))
   , (4, choose (max lo (-100), min hi 100))
-  , (2, choose (lo, hi))
   ]
+  <> spread (choose (lo, hi)) hi (\v -> elements [v, negate v])
   <> [(3, elements near) | not (null near)]
   where
     lo = -(2 ^ (n - 1))
     hi = 2 ^ (n - 1) - 1
     near = nub [v | d <- dict, v <- [d - 1, d, d + 1, negate d], v >= lo, v <= hi]
+
+-- | Os valores grandes de um tipo cujo maior valor é @top@: o sorteio
+-- uniforme e, quando o tipo vai além de 'magnitudeFloor', a ordem de grandeza
+-- sorteada ('genMagnitude'). Os dois dividem o peso que o uniforme tinha
+-- sozinho, e os outros casos (bordas, pequenos, dicionário) não perdem peso.
+spread :: Gen Integer -> Integer -> (Integer -> Gen Integer) -> [(Int, Gen Integer)]
+spread uniform top sign
+  | top > 2 * magnitudeFloor = [(1, genMagnitude top >>= sign), (1, uniform)]
+  | otherwise = [(2, uniform)]
+
+-- | O menor valor que 'genMagnitude' sorteia: 2^20, acima do fuel de uma
+-- transação na API do mundo (10^6). Um tamanho de array desse sorteio passa
+-- do fuel, e a alocação termina logo em fuel esgotado, como no EVM terminaria
+-- sem gás; entre 101 e 2^20, um array de memória caberia no fuel, e o
+-- interpretador gastaria tempo quadrático percorrendo-o (as listas da
+-- memória). Esses valores médios continuam a vir do dicionário e dos tipos
+-- estreitos.
+magnitudeFloor :: Integer
+magnitudeFloor = 2 ^ (20 :: Int)
+
+-- | Um inteiro de 'magnitudeFloor' a @top@ com a ordem de grandeza uniforme:
+-- o número de bits é sorteado entre o de 'magnitudeFloor' e o de @top@, e o
+-- valor, entre os desse tamanho; às vezes uma potência de 10 (as quantias de
+-- tokens são múltiplos de 10^18) vezes 1 a 9. O sorteio uniforme no
+-- intervalo todo quase sempre dá valores da ordem de @top@, e os pequenos não
+-- passam de 100: sem este caso, um valor da ordem de 10^35, que estoura um
+-- produto de 256 bits com outros dois, quase nunca sai.
+genMagnitude :: Integer -> Gen Integer
+genMagnitude top = frequency $
+  (3, do k <- choose (bitLength magnitudeFloor + 1, bitLength top)
+         min top <$> choose (2 ^ (k - 1), 2 ^ k - 1))
+  : [(1, elements tens) | not (null tens)]
+  where
+    exps = takeWhile (\e -> 10 ^ e <= top) [1 :: Int ..]
+    tens = [v | e <- exps, m <- [1 .. 9], let v = m * 10 ^ e, v > magnitudeFloor, v <= top]
+
+-- | O número de bits de um inteiro positivo.
+bitLength :: Integer -> Int
+bitLength = length . takeWhile (> 0) . iterate (`div` 2)
 
 -- | Valores de borda de um @intN@.
 intEdges :: Integer -> [Integer]

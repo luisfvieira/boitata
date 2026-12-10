@@ -255,7 +255,7 @@ sem rodá-las. `solpbt test` as roda:
 solpbt 0.2.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
 
 Savings.sol
-  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 32% sem sucesso)
+  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 31% sem sucesso)
   FALHOU  SavingsTest[ISavings=SavingsReentrant]
           implantado: savingsReentrant = SavingsReentrant(lock = 86400, bps = 50)
           implantado: savingsTest = SavingsTest(s = savingsReentrant)
@@ -296,14 +296,15 @@ A segunda variante quebra a propriedade:
           implantado: savingsUncheckedFee = SavingsUncheckedFee(lock = 86400, bps = 50)
           implantado: savingsTest = SavingsTest(s = savingsUncheckedFee)
           propriedade falsa: SavingsTest.property_feeMonotonic
-          contraexemplo com 1 passo (semente 1, sequência 104 após 122 passos, reduzida de 1 passo):
+          contraexemplo com 1 passo (semente 1, sequência 121 após 157 passos, reduzida de 1 passo):
 ```
 
 Os dois argumentos do contraexemplo são grandes porque o defeito só aparece com valores grandes.
 Com `feeBps = 50`, a multiplicação dá a volta acima de 2²⁵⁶/50. O segundo argumento passa desse
 limite, e o primeiro não. A taxa do maior sai menor, e a propriedade é falsa. Os geradores
-puxam para os valores de borda (0, 1, 2, a metade e o máximo do tipo e os vizinhos deles) e
-para os inteiros já vistos no estado, por isso acham o overflow. Na versão correta, o mesmo par reverte com `Panic(0x11)`, e o caso é descartado.
+puxam para os valores de borda (0, 1, 2, a metade e o máximo do tipo e os vizinhos deles),
+para os inteiros já vistos no estado e para ordens de grandeza sorteadas (um número de bits ou uma
+potência de 10), por isso acham o overflow. Na versão correta, o mesmo par reverte com `Panic(0x11)`, e o caso é descartado.
 
 **Códigos de saída.** 0 quando tudo passa, 1 quando uma propriedade falha e 2 quando algo não pôde
 rodar (parser, elaboração, implantação ou campanha inválida). O 2 tem precedência.
