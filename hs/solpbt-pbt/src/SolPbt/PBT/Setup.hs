@@ -19,6 +19,7 @@ module SolPbt.PBT.Setup
   , SetupStep (..)
   , SetupM
   , runSetup
+  , runSetupFrom
   , addContracts
   , setupFile
     -- * Passos do roteiro
@@ -74,8 +75,15 @@ newtype SetupM a = SetupM (StateT Setup (Either String) a)
 -- | Cria o mundo do programa (elaboração e type checker extraídos) e executa
 -- o roteiro. 'Left' se o programa é rejeitado ou um passo falha.
 runSetup :: Sprogram -> SetupM a -> Either String (a, Setup)
-runSetup sp (SetupM m) = do
+runSetup sp m = do
   w <- either (Left . renderTypeError) Right (newWorldFromSource sp)
+  runSetupFrom sp w m
+
+-- | Como 'runSetup', com o mundo vazio do programa já criado
+-- ('newWorldFromSource'): refazer um roteiro com outros argumentos não
+-- elabora o programa de novo.
+runSetupFrom :: Sprogram -> World -> SetupM a -> Either String (a, Setup)
+runSetupFrom sp w (SetupM m) = do
   let (t, n, r) = blockInfo w
   (a, s) <- runStateT m (Setup sp w [SetupBlock t n r] [] [])
   pure (a, s {setupSteps = reverse (setupSteps s)})

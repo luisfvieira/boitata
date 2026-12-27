@@ -206,8 +206,10 @@ ou fora do lugar.
 
 Sem a tag, um parâmetro que não é contrato nem interface recebe um valor gerado da semente. Os
 inteiros gerados são pequenos e positivos, porque parâmetros de construtor costumam ser
-configuração. Se a implantação reverte, o `solpbt` gera de novo, até 20 vezes. No relatório, os
-valores gerados aparecem marcados com `*`.
+configuração. Se a implantação reverte, o `solpbt` gera de novo, até 20 vezes. Cada sequência da
+campanha parte de uma implantação com valores próprios, então as propriedades precisam valer para
+quaisquer argumentos que o construtor aceite. No relatório, os valores gerados aparecem marcados com
+`*`, já reduzidos com o contraexemplo.
 
 ## 5. A configuração
 
@@ -234,6 +236,7 @@ Uma opção da linha de comando vence a do arquivo, que vence a tag NatSpec. As 
 | `seed` | `--seed N` | sorteada | Semente: o mesmo número reproduz a execução |
 | `block-steps` | `--no-block-steps` | ligado | Passos que avançam o relógio (`warp`) e o bloco (`roll`) e trocam o `prevrandao` |
 | `attacker` | `--no-attacker` | ligado | O contrato atacante gerado |
+| `vary-args` | | ligado | Argumentos de construtor gerados novos a cada sequência; desligado, um sorteio por campanha |
 | `fail-on-panic` | | `[1]` | Códigos de `Panic` que contam como falha, em qualquer chamada |
 | `dictionary` | | `[]` | Inteiros extras para os geradores |
 | `actors` | | os três | Endereços dos atores |

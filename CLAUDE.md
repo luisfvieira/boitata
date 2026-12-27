@@ -93,7 +93,8 @@ de execução.
   e no ADR. Rode o script depois de mudar a semântica, o gerador da EDSL ou a exportação.
 - A CLI (`hs/solpbt-cli`, ADR 0025) monta as campanhas pela convenção de implantação
   (`SolPbt.PBT.Deploy`: contratos de teste como raízes, dependências pelo construtor, uma campanha
-  por implementação de interface), com tags NatSpec `@custom:solpbt-*` e `solpbt.toml`. A saída
+  por implementação de interface, argumentos de construtor gerados novos a cada sequência:
+  ADR 0040), com tags NatSpec `@custom:solpbt-*` e `solpbt.toml`. A saída
   de `solpbt test examples tests/pbt --seed 1` é golden (`tests/cli/expected.txt`;
   `SOLPBT_ACCEPT=1 cabal test solpbt-cli` o reescreve): uma mudança no motor, nos geradores ou na
   convenção exige revisar o golden. A GitHub Action (`action.yml`) baixa o binário da release

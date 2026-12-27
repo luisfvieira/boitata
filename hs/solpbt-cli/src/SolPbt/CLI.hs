@@ -173,6 +173,7 @@ settingsOf fc co to seed = Settings
       , dcActorBalance = fromMaybe (dcActorBalance defaultDeployConfig) (fcActorBalance fc)
       , dcAttacker = not (optNoAttacker co) && fromMaybe True (fcAttacker fc)
       , dcSeed = seed
+      , dcVaryArgs = fromMaybe True (fcVaryArgs fc)
       , dcDictionary = fromMaybe [] (fcDictionary fc)
       }
   , sFileContracts = fcContracts fc
@@ -327,7 +328,9 @@ runCampaign out s running path _ ac = case acResult ac of
             outLine out (indent 10 e)
             pure (Row path (acName ac) OError [e] Nothing)
           Failed seed cx ls -> do
-            let detail = deployLines c deployed <> failureLines seed cx ls
+            -- a implantação com que o contraexemplo falha (ADR 0040)
+            let detail = deployLines c {campaignVariants = Nothing} (maybe id deployedWith (cxSetup cx) deployed)
+                           <> failureLines seed cx ls
             outLine out (indent 2 ("FALHOU  " <> acName ac))
             mapM_ (outLine out . indent 10) detail
             ex <- case sExportDir s of
@@ -350,7 +353,8 @@ deployLines c ds =
                         | ((x, t), v, g) <- zip3 (depParams d) (depArgs d) (depGenerated d) ]
     <> ")" <> (if depValue d > 0 then " com " <> show (depValue d) <> " wei" else "")
   | d <- ds ]
-  <> [ "(* argumento gerado)" | any or (map depGenerated ds) ]
+  <> [ "(* argumento gerado" <> (if isJust (campaignVariants c) then ", outro a cada sequência)" else ")")
+     | any or (map depGenerated ds) ]
   where
     ls = campaignLabels c
 
@@ -362,7 +366,7 @@ failureLines seed cx ls =
      | (i, (x, o)) <- zip [1 :: Int ..] (cxSteps cx) ]
   where
     note
-      | cxCandidates cx == 0 = " (o estado inicial já viola a propriedade)"
+      | null (cxSteps cx) = " (o estado inicial já viola a propriedade)"
       | otherwise = " (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> " após "
                     <> plural (cxCalls cx) "passo" <> ", reduzida de " <> plural (cxOriginalLength cx) "passo" <> ")"
 

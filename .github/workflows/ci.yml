@@ -197,7 +197,7 @@ jobs:
           export-dir: ""
       # Os casos de tests/pbt: cada bug plantado é encontrado e exportado como teste Foundry.
       # Semente fixa: com outras, o leilão às vezes passa nas 500 sequências (o motor é
-      # aleatório; 99 de 100 sementes acham os quatro bugs).
+      # aleatório; na F10, 99 de 100 sementes acharam os quatro bugs de então).
       - id: pbt
         uses: ./
         with:
@@ -212,7 +212,7 @@ jobs:
         run: |
           test "$CODE" = "1"
           ls tests/cli/export
-          test "$(ls tests/cli/export/*.t.sol | wc -l)" = "4"
+          test "$(ls tests/cli/export/*.t.sol | wc -l)" = "5"
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
