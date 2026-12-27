@@ -289,7 +289,9 @@ de uso no dia a dia é o MiniSol, não o motor.
   - implantações dentro das sequências;
   - várias reentradas por passo;
   - argumentos de construtor variados entre as sequências;
-  - geração guiada por cobertura, que deu vantagem ao Foundry em defeitos de vários passos.
+  - geração guiada por cobertura, que deu vantagem ao Foundry em defeitos de vários passos. Um
+    sinal de novidade calculado fora do interpretador não trouxe ganho (ADR 0039); a cobertura real
+    de ramos exige instrumentar o interpretador no Rocq.
 - **Propriedades funcionais nos estudos de caso** e uma nova rodada dos experimentos (ADR 0029).
 - **Provas que faltam:** a conservação de ether e a independência da ordem de avaliação.
 - **Abrir o repositório**, para a GitHub Action baixar o binário das releases.
