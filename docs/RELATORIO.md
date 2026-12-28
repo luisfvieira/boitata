@@ -39,14 +39,14 @@ O projeto atualizou a proposta para o ecossistema atual. As decisões estão no
 | Núcleo extraído e API de execução | [`hs/solpbt-core`](../hs/solpbt-core/) | 19 261 linhas extraídas e 6 066 escritas | 274 testes; benchmark com piso no CI |
 | EDSL tipada | [`hs/solpbt-edsl`](../hs/solpbt-edsl/) | 8 040 linhas | 19 testes; 47 programas mal tipados que não compilam |
 | Parser e pretty-printer | [`hs/solpbt-syntax`](../hs/solpbt-syntax/) | 3 905 linhas | 401 testes (golden, ida e volta, corpus); o Solidity impresso compila no `solc` |
-| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 3 972 linhas | 127 testes; contraexemplos exportados conferidos no EVM |
+| Motor PBT e exportação para o Foundry | [`hs/solpbt-pbt`](../hs/solpbt-pbt/) | 4 083 linhas | 127 testes; contraexemplos exportados conferidos no EVM |
 | Teste diferencial | [`hs/solpbt-difftest`](../hs/solpbt-difftest/) | 256 linhas | 300 programas novos a cada execução do CI, nos dois geradores |
-| Linha de comando e GitHub Action | [`hs/solpbt-cli`](../hs/solpbt-cli/), [`action.yml`](../action.yml) | 1 055 linhas | 26 testes (golden dos exemplos e dos estudos de caso) |
+| Linha de comando e GitHub Action | [`hs/solpbt-cli`](../hs/solpbt-cli/), [`action.yml`](../action.yml) | 1 117 linhas | 29 testes (golden dos exemplos e dos estudos de caso) |
 | Estudos de caso | [`case-studies/`](../case-studies/) | 4 estudos, 14 variantes | Golden da CLI; contraexemplos exportados no EVM |
 | Experimentos | [`hs/solpbt-experiments`](../hs/solpbt-experiments/), [`experiments/`](../experiments/) | 980 linhas | 4 testes; 2 048 execuções registradas |
 | Tutorial | [`docs/tutorial/`](tutorial/), [`hs/solpbt-tutorial`](../hs/solpbt-tutorial/) | 2 partes | 12 testes: o exemplo, a saída da CLI e os trechos dos textos |
 
-Ao todo, `cabal test all` roda 864 testes Haskell. O CI roda também:
+Ao todo, `cabal test all` roda 867 testes Haskell. O CI roda também:
 - as provas e a extração;
 - os testes QuickChick;
 - o corpus e os testes de execução no `solc` e no EVM;
@@ -288,8 +288,9 @@ de uso no dia a dia é o MiniSol, não o motor.
 - **No motor:**
   - implantações dentro das sequências;
   - várias reentradas por passo;
-  - argumentos de construtor variados entre as sequências;
-  - geração guiada por cobertura, que deu vantagem ao Foundry em defeitos de vários passos.
+  - geração guiada por cobertura, que deu vantagem ao Foundry em defeitos de vários passos. Um
+    sinal de novidade calculado fora do interpretador não trouxe ganho (ADR 0039); a cobertura real
+    de ramos exige instrumentar o interpretador no Rocq.
 - **Propriedades funcionais nos estudos de caso** e uma nova rodada dos experimentos (ADR 0029).
 - **Provas que faltam:** a conservação de ether e a independência da ordem de avaliação.
 - **Abrir o repositório**, para a GitHub Action baixar o binário das releases.

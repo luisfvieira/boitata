@@ -16,6 +16,7 @@
 -- dictionary = [\"1000\", \"1 ether\"]
 -- block-steps = true
 -- attacker = true
+-- vary-args = true
 -- actors = [\"0x10000\", \"0x20000\", \"0x30000\"]
 -- actor-balance = \"100 ether\"
 --
@@ -83,6 +84,7 @@ data FileConfig = FileConfig
   , fcDictionary :: Maybe [Integer]
   , fcBlockSteps :: Maybe Bool
   , fcAttacker :: Maybe Bool
+  , fcVaryArgs :: Maybe Bool
   , fcActors :: Maybe [Address]
   , fcActorBalance :: Maybe Integer
   , fcContracts :: [(String, ContractEntry)]
@@ -93,7 +95,7 @@ data FileConfig = FileConfig
   deriving (Eq, Show)
 
 emptyFileConfig :: FileConfig
-emptyFileConfig = FileConfig [] Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
+emptyFileConfig = FileConfig [] Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
   Nothing Nothing Nothing [] Nothing Nothing Nothing
 
 -- | Um inteiro do TOML ou uma string com a sintaxe dos valores.
@@ -138,7 +140,7 @@ instance FromValue ContractEntry where
 
 data TestSection = TestSection
   (Maybe Int) (Maybe Int) (Maybe Int) (Maybe Int) (Maybe Int) (Maybe [Integer]) (Maybe [Integer])
-  (Maybe Bool) (Maybe Bool) (Maybe [Address]) (Maybe Integer)
+  (Maybe Bool) (Maybe Bool) (Maybe Bool) (Maybe [Address]) (Maybe Integer)
 
 instance FromValue TestSection where
   fromValue = parseTableFromValue $ do
@@ -151,9 +153,10 @@ instance FromValue TestSection where
     dict <- fmap (map (\(Big z) -> z)) <$> optKey "dictionary"
     blocks <- optKey "block-steps"
     atk <- optKey "attacker"
+    vary <- optKey "vary-args"
     actors <- fmap (map (\(Addr a) -> a)) <$> optKey "actors"
     bal <- fmap (\(Amount z) -> z) <$> optKey "actor-balance"
-    pure (TestSection runs len seed budget cands panics dict blocks atk actors bal)
+    pure (TestSection runs len seed budget cands panics dict blocks atk vary actors bal)
 
 data ExportSection = ExportSection (Maybe FilePath) (Maybe Bool) (Maybe SourceMode)
 
@@ -164,8 +167,8 @@ instance FromValue ExportSection where
 instance FromValue FileConfig where
   fromValue = parseTableFromValue $ do
     files <- optKey "files"
-    TestSection runs len seed budget cands panics dict blocks atk actors bal <-
-      maybe (TestSection Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing) id
+    TestSection runs len seed budget cands panics dict blocks atk vary actors bal <-
+      maybe (TestSection Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing) id
         <$> optKey "test"
     cs <- maybe [] Map.toList <$> optKey "contract"
     ExportSection dir strict src <- maybe (ExportSection Nothing Nothing Nothing) id <$> optKey "export"
@@ -173,7 +176,7 @@ instance FromValue FileConfig where
       { fcFiles = maybe [] id files
       , fcRuns = runs, fcMaxLength = len, fcSeed = seed, fcShrinkBudget = budget
       , fcCandidates = cands, fcFailOnPanic = panics, fcDictionary = dict
-      , fcBlockSteps = blocks, fcAttacker = atk, fcActors = actors, fcActorBalance = bal
+      , fcBlockSteps = blocks, fcAttacker = atk, fcVaryArgs = vary, fcActors = actors, fcActorBalance = bal
       , fcContracts = [(T.unpack k, v) | (k, v) <- cs]
       , fcExportDir = dir, fcExportStrict = strict, fcExportSource = src
       }

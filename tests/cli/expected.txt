@@ -13,13 +13,13 @@ examples/Catalog.sol
   OK      CatalogTest  (500 sequências, 5823 passos, 35% sem sucesso)
 
 examples/CoinFlip.sol
-  OK      CoinFlipTest  (500 sequências, 5823 passos, 44% sem sucesso)
+  OK      CoinFlipTest  (500 sequências, 5823 passos, 43% sem sucesso)
 
 examples/Crowdfund.sol
   OK      CrowdfundTest  (500 sequências, 5823 passos, 13% sem sucesso)
 
 examples/FeeVault.sol
-  OK      FeeVaultTest  (500 sequências, 5823 passos, 36% sem sucesso)
+  OK      FeeVaultTest  (500 sequências, 5823 passos, 35% sem sucesso)
 
 examples/Ledger.sol
   OK      LedgerTest  (500 sequências, 5823 passos, 12% sem sucesso)
@@ -91,6 +91,14 @@ tests/pbt/BankSolvency.sol
             3. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
             4. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw()  ⇒ ok
 
+tests/pbt/Commission.sol
+  FALHOU  Commission
+          implantado: commission = Commission(fee = 20000*)
+          (* argumento gerado)
+          invariante quebrado: Commission.invariant_feeWithinVolume()
+          contraexemplo com 1 passo (semente 1, sequência 17 após 17 passos, reduzida de 1 passo):
+            1. ator1 → Commission(commission).trade(1)  ⇒ ok
+
 tests/pbt/TokenSupply.sol
   FALHOU  TokenSupplyTest
           implantado: myTokenM1SelfTransfer = MyTokenM1SelfTransfer(initialSupply = 100)
@@ -99,4 +107,4 @@ tests/pbt/TokenSupply.sol
           contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
             1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
 
-resumo: 22 passaram, 4 falharam, 0 com erro (25 arquivos)
+resumo: 22 passaram, 5 falharam, 0 com erro (26 arquivos)

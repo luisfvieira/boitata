@@ -17,7 +17,9 @@
 -- * __Valores.__ Os demais parâmetros vêm da configuração do contrato
 --   ('ccArgs': configuração da CLI ou NatSpec), ou são gerados a partir da
 --   semente, com os geradores do motor; se a implantação reverte, são
---   gerados de novo, até 'dcAttempts' vezes.
+--   gerados de novo, até 'dcAttempts' vezes. Com 'dcVaryArgs', cada
+--   sequência da campanha parte de uma implantação com argumentos próprios
+--   (ADR 0040).
 --
 -- * __Contas.__ O primeiro ator implanta tudo, os atores começam com
 --   'dcActorBalance' wei e, com 'dcAttacker', um atacante gerado
@@ -36,6 +38,7 @@ module SolPbt.PBT.Deploy
   , AutoCampaign (..)
   , Deployed (..)
   , autoCampaigns
+  , deployedWith
   , isTestContract
   , contractLabel
   ) where
@@ -51,6 +54,7 @@ import SolPbt.PBT.Abi (canonicalType)
 import SolPbt.PBT.Attacker (attackerFor, attackerFunctions, attackerName)
 import SolPbt.PBT.Gen (GenEnv (..), genValue, intEdges, uintEdges)
 import SolPbt.PBT.Literal
+import SolPbt.PBT.Shrink (shrinkValue)
 import Test.QuickCheck (Gen, choose, elements, frequency, vectorOf)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -75,6 +79,7 @@ data DeployConfig = DeployConfig
   , dcDictionary :: [Integer]       -- ^ inteiros extras para os argumentos gerados
   , dcAttempts :: Int               -- ^ tentativas de implantação com argumentos gerados
   , dcMaxPlans :: Int               -- ^ campanhas por raiz (escolhas de interfaces)
+  , dcVaryArgs :: Bool              -- ^ argumentos gerados novos a cada sequência
   }
 
 defaultDeployConfig :: DeployConfig
@@ -87,6 +92,7 @@ defaultDeployConfig = DeployConfig
   , dcDictionary = []
   , dcAttempts = 20
   , dcMaxPlans = 16
+  , dcVaryArgs = True
   }
 
 -- | Um contrato implantado pelo roteiro.
@@ -273,24 +279,42 @@ buildCampaign cfg info planIx choices order = do
   atk <- if null atkTargets then Right Nothing else Just <$> attackerFor sp atkTargets
   let prog = addContracts sp (maybe [] pure atk)
       atkName = attackerName sp
-  ((deployed, atkAddr), s) <- runSetup prog $ do
-    when (dcActorBalance cfg > 0) $ mapM_ (\a -> fund a (dcActorBalance cfg)) actors
-    ds <- foldM (\acc (k, c) -> (\d -> acc <> [d]) <$> deployOne deployer acc k c) [] (zip [0 ..] order)
-    forM_ ds $ \d -> nameAddress (depAddress d) (contractLabel (depContract d))
-    a <- case atk of
-      Nothing -> pure Nothing
-      Just _ -> do
-        markGenerated atkName
-        let addrOf c = [depAddress d | d <- ds, depContract d == c]
-        x <- deployContract deployer atkName (map address (concatMap addrOf atkTargets))
-        nameAddress x "solpbtAttacker"
-        pure (Just x)
-    pure (ds, a)
+  empty <- either (Left . renderTypeError) Right (newWorldFromSource prog)
+  -- A implantação número v (0 é a da campanha), ou com os argumentos dados
+  -- de cada contrato, na ordem de implantação.
+  let build v given = runSetupFrom prog empty $ do
+          when (dcActorBalance cfg > 0) $ mapM_ (\a -> fund a (dcActorBalance cfg)) actors
+          ds <- foldM (\acc (k, c) -> (\d -> acc <> [d]) <$> deployOne v (drop k <$> given) deployer acc k c)
+                  [] (zip [0 ..] order)
+          forM_ ds $ \d -> nameAddress (depAddress d) (contractLabel (depContract d))
+          a <- case atk of
+            Nothing -> pure Nothing
+            Just _ -> do
+              markGenerated atkName
+              let addrOf c = [depAddress d | d <- ds, depContract d == c]
+              x <- deployContract deployer atkName (map address (concatMap addrOf atkTargets))
+              nameAddress x "solpbtAttacker"
+              pure (Just x)
+          pure (ds, a)
+  ((deployed, atkAddr), s) <- build 0 Nothing
   let targets = map depAddress deployed <> maybe [] pure atkAddr
-  pure (fromSetup s targets actors [], deployed)
+      varies = dcVaryArgs cfg && any (or . depGenerated) deployed
+      variants = Variants
+        { variantFor = \run -> if run <= 1 then Nothing else rightSetup (build (run - 1) Nothing)
+        , variantShrinks = \s' ->
+            let args = map depArgs (deployedWith s' deployed)
+            in [ s''
+               | (k, d) <- zip [0 ..] deployed
+               , (j, ((_, t), True)) <- zip [0 ..] (zip (depParams d) (depGenerated d))
+               , x <- shrinkValue actors t (args !! k !! j)
+               , Just s'' <- [rightSetup (build 0 (Just (setAt k (setAt j x (args !! k)) args)))] ]
+        }
+  pure ((fromSetup s targets actors []) {campaignVariants = if varies then Just variants else Nothing}, deployed)
   where
-    deployOne :: Address -> [Deployed] -> Int -> String -> SetupM Deployed
-    deployOne deployer done k c = do
+    rightSetup = either (const Nothing) (Just . snd)
+    setAt i x xs = take i xs <> [x] <> drop (i + 1) xs
+    deployOne :: Int -> Maybe [[Dval]] -> Address -> [Deployed] -> Int -> String -> SetupM Deployed
+    deployOne variant explicit deployer done k c = do
       let ps = ctorParams info c
           given = configured info c
           ccfg = fromMaybe defaultContractConfig (lookup c (dcContracts cfg))
@@ -315,13 +339,15 @@ buildCampaign cfg info planIx choices order = do
           Nothing -> pure Nothing
       w0 <- currentWorld
       let generated = map isNothing fixed
-          attempts = if or generated then max 1 (dcAttempts cfg) else 1
+          attempts = if or generated && isNothing explicit then max 1 (dcAttempts cfg) else 1
           genEnv = GenEnv (dcActors cfg) (map depAddress done) (dcDictionary cfg) [] False
                      (dcActorBalance cfg) []
-          argsFor i =
-            [ fromMaybe (unGen (genCtorValue genEnv t) (mkQCGen (seedFor i j)) 30) f
-            | (j, ((_, t), f)) <- zip [0 :: Int ..] (zip ps fixed) ]
-          seedFor i j = dcSeed cfg + 1000003 * planIx + 10007 * k + 101 * i + j
+          argsFor i
+            | Just (as : _) <- explicit = as
+            | otherwise =
+                [ fromMaybe (unGen (genCtorValue genEnv t) (mkQCGen (seedFor i j)) 30) f
+                | (j, ((_, t), f)) <- zip [0 :: Int ..] (zip ps fixed) ]
+          seedFor i j = dcSeed cfg + 1000003 * planIx + 10007 * k + 101 * i + j + 1000000007 * variant
           tryAt i last'
             | i >= attempts = liftSetup (Left ("implantação de " <> c <> " falhou"
                                                <> (if attempts > 1 then " em " <> show attempts <> " tentativas" else "")
@@ -334,6 +360,14 @@ buildCampaign cfg info planIx choices order = do
                        pure (Deployed c a ps as v generated)
                      (o, _, _) -> tryAt (i + 1) (renderOutcome o)
       tryAt (0 :: Int) ""
+
+-- | Os contratos implantados, com os argumentos de um roteiro da mesma
+-- campanha ('Variants').
+deployedWith :: Setup -> [Deployed] -> [Deployed]
+deployedWith s ds =
+  [ d {depArgs = fromMaybe (depArgs d) (lookup (depAddress d) args)} | d <- ds ]
+  where
+    args = [(a, as) | SetupDeploy _ a _ as _ <- setupSteps s]
 
 -- | Um argumento de construtor gerado. Parâmetros de construtor costumam ser
 -- configuração (quantidades, prazos, limites): os inteiros são quase sempre

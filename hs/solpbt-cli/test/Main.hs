@@ -3,16 +3,16 @@
 -- | Testes da CLI (F10, ADR 0025).
 module Main (main) where
 
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.Either (isLeft)
 import Data.IORef
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, nub)
 import qualified Data.Text as T
 import SolPbt.CLI (Out (..), runCli)
 import SolPbt.CLI.Config
 import SolPbt.Core.Interp (Sprogram)
 import SolPbt.Core.World
-import SolPbt.PBT (Campaign (..), Report (..), checkWithSeed, defaultConfig)
+import SolPbt.PBT
 import SolPbt.PBT.Deploy
 import SolPbt.PBT.Literal
 import SolPbt.Syntax (parseProgram, renderDiagnostic)
@@ -68,10 +68,12 @@ goldenTests = testGroup "golden"
         , "FALHOU  BankSolvencyTest[IBank=VulnerableBank]"
         , "FALHOU  Average"
         , "FALHOU  Auction"
+        , "FALHOU  Commission"
+        , "implantado: commission = Commission(fee = 20000*)"
         , "OK      MyToken"
         , "OK      BankTest"
         , "OK      VaultTest"
-        , "resumo: 22 passaram, 4 falharam, 0 com erro (25 arquivos)" ]
+        , "resumo: 22 passaram, 5 falharam, 0 com erro (26 arquivos)" ]
   , testCase "estudos de caso: solpbt test em case-studies --seed 10 (case-studies/expected.txt)" $ do
       -- O orçamento vem de case-studies/solpbt.toml (10 000 sequências, ADR 0028).
       (code, ls) <- cliIn "case-studies" ["test", "--seed", "10"]
@@ -208,6 +210,7 @@ configTests = testGroup "solpbt.toml"
             , "dictionary = [\"1 ether\", 3]"
             , "block-steps = false"
             , "attacker = false"
+            , "vary-args = false"
             , "actors = [\"0x10000\", 131072]"
             , "actor-balance = \"2 ether\""
             , "[contract.Auction]"
@@ -231,6 +234,7 @@ configTests = testGroup "solpbt.toml"
           fcDictionary c @?= Just [10 ^ (18 :: Int), 3]
           fcBlockSteps c @?= Just False
           fcAttacker c @?= Just False
+          fcVaryArgs c @?= Just False
           fcActors c @?= Just [0x10000, 0x20000]
           fcActorBalance c @?= Just (2 * 10 ^ (18 :: Int))
           fcContracts c @?= [ ("Auction", ContractEntry (Just "1000") (Just 7) Nothing)
@@ -330,6 +334,56 @@ deployTests = testGroup "implantação sem roteiro"
       case checkWithSeed 1 defaultConfig c of
         Passed {} -> pure ()
         _ -> assertFailure "a campanha deveria passar"
+  , testCase "cada sequência tem argumentos próprios, nos mesmos endereços; os configurados ficam (ADR 0040)" $ do
+      sp <- program $ T.unlines $ header <>
+        [ "contract A { uint256 public immutable n; uint256 public immutable m;"
+        , "  constructor(uint256 x, uint256 y) { require(x > 5); n = x; m = y; } function f() external {} }"
+        , "contract B { A public immutable a; constructor(A x) { a = x; } function g() external {} }" ]
+      let cfg = defaultDeployConfig {dcContracts = [("A", ContractConfig (Just "_, 7") Nothing False)]}
+      Right [ac] <- pure (autoCampaigns cfg sp)
+      Right (c, ds) <- pure (acResult ac)
+      Just vs <- pure (campaignVariants c)
+      assertBool "a primeira sequência usa a implantação da campanha" (maybe True (const False) (variantFor vs 1))
+      let setups = [s | Just s <- map (variantFor vs) [2 .. 41]]
+          argsOf s = map depArgs (deployedWith s ds)
+          xs = [x | s <- setups, [DVal (VInt x), _] : _ <- [argsOf s]]
+      length setups @?= 40
+      assertBool "argumentos distintos" (length (nub xs) > 20)
+      assertBool "a implantação reverteria" (all (> 5) xs)
+      [as | s <- setups, [_, y] : as <- [argsOf s], y == uint 7] @?= replicate 40 (map depArgs (drop 1 ds))
+      nub (map setupLabels setups) @?= [maybe [] setupLabels (campaignSetup c)]
+      Right [fixed] <- pure (autoCampaigns cfg {dcVaryArgs = False} sp)
+      Right (c', _) <- pure (acResult fixed)
+      assertBool "vary-args = false" (maybe True (const False) (campaignVariants c'))
+      Right [given] <- pure (autoCampaigns cfg {dcContracts = [("A", ContractConfig (Just "9, 7") Nothing False)]} sp)
+      Right (c'', _) <- pure (acResult given)
+      assertBool "sem argumento gerado, nada varia" (maybe True (const False) (campaignVariants c''))
+  , testCase "um bug que depende do argumento do construtor: contraexemplo mínimo em 20 sementes" $ do
+      src <- T.pack <$> readFile "../../tests/pbt/Commission.sol"
+      sp <- program src
+      forM_ [1 .. 20] $ \seed -> do
+        Right [ac] <- pure (autoCampaigns defaultDeployConfig {dcSeed = seed} sp)
+        Right (c, ds) <- pure (acResult ac)
+        case checkWithSeed seed defaultConfig c of
+          Failed _ cx _ -> do
+            map depArgs (maybe id deployedWith (cxSetup cx) ds) @?= [[uint 20000]]
+            [callArgs k | (StepCall k, _) <- cxSteps cx] @?= [[uint 1]]
+            -- o mundo final é o da implantação do contraexemplo
+            [getter (depAddress d) "feeBps" [] (finalWorld c cx) | d <- ds] @?= [Just (uint 20000)]
+          _ -> assertFailure ("a semente " <> show seed <> " não achou o bug")
+  , testCase "um argumento que viola o invariante já na implantação: sem passos, argumento mínimo" $ do
+      sp <- program $ T.unlines $ header <>
+        [ "contract F { uint16 public immutable fee; constructor(uint16 x) { fee = x; }"
+        , "  function f() external {}"
+        , "  function invariant_cap() public view returns (bool) { return fee <= 10_000; } }" ]
+      forM_ [1 .. 20] $ \seed -> do
+        Right [ac] <- pure (autoCampaigns defaultDeployConfig {dcSeed = seed} sp)
+        Right (c, ds) <- pure (acResult ac)
+        case checkWithSeed seed defaultConfig c of
+          Failed _ cx _ -> do
+            length (cxSteps cx) @?= 0
+            map depArgs (maybe id deployedWith (cxSetup cx) ds) @?= [[uint 10001]]
+          _ -> assertFailure ("a semente " <> show seed <> " não achou o bug")
   , testCase "ciclo nas dependências" $ do
       sp <- program $ T.unlines $ header <>
         [ "interface IB { function g() external; }"

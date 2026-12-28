@@ -26,6 +26,9 @@ module SolPbt.PBT
     Campaign (..)
   , campaign
   , fromSetup
+  , Variants (..)
+  , withSetup
+  , counterexampleCampaign
   , defaultActors
   , Invariant (..)
   , invariant
@@ -90,6 +93,20 @@ data Campaign = Campaign
   , campaignInvariants :: [Invariant]
   , campaignLabels :: Labels          -- ^ nomes para os relatórios
   , campaignSetup :: Maybe Setup      -- ^ como o mundo inicial foi feito (para a exportação)
+  , campaignVariants :: Maybe Variants
+    -- ^ outras implantações, uma por sequência; 'Nothing': todas partem de 'campaignWorld'
+  }
+
+-- | Implantações alternativas de uma campanha (ADR 0040): o mesmo roteiro com
+-- outros argumentos de construtor. Todas têm os mesmos contratos nos mesmos
+-- endereços que a da campanha, então os alvos, os rótulos e os passos valem
+-- em qualquer uma.
+data Variants = Variants
+  { variantFor :: Int -> Maybe Setup
+    -- ^ a implantação da sequência de número dado; 'Nothing' é a da campanha
+  , variantShrinks :: Setup -> [Setup]
+    -- ^ a mesma implantação com um argumento gerado reduzido, do candidato
+    -- mais agressivo ao mais fino, cada um estritamente menor
   }
 
 -- | Os atores padrão, @0x10000@, @0x20000@ e @0x30000@ (os do Echidna): um
@@ -100,7 +117,7 @@ defaultActors = [0x10000, 0x20000, 0x30000]
 -- | Campanha com rótulos @ator1@, @ator2@, ... para os atores.
 campaign :: World -> [Address] -> [Address] -> [Invariant] -> Campaign
 campaign w targets actors invs =
-  Campaign w targets actors invs [(a, "ator" <> show i) | (i, a) <- zip [1 :: Int ..] actors] Nothing
+  Campaign w targets actors invs [(a, "ator" <> show i) | (i, a) <- zip [1 :: Int ..] actors] Nothing Nothing
 
 -- | Campanha a partir de um roteiro: o mundo preparado e os nomes dados no
 -- roteiro (que têm precedência sobre os rótulos dos atores).
@@ -109,6 +126,15 @@ fromSetup s targets actors invs =
   let c = campaign (setupWorld s) targets actors invs
   in c { campaignLabels = setupLabels s <> filter ((`notElem` map fst (setupLabels s)) . fst) (campaignLabels c)
        , campaignSetup = Just s }
+
+-- | A mesma campanha a partir do mundo de outra implantação ('Variants').
+withSetup :: Setup -> Campaign -> Campaign
+withSetup s c = c {campaignWorld = setupWorld s, campaignSetup = Just s}
+
+-- | A campanha com a implantação em que o contraexemplo falha: a dela ou a
+-- alternativa em 'cxSetup'.
+counterexampleCampaign :: Campaign -> Counterexample -> Campaign
+counterexampleCampaign c cx = maybe c (`withSetup` c) (cxSetup cx)
 
 -- | Soma de todos os valores do mapeamento @s@ do contrato em @addr@, ou
 -- 'Nothing' se @s@ não é um mapeamento de inteiros.
@@ -173,6 +199,8 @@ data Counterexample = Counterexample
   , cxOriginalLength :: Int       -- ^ tamanho da primeira sequência que falhou
   , cxCandidates :: Int           -- ^ sequências que falharam e foram reduzidas
   , cxCalls :: Int                -- ^ passos executados até a falha, contando a sequência que falhou
+  , cxSetup :: Maybe Setup
+    -- ^ a implantação em que a sequência falha, se não é a da campanha (ADR 0040)
   }
 
 data Report
@@ -241,22 +269,42 @@ checkWithSeed seed cfg c = case prepare c of
   Left err -> SetupError err
   Right p
     | Just f <- judgeWorld c p (campaignWorld c) ->
-        Failed seed (Counterexample f [] 0 0 0 0) (campaignLabels c)
+        let (v, _) = settle p f (Nothing, [])
+        in Failed seed (Counterexample f [] 0 0 0 0 v) (campaignLabels c)
     | otherwise ->
         case unGen (campaignLoop cfg c p) (mkQCGen seed) 30 of
           Right (calls, reverted) -> Passed seed (cfgRuns cfg) calls reverted
           Left (run, executed, f, candidates) ->
-            let test xs = case replayWith c p (cfgFailOnPanic cfg) xs of
-                  (Just f', ys) | f' == f -> Just (map fst ys)
-                  _ -> Nothing
-                shrunk = map (fst . minimize actors (cfgShrinkBudget cfg) test) candidates
-                best = minimumBy' (sequenceCost actors) shrunk
-                (_, final) = replayWith c p (cfgFailOnPanic cfg) best
-                original = maybe 0 length (listToMaybe candidates)
-            in Failed seed (Counterexample f final run original (length candidates) executed)
+            let shrunk = [(v, shrinkSteps p f v xs) | (v, xs) <- candidates]
+                (best, xsBest) = settle p f (minimumBy' (sequenceCost actors . snd) shrunk)
+                (_, final) = replayVariant c p panics best xsBest
+                original = maybe 0 (length . snd) (listToMaybe candidates)
+            in Failed seed (Counterexample f final run original (length candidates) executed best)
                  (campaignLabels c)
   where
     actors = campaignActors c
+    panics = cfgFailOnPanic cfg
+    -- a sequência até a falha, se ela falha do mesmo jeito nessa implantação
+    fails p f v xs = case replayVariant c p panics v xs of
+      (Just f', ys) | f' == f -> Just (map fst ys)
+      _ -> Nothing
+    shrinkSteps p f v = fst . minimize actors (cfgShrinkBudget cfg) (fails p f v)
+    -- Reduz os argumentos de construtor gerados (ADR 0040) e, com eles
+    -- menores, os passos de novo, até nada mudar. Os passos vêm primeiro: a
+    -- escolha entre os candidatos não olha os argumentos.
+    settle p f (v, xs) = case shrinkArgs p f v xs of
+      Just (s, ys) -> settle p f (Just s, shrinkSteps p f (Just s) ys)
+      Nothing -> (v, xs)
+    shrinkArgs p f v xs = do
+      vs <- campaignVariants c
+      s <- maybe (campaignSetup c) Just v
+      goArgs (variantShrinks vs) p f (min 1000 (cfgShrinkBudget cfg)) Nothing s xs
+    goArgs smaller p f b found s xs =
+      let tried = [ (s', ys, n)
+                  | (n, s') <- zip [1 ..] (take b (smaller s)), Just ys <- [fails p f (Just s') xs] ]
+      in case tried of
+           (s', ys, n) : _ -> goArgs smaller p f (b - n) (Just (s', ys)) s' ys
+           [] -> found
 
 -- | O primeiro mínimo (a lista nunca é vazia: há ao menos um candidato).
 minimumBy' :: Ord b => (a -> b) -> [a] -> a
@@ -271,15 +319,24 @@ minimumBy' f = foldr1 (\x y -> if f y < f x then y else x)
 -- metade da campanha, como o @size@ do QuickCheck: falhas rasas aparecem
 -- primeiro em sequências curtas.
 campaignLoop
-  :: Config -> Campaign -> Prepared -> Gen (Either (Int, Int, Failure, [[Step]]) (Int, Int))
+  :: Config -> Campaign -> Prepared
+  -> Gen (Either (Int, Int, Failure, [(Maybe Setup, [Step])]) (Int, Int))
 campaignLoop cfg c p = go 1 0 0
   where
-    env0 = genEnv cfg c p
+    base = genEnv cfg c p
     ramp = max 1 (cfgRuns cfg `div` 2)
     maxLen run = max 1 (min (cfgMaxLength cfg) ((cfgMaxLength cfg * run) `div` ramp))
+    -- A implantação de uma sequência depende só do número dela, não do 'Gen':
+    -- sem 'campaignVariants', os sorteios são os mesmos de antes do ADR 0040.
+    -- Numa implantação alternativa, o estado inicial também é conferido.
+    variantOf run = campaignVariants c >>= (`variantFor` run)
     genSequence run = do
       len <- choose (1, maxLen run)
-      sequenceRun len env0 (campaignWorld c) []
+      case variantOf run of
+        Nothing -> sequenceRun len base (campaignWorld c) []
+        Just s
+          | Just f <- judgeWorld c p (setupWorld s) -> pure ([], Just f)
+          | otherwise -> sequenceRun len (genEnv cfg (withSetup s c) p) (setupWorld s) []
     go run calls reverted
       | run > cfgRuns cfg = pure (Right (calls, reverted))
       | otherwise = do
@@ -287,7 +344,7 @@ campaignLoop cfg c p = go 1 0 0
           case failure of
             Just f -> do
               more <- collect f (run + 1) (cfgCandidates cfg - 1)
-              pure (Left (run, calls + length steps, f, map fst steps : more))
+              pure (Left (run, calls + length steps, f, (variantOf run, map fst steps) : more))
             Nothing ->
               go (run + 1) (calls + length steps)
                 (reverted + length (filter (not . isSuccess . snd) steps))
@@ -296,7 +353,7 @@ campaignLoop cfg c p = go 1 0 0
       | otherwise = do
           (steps, failure) <- genSequence run
           if failure == Just f
-            then (map fst steps :) <$> collect f (run + 1) (k - 1)
+            then ((variantOf run, map fst steps) :) <$> collect f (run + 1) (k - 1)
             else collect f (run + 1) k
     sequenceRun :: Int -> GenEnv -> World -> [(Step, Outcome)]
                 -> Gen ([(Step, Outcome)], Maybe Failure)
@@ -343,7 +400,18 @@ replay c panics xs = case prepare c of
 
 -- | O mundo depois dos passos de um contraexemplo.
 finalWorld :: Campaign -> Counterexample -> World
-finalWorld c cx = foldl (\w (s, _) -> snd (runStep s w)) (campaignWorld c) (cxSteps cx)
+finalWorld c cx =
+  foldl (\w (s, _) -> snd (runStep s w)) (campaignWorld (counterexampleCampaign c cx)) (cxSteps cx)
+
+-- | Reexecuta uma sequência numa implantação da campanha. Numa alternativa, o
+-- estado inicial também pode falhar (a falha vem sem passos).
+replayVariant
+  :: Campaign -> Prepared -> [Integer] -> Maybe Setup -> [Step] -> (Maybe Failure, [(Step, Outcome)])
+replayVariant c p panics v xs = case v of
+  Nothing -> replayWith c p panics xs
+  Just s
+    | Just f <- judgeWorld c p (setupWorld s) -> (Just f, [])
+    | otherwise -> replayWith (withSetup s c) p panics xs
 
 replayWith :: Campaign -> Prepared -> [Integer] -> [Step] -> (Maybe Failure, [(Step, Outcome)])
 replayWith c p panics = go (campaignWorld c) []
@@ -429,7 +497,7 @@ renderReport (Failed seed cx ls) = intercalate "\n" $
   where
     plural n w = show n <> " " <> w <> if n == 1 then "" else "s"
     shrinkNote
-      | cxCandidates cx == 0 = " (o estado inicial já viola o invariante)"
+      | null (cxSteps cx) = " (o estado inicial já viola o invariante)"
       | otherwise = " (a primeira sequência que falhou tinha "
           <> plural (cxOriginalLength cx) "passo" <> "; "
           <> plural (cxCandidates cx) "sequência" <> " reduzida" <> (if cxCandidates cx == 1 then "" else "s")

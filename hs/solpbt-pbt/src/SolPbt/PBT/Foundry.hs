@@ -66,8 +66,9 @@ defaultExport = ExportConfig InlineProgram "SolpbtCounterexample" False
 -- uma falha, se a campanha não tem roteiro ('fromSetup') ou se um valor não
 -- tem forma Solidity.
 exportFoundry :: ExportConfig -> Campaign -> Report -> Either String String
-exportFoundry cfg c r = case r of
+exportFoundry cfg c0 r = case r of
   Failed seed cx _ -> do
+    let c = counterexampleCampaign c0 cx
     s <- maybe (Left "a campanha não tem roteiro (use fromSetup)") Right (campaignSetup c)
     let ctx = mkCtx cfg c s
         observer = case campaignActors c of
