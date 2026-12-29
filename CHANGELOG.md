@@ -3,7 +3,7 @@
 O que foi implementado em cada versão do Boitatá (antes, `solpbt`), da mais nova para a mais antiga.
 As decisões estão nos [ADRs](docs/decisoes/), e os números entre parênteses são os PRs.
 
-## 0.3.0 — em preparação
+## 0.3.0 — 2026-12-29
 
 A ferramenta passa a se chamar **Boitatá** (ADR 0042). As campanhas não mudam: a mesma semente dá o
 mesmo resultado que na 0.2.1.
@@ -25,6 +25,8 @@ Nos testes Foundry exportados, o atacante agora é o `BoitataAttacker`, e as men
 
 ### Projeto
 
+- O código fica público em [`luisfvieira/boitata`](https://github.com/luisfvieira/boitata), com o
+  histórico completo e as releases a partir desta (ADR 0041).
 - Os testes em Solidity escritos à mão passam para a licença Apache-2.0, a do projeto.
 - O runner auto-hospedado se limpa antes de cada job (ADR 0038, #43).
 
