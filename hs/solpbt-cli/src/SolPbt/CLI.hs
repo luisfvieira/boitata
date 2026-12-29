@@ -8,7 +8,9 @@
 -- Cada arquivo é lido pelo parser (F7) e as campanhas são montadas pela
 -- convenção de implantação ("SolPbt.PBT.Deploy"), com a configuração de
 -- @solpbt.toml@ e das tags NatSpec. Saída: 0 se tudo passou, 1 se uma
--- propriedade falhou, 2 se algo não pôde rodar (o 2 tem precedência).
+-- propriedade falhou, 2 se algo não pôde rodar (o 2 tem precedência),
+-- inclusive por uma exceção inesperada. Entradas e saídas são em UTF-8,
+-- qualquer que seja o locale.
 module SolPbt.CLI
   ( main
   , runCli
@@ -16,6 +18,7 @@ module SolPbt.CLI
   , stdOut
   ) where
 
+import Control.Exception
 import Control.Monad (forM, forM_, unless, when)
 import Data.Char (isAlphaNum, isAscii)
 import Data.List (intercalate, isPrefixOf, isSuffixOf, sort, stripPrefix)
@@ -23,6 +26,9 @@ import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
 import Data.Version (showVersion)
+import GHC.IO.Encoding
+import GHC.IO.Encoding.Failure (CodingFailureMode (..))
+import GHC.IO.Encoding.UTF8 (mkUTF8)
 import Options.Applicative hiding (Failure, Success, renderFailure)
 import qualified Options.Applicative as O
 import Paths_solpbt_cli (version)
@@ -37,7 +43,7 @@ import SolPbt.Syntax.NatSpec (natspecTags)
 import System.Directory
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath
-import System.IO (hPutStrLn, stderr)
+import System.IO (hFlush, hPutStrLn, hSetEncoding, stderr, stdout)
 import Test.QuickCheck (choose)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (newQCGen)
@@ -116,9 +122,36 @@ stdOut = Out putStrLn (hPutStrLn stderr)
 
 main :: IO ()
 main = do
-  cmd <- customExecParser (prefs showHelpOnEmpty) commandParser
-  code <- runCommand stdOut cmd
+  code <- handle unexpected $ do
+    useUtf8
+    cmd <- customExecParser (prefs showHelpOnEmpty) commandParser
+    code <- runCommand stdOut cmd
+    hFlush stdout  -- um erro de escrita no fim também conta
+    pure code
   exitWith code
+
+-- | UTF-8 em qualquer locale. Vem antes de ler os argumentos: os nomes de
+-- arquivo (e o que se escreve deles) mantêm os bytes originais, mesmo os que
+-- não são UTF-8. O conteúdo lido dos arquivos precisa ser UTF-8.
+useUtf8 :: IO ()
+useUtf8 = do
+  let roundtrip = mkUTF8 RoundtripFailure
+  setFileSystemEncoding roundtrip
+  setLocaleEncoding utf8
+  hSetEncoding stdout roundtrip
+  hSetEncoding stderr roundtrip
+
+-- | Uma exceção inesperada é um erro (2): o padrão do GHC sairia com 1, o
+-- código de uma propriedade que falhou. A saída pedida (inclusive a do parser
+-- de opções) e a interrupção pelo usuário seguem como estão.
+unexpected :: SomeException -> IO ExitCode
+unexpected e
+  | Just code <- fromException e :: Maybe ExitCode = throwIO code
+  | Just UserInterrupt <- fromException e = throwIO e
+  | otherwise = do
+      -- se nem stderr aceitar a mensagem, o código de saída ainda é 2
+      _ <- try (hPutStrLn stderr ("erro: " <> displayException e)) :: IO (Either IOException ())
+      pure (ExitFailure 2)
 
 -- | Roda a CLI com os argumentos dados.
 runCli :: Out -> [String] -> IO ExitCode
