@@ -25,7 +25,7 @@ import System.Directory
 import System.Environment (getEnvironment, lookupEnv)
 import System.FilePath ((</>))
 import System.Exit (ExitCode (..))
-import System.IO (IOMode (..), hClose, openTempFile, withBinaryFile)
+import System.IO (Handle, IOMode (..), hClose, openTempFile, withBinaryFile)
 import System.Process
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -142,18 +142,31 @@ withTempDir = bracket create removePathForcibly
 -- código de saída e os bytes de stdout e stderr.
 solpbt :: String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString, BS.ByteString)
 solpbt locale dir args = withTempDir $ \logs -> do
-  env0 <- getEnvironment
   let outFile = logs </> "stdout"
-      errFile = logs </> "stderr"
-  code <- withBinaryFile outFile WriteMode $ \o ->
-    withBinaryFile errFile WriteMode $ \e ->
-      withCreateProcess (proc "solpbt" args)
-        { cwd = Just dir
-        , env = Just (("LC_ALL", locale) : filter ((/= "LC_ALL") . fst) env0)
-        , std_out = UseHandle o
-        , std_err = UseHandle e
-        } $ \_ _ _ ph -> waitForProcess ph
-  (,,) code <$> BS.readFile outFile <*> BS.readFile errFile
+  (code, err) <- withBinaryFile outFile WriteMode $ \o -> solpbtTo o locale dir args
+  out <- BS.readFile outFile
+  pure (code, out, err)
+
+-- | Como 'solpbt', com stdout no handle dado (que é fechado).
+solpbtTo :: Handle -> String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString)
+solpbtTo o locale dir args = withTempDir $ \logs -> do
+  env0 <- getEnvironment
+  let errFile = logs </> "stderr"
+  code <- withBinaryFile errFile WriteMode $ \e ->
+    withCreateProcess (proc "solpbt" args)
+      { cwd = Just dir
+      , env = Just (("LC_ALL", locale) : filter ((/= "LC_ALL") . fst) env0)
+      , std_out = UseHandle o
+      , std_err = UseHandle e
+      } $ \_ _ _ ph -> waitForProcess ph
+  (,) code <$> BS.readFile errFile
+
+-- | Como 'solpbt', com stdout num pipe que ninguém lê, já fechado.
+solpbtClosedPipe :: FilePath -> [String] -> IO (ExitCode, BS.ByteString)
+solpbtClosedPipe dir args = do
+  (r, w) <- createPipe
+  hClose r
+  solpbtTo w "C.UTF-8" dir args
 
 writeUtf8 :: FilePath -> [T.Text] -> IO ()
 writeUtf8 path = BS.writeFile path . T.encodeUtf8 . T.unlines
@@ -194,8 +207,30 @@ executableTests = testGroup "executável"
         forM_ ["C", "C.UTF-8"] $ \locale -> do
           (code, _, _) <- solpbt locale dir ["check", "A.sol"]
           code @?= ExitFailure 2
+  , testCase "uma opção inválida dá 2, não o 1 de uma propriedade que falhou" $
+      withTempDir $ \dir -> do
+        forM_ [[], ["tset"], ["test", "--sed", "1"], ["test", "--runs", "abc"], ["check", "--nada"]] $ \args -> do
+          (code, _, err) <- solpbt "C" dir args
+          assertEqual (unwords args) (ExitFailure 2) code
+          assertBool (unwords args) (not (BS.null err))
+        forM_ [["--help"], ["--version"], ["test", "--help"]] $ \args -> do
+          (code, _, _) <- solpbt "C" dir args
+          assertEqual (unwords args) ExitSuccess code
+  , testCase "stdout fechado no fim: o código é o das campanhas, sem mensagem" $
+      withTempDir $ \dir -> do
+        writeUtf8 (dir </> "A.sol") passing
+        BS.readFile "../../tests/pbt/Average.sol" >>= BS.writeFile (dir </> "Average.sol")
+        solpbtClosedPipe dir ["test", "A.sol", "--runs", "1"] >>= (@?= (ExitSuccess, BS.empty))
+        solpbtClosedPipe dir ["test", "Average.sol", "--seed", "1"] >>= (@?= (ExitFailure 1, BS.empty))
+  , testCase "stdout fechado no meio: 2, sem mensagem" $
+      withTempDir $ \dir -> do
+        -- mais saída do que cabe no buffer de stdout
+        forM_ [1 .. 200 :: Int] $ \i ->
+          writeUtf8 (dir </> (replicate 100 'a' <> show i <> ".sol")) passing
+        solpbtClosedPipe dir ["check", "."] >>= (@?= (ExitFailure 2, BS.empty))
   ]
   where
+    passing = header <> ["contract A { function f() external {} }"]
     readIfExists p = do
       ok <- doesFileExist p
       if ok then BS.readFile p else pure BS.empty
