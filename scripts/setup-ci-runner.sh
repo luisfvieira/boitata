@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepara um servidor Ubuntu para rodar o CI do solpbt com runners auto-hospedados do GitHub
 # Actions (ADR 0038). Roda como root, no servidor; rodar de novo atualiza os pacotes e pula os
-# runners já registrados (com --runners maior, acrescenta os que faltam).
+# runners já registrados (com --runners maior, acrescenta os que faltam). Precisa do
+# ci-runner-job-started.sh na mesma pasta. O --token só é necessário para registrar um runner.
 #
 #   sudo scripts/setup-ci-runner.sh --url https://github.com/DONO/REPO --token TOKEN [--runners N]
 #
@@ -17,7 +18,8 @@
 #   - instala GHCup, GHC e cabal no $HOME desse usuário (as versões do ADR 0001), para que o
 #     haskell-actions/setup os encontre sem baixar de novo;
 #   - baixa o runner do GitHub Actions, confere o sha256 publicado na release e registra N
-#     runners (N jobs em paralelo), cada um como um serviço do systemd.
+#     runners (N jobs em paralelo), cada um como um serviço do systemd;
+#   - instala a limpeza que cada runner faz antes de cada job (ci-runner-job-started.sh).
 set -euo pipefail
 
 GHC_VERSION=9.10.3
@@ -28,7 +30,7 @@ LABELS=solpbt
 URL=""
 TOKEN=""
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while (( $# )); do
   case "$1" in
@@ -41,11 +43,25 @@ while (( $# )); do
   esac
 done
 
-[[ -n "$URL" && -n "$TOKEN" ]] || { echo "erro: --url e --token são obrigatórios" >&2; usage 1; }
+[[ -n "$URL" ]] || { echo "erro: --url é obrigatório" >&2; usage 1; }
 [[ "$RUNNERS" =~ ^[1-9][0-9]*$ ]] || { echo "erro: --runners precisa ser um inteiro positivo" >&2; exit 1; }
 (( EUID == 0 )) || { echo "erro: rode como root (sudo)" >&2; exit 1; }
 grep -q '^ID=ubuntu' /etc/os-release || { echo "erro: o script é para Ubuntu" >&2; exit 1; }
 [[ "$(uname -m)" == x86_64 ]] || { echo "erro: o runner e o binário da release são x86_64" >&2; exit 1; }
+
+HOOK_SOURCE="$(cd "$(dirname "$0")" && pwd)/ci-runner-job-started.sh"
+[[ -f "$HOOK_SOURCE" ]] || { echo "erro: falta $HOOK_SOURCE" >&2; exit 1; }
+if [[ -z "$TOKEN" ]]; then
+  home=$(getent passwd "$CI_USER" | cut -d: -f6) || true
+  for i in $(seq 1 "$RUNNERS"); do
+    [[ -n "$home" && -f "$home/runner-$i/.runner" ]] ||
+      { echo "erro: o runner $i ainda não está registrado; dê o --token" >&2; exit 1; }
+  done
+fi
+# Reiniciar o serviço de um runner interromperia o job dele.
+if pgrep -u "$CI_USER" -f 'bin/Runner\.Worker' >/dev/null 2>&1; then
+  echo "erro: há um job rodando num runner; espere ele terminar" >&2; exit 1
+fi
 
 echo "== pacotes"
 export DEBIAN_FRONTEND=noninteractive
@@ -91,13 +107,29 @@ fi
 echo "$sha  $tarball" | sha256sum --check --status ||
   { echo "erro: sha256 do runner não confere" >&2; rm -f "$tarball"; exit 1; }
 
+echo "== limpeza antes de cada job"
+HOOK="$HOME_DIR/job-started.sh"
+install -o root -g root -m 755 "$HOOK_SOURCE" "$HOOK"
+docker pull -q ubuntu:24.04
+
+# Aponta o runner da pasta $1 para a limpeza. O runner lê o .env ao iniciar.
+set_hook() {
+  sudo -u "$CI_USER" bash -euo pipefail -c "
+    cd '$1'
+    touch .env
+    sed -i '/^ACTIONS_RUNNER_HOOK_JOB_STARTED=/d' .env
+    echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=$HOOK' >> .env
+  "
+}
+
 for i in $(seq 1 "$RUNNERS"); do
   dir="$HOME_DIR/runner-$i"
   name="$(hostname)-$i"
   echo "== runner $name em $dir"
   if [[ -f "$dir/.runner" ]]; then
     echo "já registrado; para registrar de novo, rode '$dir/config.sh remove' e apague $dir"
-    (cd "$dir" && ./svc.sh start) || true
+    set_hook "$dir"
+    (cd "$dir" && ./svc.sh stop && ./svc.sh start)
     continue
   fi
   sudo -u "$CI_USER" mkdir -p "$dir"
@@ -110,6 +142,7 @@ for i in $(seq 1 "$RUNNERS"); do
     # o serviço usa o PATH deste arquivo: GHCup na frente
     echo \"\$HOME/.ghcup/bin:\$(cat .path 2>/dev/null || echo \$PATH)\" > .path
   "
+  set_hook "$dir"
   (cd "$dir" && ./svc.sh install "$CI_USER" && ./svc.sh start)
 done
 

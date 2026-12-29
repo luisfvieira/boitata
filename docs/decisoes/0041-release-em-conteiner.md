@@ -1,6 +1,6 @@
 # ADR 0041 — Release compilada em contêiner, em qualquer runner
 
-- **Status:** proposta (2026-12-29), em teste
+- **Status:** aceita (2026-12-29)
 - **Refina:** ADR 0025 (CLI e release), ADR 0038 (CI auto-hospedado)
 
 ## Contexto
@@ -22,6 +22,11 @@ O `release.yml` compilava o binário no runner `ubuntu-22.04` do GitHub, pela gl
    numa tag `v*`. Ele confere o sha256 do pacote antes de publicá-lo.
 5. **O `setup-ci-runner.sh` instala também o `gh`**, que os runners do GitHub já trazem, e o
    `docker-buildx`.
+
+## Teste
+
+A `v0.2.1` foi a primeira release publicada assim, na VM do CI, em 4 minutos (execução 52566728204).
+O sha256 do pacote baixado confere, e o binário roda no Ubuntu 22.04 e no 24.04.
 
 ## Consequências
 
