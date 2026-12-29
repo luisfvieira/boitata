@@ -75,7 +75,7 @@ specification is in the Rocq core.
   ([results](experiments/RESULTADOS.md)).
 
 The GitHub Action ([`action.yml`](action.yml)) downloads the release binary matching the action's
-version. The latest release is `v0.2.0`, with all of MiniSol. The release binary is for Linux
+version. The latest release is `v0.2.1`, with all of MiniSol. The release binary is for Linux
 x86_64; on other platforms, `solpbt` is built from source.
 
 ## Toolchain

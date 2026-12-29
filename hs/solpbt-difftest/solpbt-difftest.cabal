@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               solpbt-difftest
-version:            0.2.0.0
+version:            0.2.1.0
 synopsis:           Teste diferencial do solpbt contra o solc e o EVM (F9, só CI)
 license:            Apache-2.0
 build-type:         Simple
