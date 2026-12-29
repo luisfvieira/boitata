@@ -1,7 +1,9 @@
 name: CI
 
+# Um push numa branch só roda o CI pelo PR, para não rodar tudo duas vezes (ADR 0038).
 on:
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
