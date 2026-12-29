@@ -1,13 +1,9 @@
-<p align="center">
-  <img src="docs/logo.jpg" alt="Boitatá logo: a fire serpent around the Ethereum diamond" width="240">
-</p>
-
 # Boitatá
 
 **English** · [Português](README.pt-BR.md)
 
 <p align="center">
-  <img src="logo.jpg" alt="Boitatá logo" width="300">
+  <img src="docs/logo.jpg" alt="Boitatá logo" width="300">
 </p>
 
 Property-based testing (QuickCheck style) for Solidity contracts, with a formal semantics in

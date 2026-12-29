@@ -1,13 +1,9 @@
-<p align="center">
-  <img src="docs/logo.jpg" alt="Logo do Boitatá: uma cobra de fogo em volta do losango do Ethereum" width="240">
-</p>
-
 # Boitatá
 
 [English](README.md) · **Português**
 
 <p align="center">
-  <img src="logo.jpg" alt="Logo do Boitatá" width="300">
+  <img src="docs/logo.jpg" alt="Logo do Boitatá" width="300">
 </p>
 
 Testes baseados em propriedades (estilo QuickCheck) para contratos Solidity, com semântica
