@@ -1,4 +1,4 @@
-solpbt 0.2.0.0 · semente 10 · 10000 sequências de até 30 passos por campanha
+solpbt 0.2.1.0 · semente 10 · 10000 sequências de até 30 passos por campanha
 
 BlackJack.sol
   OK      BlackJackTest[IBlackJack=BlackJack]  (10000 sequências, 116193 passos, 42% sem sucesso)

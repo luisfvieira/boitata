@@ -1,4 +1,4 @@
-solpbt 0.2.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
+solpbt 0.2.1.0 · semente 1 · 2000 sequências de até 30 passos por campanha
 
 Savings.sol
   OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 31% sem sucesso)

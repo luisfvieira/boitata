@@ -2,7 +2,7 @@
 # repositório, escreve o resumo da execução e envia os contraexemplos exportados como
 # testes Foundry.
 #
-#   - uses: luisfvieira/solidity-pbt@v0.2.0
+#   - uses: luisfvieira/solidity-pbt@v0.2.1
 #     with:
 #       paths: src/MyToken.sol test/solpbt
 #
@@ -86,7 +86,7 @@ runs:
           fi
           version="${INPUT_VERSION:-$ACTION_REF}"
           if [ -z "$version" ]; then
-            echo "::error::sem versão: use a ação com uma tag (uses: ...@v0.2.0) ou dê version ou binary"
+            echo "::error::sem versão: use a ação com uma tag (uses: ...@v0.2.1) ou dê version ou binary"
             exit 2
           fi
           repo="${ACTION_REPOSITORY:-luisfvieira/solidity-pbt}"

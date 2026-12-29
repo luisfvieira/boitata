@@ -1,4 +1,4 @@
-solpbt 0.2.0.0 · semente 1 · 500 sequências de até 30 passos por campanha
+solpbt 0.2.1.0 · semente 1 · 500 sequências de até 30 passos por campanha
 
 examples/Adoption.sol
   OK      AdoptionTest  (500 sequências, 5823 passos, 34% sem sucesso)

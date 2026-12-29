@@ -51,6 +51,7 @@ arquivo, modificadores, eventos, erros customizados, ether, chamadas externas, `
 - [**Especificação do MiniSol**](docs/semantica/minisol.tex): gramática, tipos, restrições e
   semântica operacional (`make -C docs/semantica` gera o PDF).
 - [**Plano**](docs/PLANO.md) e [**decisões**](docs/decisoes/) (ADRs).
+- [**Changelog**](CHANGELOG.md): o que foi implementado em cada versão.
 
 ## Status
 
@@ -71,7 +72,7 @@ no núcleo Rocq.
   Echidna 85 ([resultados](experiments/RESULTADOS.md)).
 
 A GitHub Action ([`action.yml`](action.yml)) baixa o binário da release com a versão da ação. A
-release mais recente é a `v0.2.0`, com todo o MiniSol. O binário da release é para Linux x86_64;
+release mais recente é a `v0.2.1`, com todo o MiniSol. O binário da release é para Linux x86_64;
 nas outras plataformas, o `solpbt` é compilado a partir do código-fonte.
 
 ## Toolchain
