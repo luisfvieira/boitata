@@ -10,8 +10,8 @@
 #   gh api -X POST repos/DONO/REPO/actions/runners/registration-token --jq .token
 #
 # O que o script faz:
-#   - instala Docker (os jobs do Rocq e do LaTeX rodam em contêineres) e as bibliotecas que o GHC
-#     precisa;
+#   - instala Docker (os jobs do Rocq e do LaTeX e a compilação da release rodam em contêineres), o
+#     gh (publica a release) e as bibliotecas que o GHC precisa;
 #   - cria o usuário CI_USER, no grupo docker (equivale a root no servidor: use um servidor ou
 #     uma VM só para o CI e só com repositórios privados);
 #   - instala GHCup, GHC e cabal no $HOME desse usuário (as versões do ADR 0001), para que o
@@ -53,7 +53,7 @@ apt-get update -q
 apt-get install -y -q \
   git curl ca-certificates python3 xz-utils unzip tar \
   build-essential pkg-config libffi-dev libgmp-dev libncurses-dev zlib1g-dev \
-  docker.io
+  docker.io docker-buildx gh
 systemctl enable --now docker
 
 echo "== usuário $CI_USER"

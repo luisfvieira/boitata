@@ -75,4 +75,4 @@ minutos. A coluna do GitHub é a da última execução que passou nos runners de
 - Com um runner, os jobs rodam um de cada vez. Um segundo runner (`--runners 2`) pede mais memória
   na VM, o que não foi testado.
 - O `release.yml` e o `action-download.yml` continuam nos runners do GitHub: enquanto durar o
-  bloqueio, eles não rodam.
+  bloqueio, eles não rodam. O ADR 0041 muda isso.

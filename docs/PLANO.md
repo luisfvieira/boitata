@@ -87,6 +87,7 @@ solpbt/
   tests/cli/       golden da CLI e projeto Foundry dos contraexemplos que ela exporta (F10)
   action.yml       GitHub Action (binário da release; .github/workflows/release.yml)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
+  ci/release/      contêiner Ubuntu 22.04 que compila o binário da release (ADR 0041)
   scripts/         setup-toolchain.sh (inclui as ferramentas da F11c) · check-corpus.py
                    check-pretty.py · check-pbt-export.py · check-difftest.py
 ```
@@ -494,7 +495,8 @@ binários do `solc`. Este plano fica no projeto "Solidity-Ethereum-Mono1" do cla
 
 O CI roda nos runners do GitHub ou, com a variável do repositório `CI_RUNNER`, em runners
 auto-hospedados num servidor Ubuntu preparado por `scripts/setup-ci-runner.sh`
-([ADR 0038](decisoes/0038-ci-auto-hospedado.md)).
+([ADR 0038](decisoes/0038-ci-auto-hospedado.md)). O binário da release é compilado num contêiner
+Ubuntu 22.04, por `scripts/build-release.sh` ([ADR 0041](decisoes/0041-release-em-conteiner.md)).
 
 ## 8. Trabalho futuro
 
