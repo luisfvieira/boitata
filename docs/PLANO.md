@@ -85,6 +85,7 @@ solpbt/
   tests/semantica/ fatos de execução da semântica (Foundry, legado e via-IR)
   tests/pbt/       contratos com propriedades em Solidity e contraexemplos exportados (F8)
   tests/cli/       golden da CLI e projeto Foundry dos contraexemplos que ela exporta (F10)
+  CHANGELOG.md     o que mudou em cada versão; a seção da versão vira as notas da release
   action.yml       GitHub Action (binário da release; .github/workflows/release.yml)
   ci/smoke/        projeto Foundry de fumaça da toolchain Solidity
   ci/release/      contêiner Ubuntu 22.04 que compila o binário da release (ADR 0041)

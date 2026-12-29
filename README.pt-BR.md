@@ -51,6 +51,7 @@ arquivo, modificadores, eventos, erros customizados, ether, chamadas externas, `
 - [**Especificação do MiniSol**](docs/semantica/minisol.tex): gramática, tipos, restrições e
   semântica operacional (`make -C docs/semantica` gera o PDF).
 - [**Plano**](docs/PLANO.md) e [**decisões**](docs/decisoes/) (ADRs).
+- [**Changelog**](CHANGELOG.md): o que foi implementado em cada versão.
 
 ## Status
 

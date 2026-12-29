@@ -55,6 +55,7 @@ The documentation is in Portuguese.
 - [**MiniSol specification**](docs/semantica/minisol.tex): grammar, types, restrictions and
   operational semantics (`make -C docs/semantica` builds the PDF).
 - [**Plan**](docs/PLANO.md) and [**decisions**](docs/decisoes/) (ADRs).
+- [**Changelog**](CHANGELOG.md): what was implemented in each version.
 
 ## Status
 
