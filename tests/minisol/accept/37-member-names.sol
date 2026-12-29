@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Campos de struct chamados balance e length e funções push e pop de interface: o parser lê e.balance, e.length, c.push(...) e c.pop() pela forma, e a elaboração decide pelo tipo de e (ADR 0022).

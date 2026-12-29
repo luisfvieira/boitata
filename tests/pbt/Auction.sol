@@ -10,7 +10,7 @@ contract Auction {
     uint256 public highest;
     address public winner;
 
-    /// @custom:solpbt-args 1000
+    /// @custom:boitata-args 1000
     constructor(uint256 duration) {
         end = block.timestamp + duration;
     }

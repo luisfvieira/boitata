@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Fallback function must be payable or non-payable, but is "view".
 // minisol: reject type
 // fallback view.

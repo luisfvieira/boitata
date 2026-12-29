@@ -1,4 +1,4 @@
-# Release do solpbt (F10, ADR 0025 e ADR 0041): numa tag v*, extrai o núcleo do Rocq, compila o
+# Release do Boitatá (F10, ADR 0025 e ADR 0041): numa tag v*, extrai o núcleo do Rocq, compila o
 # executável em linux x86_64 e o anexa à release da tag, de onde a GitHub Action (action.yml) o
 # baixa. O binário é compilado num contêiner Ubuntu 22.04 (glibc 2.35), para rodar nele e em
 # sistemas mais novos; ele usa a libgmp do sistema. Num PR que muda a própria release, ou à mão
@@ -48,7 +48,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: solpbt (linux x86_64)
+    name: boitata (linux x86_64)
     needs: extract
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
@@ -63,7 +63,7 @@ jobs:
       - id: smoke
         uses: ./
         with:
-          binary: dist-release/solpbt
+          binary: dist-release/boitata
           paths: tests/pbt
           args: --seed 1
           export-dir: ""
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release
-          path: dist-release/solpbt-linux-x86_64.tar.gz*
+          path: dist-release/boitata-linux-x86_64.tar.gz*
           if-no-files-found: error
 
   publish:
@@ -97,12 +97,12 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          sha256sum --check solpbt-linux-x86_64.tar.gz.sha256
+          sha256sum --check boitata-linux-x86_64.tar.gz.sha256
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" solpbt-linux-x86_64.tar.gz solpbt-linux-x86_64.tar.gz.sha256 --clobber
+            gh release upload "$TAG" boitata-linux-x86_64.tar.gz boitata-linux-x86_64.tar.gz.sha256 --clobber
           else
-            gh release create "$TAG" solpbt-linux-x86_64.tar.gz solpbt-linux-x86_64.tar.gz.sha256 \
-              --title "solpbt $TAG" --generate-notes
+            gh release create "$TAG" boitata-linux-x86_64.tar.gz boitata-linux-x86_64.tar.gz.sha256 \
+              --title "boitata $TAG" --generate-notes
           fi
 
   # Confere a release publicada pelo caminho de download da Action (sha256 incluído).

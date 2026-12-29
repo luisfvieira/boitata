@@ -1,5 +1,5 @@
 # Contraexemplos exportados pela CLI (F10, ADR 0025). O job "cli" do CI roda
-# `solpbt test examples tests/pbt --export tests/cli/export` e confere com
+# `boitata test examples tests/pbt --export tests/cli/export` e confere com
 # scripts/check-pbt-export.py --root tests/cli que cada teste falha no EVM, nos dois
 # geradores, na conferência final. Os arquivos testados ficam fora deste projeto, então
 # os testes exportados trazem o programa impresso (export.source = auto → inline).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "int8" to "uint16"
 // minisol: reject type
 // Conversão que muda sinal e largura de uma vez.

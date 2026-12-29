@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-EFFECTS
 // Função pure com parâmetro em memory tem efeito: bump(p) altera p.x, lido pelo irmão.

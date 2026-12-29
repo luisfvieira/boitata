@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-CALL
 // Chamada de baixo nível com dados: só "" é aceito.

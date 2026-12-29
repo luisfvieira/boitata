@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "uint256" to "address"
 // minisol: reject type
 // address só converte de uint160 e bytes20.

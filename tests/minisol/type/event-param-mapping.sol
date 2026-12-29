@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Type containing a (nested) mapping is not allowed as event parameter type
 // minisol: reject type
 // Parâmetro de evento com mapeamento.

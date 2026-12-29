@@ -113,7 +113,7 @@ def classify(project, profile, fname, reason):
         return "gás esgotado"
     # Dados de revert com várias falhas: o interpretador e o EVM revertem no mesmo passo, com
     # dados (Panic, Error ou erro customizado), mas o gerador legado relata outra falha.
-    m = re.match(r"SolpbtStepDiffers\((\d+), false, 0x[0-9a-f]{8}", reason)
+    m = re.match(r"BoitataStepDiffers\((\d+), false, 0x[0-9a-f]{8}", reason)
     if profile == "default" and m:
         text = (project / "test" / fname).read_text()
         if f"_check({m.group(1)}, ok, ret, false, " in text:

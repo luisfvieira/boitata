@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Division by zero
 // minisol: reject type
 // Divisão por uma constante nula numa função: o solc avalia a divisão porque os dois operandos são formados por literais e constantes.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Only one receive function is allowed.
 // minisol: reject type
 // Dois receive no mesmo contrato.

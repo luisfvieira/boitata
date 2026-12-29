@@ -6,7 +6,7 @@ pragma solidity ^0.8.27;
 /// cada uma, um defeito conhecido. O contrato de teste TokenTest recebe o token pelo construtor
 /// (interface IERC20), e a CLI roda uma campanha para cada implementação:
 ///
-///   solpbt test case-studies/ERC20.sol
+///   boitata test case-studies/ERC20.sol
 ///
 /// O teste tem uma invariante de conservação e verificações no estilo das do crytic/properties:
 /// funções que as sequências chamam com argumentos gerados, como o próprio contrato de teste, e
@@ -38,7 +38,7 @@ contract Token {
     error InsufficientAllowance(address spender, uint256 allowance, uint256 needed);
     error ZeroAddress();
 
-    /// @custom:solpbt-args 1000000
+    /// @custom:boitata-args 1000000
     constructor(uint256 initialSupply) {
         totalSupply = initialSupply;
         balanceOf[msg.sender] = initialSupply;
@@ -115,7 +115,7 @@ contract TokenSelfTransfer {
     error InsufficientAllowance(address spender, uint256 allowance, uint256 needed);
     error ZeroAddress();
 
-    /// @custom:solpbt-args 1000000
+    /// @custom:boitata-args 1000000
     constructor(uint256 initialSupply) {
         totalSupply = initialSupply;
         balanceOf[msg.sender] = initialSupply;
@@ -195,7 +195,7 @@ contract TokenUnchecked {
     error InsufficientAllowance(address spender, uint256 allowance, uint256 needed);
     error ZeroAddress();
 
-    /// @custom:solpbt-args 1000000
+    /// @custom:boitata-args 1000000
     constructor(uint256 initialSupply) {
         totalSupply = initialSupply;
         balanceOf[msg.sender] = initialSupply;
@@ -274,7 +274,7 @@ contract TokenInfiniteAllowance {
     error InsufficientAllowance(address spender, uint256 allowance, uint256 needed);
     error ZeroAddress();
 
-    /// @custom:solpbt-args 1000000
+    /// @custom:boitata-args 1000000
     constructor(uint256 initialSupply) {
         totalSupply = initialSupply;
         balanceOf[msg.sender] = initialSupply;
@@ -353,7 +353,7 @@ contract TokenOpenBurn {
     error InsufficientAllowance(address spender, uint256 allowance, uint256 needed);
     error ZeroAddress();
 
-    /// @custom:solpbt-args 1000000
+    /// @custom:boitata-args 1000000
     constructor(uint256 initialSupply) {
         totalSupply = initialSupply;
         balanceOf[msg.sender] = initialSupply;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject OUT-FIXED
 // Ponto fixo (o solc aceita declarar, mas não implementa as operações).

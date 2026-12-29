@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Eventos e erros do contrato com structs e arrays (indexed inclusive), emit no construtor, argumento de storage copiado, revert e require com erro customizado.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to types bool and bool
 // minisol: reject type
 // bool não tem ordem.

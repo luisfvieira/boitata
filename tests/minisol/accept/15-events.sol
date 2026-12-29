@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Eventos de contrato, de arquivo e de interface (qualificado); indexed; argumentos convertidos implicitamente.

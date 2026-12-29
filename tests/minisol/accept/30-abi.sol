@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Valores profundos na fronteira ABI (incremento 3c, ADR 0013): parâmetros e retornos em

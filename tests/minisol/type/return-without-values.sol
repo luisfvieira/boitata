@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Return arguments required
 // minisol: reject type
 // return; em função com retornos nomeados.

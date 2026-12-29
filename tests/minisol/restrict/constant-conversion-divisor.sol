@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-CONST-EVAL
 // O solc não avalia uma constante cujo inicializador tem conversão explícita; o MiniSol avalia, e o divisor é zero.

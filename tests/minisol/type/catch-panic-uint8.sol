@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Expected `catch Panic(uint ...) { ... }`.
 // minisol: reject type
 // A cláusula Panic liga um uint256.

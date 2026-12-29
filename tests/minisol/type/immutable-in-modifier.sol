@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Cannot write to immutable here
 // minisol: reject type
 // Modificador do construtor que atribui uma imutável.

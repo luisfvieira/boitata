@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // O que o solc não avalia numa divisão (ADR 0024), embora 126 * CI não caiba em int8: com um

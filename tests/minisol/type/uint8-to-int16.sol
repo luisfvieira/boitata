@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error is not implicitly convertible
 // minisol: reject type
 // uint8 não converte implicitamente para int16 (nem para nenhum int).

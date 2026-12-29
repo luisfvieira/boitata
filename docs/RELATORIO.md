@@ -144,7 +144,7 @@ que roda é o extraído, sem um interpretador paralelo.
 
 Numa campanha, o interpretador extraído, com o Keccak-256 também extraído, foi mais rápido que
 o EVM das outras ferramentas (seção 6). A campanha correta inteira de um estudo de caso, com
-cerca de 116 mil chamadas, levou de 2 a 5 s no solpbt e de 6 a 9 s no Foundry, com um worker.
+cerca de 116 mil chamadas, levou de 2 a 5 s no Boitatá e de 6 a 9 s no Foundry, com um worker.
 
 ## 6. Eficácia em achar defeitos
 
@@ -160,7 +160,7 @@ projeto. São quatro:
 Cada um tem a versão correta, variantes com um defeito conhecido cada e um contrato de teste com
 as propriedades. Os defeitos são aleatoriedade do bloco, reentrância no pagamento, overflow em
 `unchecked`, controle de acesso, allowance infinita, transferência para si mesmo, arredondamento a
-favor do usuário e o ataque de inflação do cofre. Com a semente do golden, o `solpbt` passa nas
+favor do usuário e o ataque de inflação do cofre. Com a semente do golden, o Boitatá passa nas
 quatro versões corretas e acha as 14 variantes. Os contraexemplos têm de 1 a 3 passos, e cada um,
 exportado, falha no EVM.
 
@@ -170,12 +170,12 @@ A F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)) rodou as quatro fe
 mesmas campanhas, nos quatro estudos, com as propriedades do
 [ADR 0035](decisoes/0035-propriedades-dos-estudos.md) e do
 [ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md). Um harness em Solidity, gerado da campanha
-do solpbt, refaz as mesmas implantações, as mesmas funções, o atacante gerado e as mesmas
+do Boitatá, refaz as mesmas implantações, as mesmas funções, o atacante gerado e as mesmas
 propriedades. O orçamento é de cerca de 116 mil chamadas, com um worker, em 10 sementes. É um
-alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o solpbt de 114 485 a
+alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o Boitatá de 114 485 a
 117 281, e o Medusa passa do limite e faz de 116 025 a 128 593 (ADR 0029).
 
-| | solpbt | Medusa | Echidna | Foundry |
+| | Boitatá | Medusa | Echidna | Foundry |
 |---|---|---|---|---|
 | Variantes achadas em pelo menos uma semente (de 14) | 14 | 14 | 13 | 14 |
 | Campanhas que acharam o defeito (14 variantes × 10 sementes) | 140 | 138 | 111 | 131 |
@@ -184,7 +184,7 @@ alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o sol
 | Mutantes mortos (de 332) | 102 | 104 | 85 | 101 |
 
 - **Onde cada uma falhou.**
-  - O solpbt achou as 14 variantes em todas as sementes.
+  - O Boitatá achou as 14 variantes em todas as sementes.
   - O Medusa achou a allowance infinita e o saque que arredonda a favor do usuário em 9 de 10.
   - O Foundry achou o cofre sem o deslocamento virtual em 7 de 10 e a reentrância e o overflow do
     BlackJack e a allowance infinita em 8.
@@ -192,24 +192,24 @@ alvo, não um número exato: o Echidna e o Foundry fazem 116 010 chamadas, o sol
     em 3, 4 e 7 de 10.
 - **Propriedades mais fortes.** A invariante de cobertura do BlackJack e a solvência que soma
   todos os depositantes do banco (ADR 0035) fizeram as quatro ferramentas acharem a reentrância
-  do banco e o overflow do BlackJack em todas as sementes. Antes, o solpbt os achava em 8 de 10
+  do banco e o overflow do BlackJack em todas as sementes. Antes, o Boitatá os achava em 8 de 10
   cada, e o Foundry não achava o overflow em nenhuma. Nas 11 variantes dos três estudos antigos, o
-  solpbt foi de 106 para 109, o Medusa de 103 para 107, o Foundry de 92 para 103 e o Echidna de 95
+  Boitatá foi de 106 para 109, o Medusa de 103 para 107, o Foundry de 92 para 103 e o Echidna de 95
   para 97.
-- **Gerador e checks-effects-interactions.** O gerador de inteiros do solpbt passou a sortear
+- **Gerador e checks-effects-interactions.** O gerador de inteiros do Boitatá passou a sortear
   também a ordem de grandeza, e o `Gambler` do BlackJack confere que a mesa zera o crédito antes
-  de pagar (ADR 0037). Com isso, o solpbt achou a reentrância do BlackJack nas 10 sementes (antes,
+  de pagar (ADR 0037). Com isso, o Boitatá achou a reentrância do BlackJack nas 10 sementes (antes,
   9) e matou o mutante que só quebra com um depósito da ordem de 10³⁵, que antes só o Foundry
   matava.
-- **Chamadas até a detecção.** O solpbt precisa de menos chamadas nos defeitos rasos, porque as
+- **Chamadas até a detecção.** O Boitatá precisa de menos chamadas nos defeitos rasos, porque as
   sequências começam curtas. No `BlackJackBlockRandom`, foram 156 contra 1 324 do Foundry. O
   Foundry, guiado por cobertura, precisa de menos em vários defeitos de vários passos. No
   `VaultOpenRedeem`, foram 953 contra 41 492.
 - **Tamanho do contraexemplo.** É o mesmo nas quatro ferramentas (1 a 3 passos), com diferenças de
   um passo em duas variantes do BlackJack.
 - **Mutantes.** As ferramentas mataram 108 dos 332 mutantes (33%) juntas. O Medusa matou 4 que
-  nenhuma outra matou, cada um na sua única execução, e o solpbt perdeu 6 que alguma outra matou.
-  Em outras 10 sementes, o solpbt mata três desses seis. Dos outros três, dois comparam endereços
+  nenhuma outra matou, cada um na sua única execução, e o Boitatá perdeu 6 que alguma outra matou.
+  Em outras 10 sementes, o Boitatá mata três desses seis. Dos outros três, dois comparam endereços
   com `>` no lugar de `!=` e dependem da ordem dos endereços, que muda entre as ferramentas, e um
   `reveal` com a fase negada é raro em todas: só o Medusa o matou nesta rodada, e nenhuma
   ferramenta na anterior.
@@ -222,16 +222,17 @@ propriedades funcionais.
 
 ## 7. Uso
 
-- **Sem configuração.** `solpbt test arquivo.sol` monta as campanhas pela convenção de
+- **Sem configuração.** `boitata test arquivo.sol` monta as campanhas pela convenção de
   implantação: os contratos de teste são as raízes, as dependências vêm pelo construtor, e cada
   implementação de uma interface ganha uma campanha. O atacante gerado procura reentrâncias sem
-  que o usuário escreva um. Tags NatSpec e o `solpbt.toml` cobrem os argumentos e o orçamento.
+  que o usuário escreva um. Tags NatSpec e o `boitata.toml` cobrem os argumentos e o orçamento.
 - **Contraexemplos reproduzíveis.** A semente reproduz a execução. O contraexemplo vira um teste
   Foundry que importa o arquivo do usuário e falha enquanto o defeito existir.
 - **CI.** Uma GitHub Action roda a CLI, escreve o resumo e envia os contraexemplos. Ela baixa o
   binário da release. A primeira release (`v0.1.0`) foi publicada em 1º de dezembro de 2026, e a
   `v0.2.0` traz a F13 (todo o MiniSol no núcleo). A `v0.2.1` melhora o gerador, varia os argumentos
-  de construtor entre as sequências e corrige os códigos de saída da CLI.
+  de construtor entre as sequências e corrige os códigos de saída da CLI. A `v0.3.0` troca o nome
+  da ferramenta, antes `solpbt`, para Boitatá ([ADR 0042](decisoes/0042-nome-boitata.md)).
 - **Haskell.** A EDSL recusa na compilação Haskell os programas que o type checker extraído
   recusaria: tipos, permissões, efeitos e escopo. A API dá invariantes sobre o estado inteiro e
   roteiros de preparo.
@@ -240,7 +241,7 @@ propriedades funcionais.
 ## 8. Limites e ameaças à validade
 
 - **O escopo é o MiniSol.** Herança, `import`, bibliotecas, `assembly`, `new` e `delegatecall`
-  ficam de fora. Um contrato real costuma usar algum deles, então o solpbt não roda a maior parte
+  ficam de fora. Um contrato real costuma usar algum deles, então o Boitatá não roda a maior parte
   do código publicado sem adaptação. Os estudos de caso foram escritos para o MiniSol. As outras ferramentas rodam o EVM e não têm esse limite.
 - **Os estudos são pequenos e foram escritos pelo autor.** Os defeitos plantados são conhecidos e
   as propriedades foram escritas sabendo deles. A comparação mede as ferramentas nesses
@@ -265,8 +266,8 @@ propriedades funcionais.
 
 A pergunta da monografia era se testes baseados em propriedades são eficazes para achar falhas
 em contratos Solidity. Nos estudos de caso, sim. Com as mesmas propriedades e cerca de 116 mil
-chamadas, o solpbt, o Medusa e o Foundry acharam os 14 defeitos plantados em alguma semente, e o
-Echidna, 13. A diferença está na frequência: o solpbt achou o defeito nas 140 campanhas, um
+chamadas, o Boitatá, o Medusa e o Foundry acharam os 14 defeitos plantados em alguma semente, e o
+Echidna, 13. A diferença está na frequência: o Boitatá achou o defeito nas 140 campanhas, um
 pouco mais que o Medusa (138, com até 11% mais chamadas) e mais que o Foundry (131) e o Echidna
 (111). Ele matou quase tantos mutantes quanto o Medusa (102 contra 104 de 332). Os
 contraexemplos ficaram do mesmo tamanho, e a campanha rodou mais rápido. O atacante gerado

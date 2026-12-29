@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Declarações de nível de arquivo e nomes qualificados: structs, enums, eventos e erros de arquivo e de interface; tipos D.T (também no próprio contrato), D.E.V, construtor D.S(...) posicional e nomeado, emit/revert/require com nome qualificado, type(D.E).max; structs e enums de outro contrato em chamadas externas.

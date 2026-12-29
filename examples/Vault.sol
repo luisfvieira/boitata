@@ -94,7 +94,7 @@ contract Attacker {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Vault.sol` implanta o cofre, o Saver e o
+/// Contrato de teste (F11b): `boitata test examples/Vault.sol` implanta o cofre, o Saver e o
 /// Attacker e confere os invariantes depois de cada passo.
 contract VaultTest {
     address constant A1 = address(uint160(0x10000));

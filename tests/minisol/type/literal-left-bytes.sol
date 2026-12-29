@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Built-in binary operator | cannot be applied to types int_const 1 and bytes1
 // minisol: reject type
 // Um literal à esquerda de um bytesM é um erro (bin, seção de operadores): o solc tipa a

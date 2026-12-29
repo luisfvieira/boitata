@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to type struct C.S storage pointer
 // minisol: reject type
 // delete em ponteiro de storage local.

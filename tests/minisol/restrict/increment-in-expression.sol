@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-ASSIGN-STMT
 // Incremento dentro de expressão (++a + a: 3 no legado, 4 no via-IR).

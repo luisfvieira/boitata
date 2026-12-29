@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Identifier already declared
 // minisol: reject type
 // Modificador e função com o mesmo nome.

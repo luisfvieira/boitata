@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-TUPLE-REF
 // Atribuição a partir de uma tupla com objetos em memória: o MiniSol só aceita componentes de tipo valor.

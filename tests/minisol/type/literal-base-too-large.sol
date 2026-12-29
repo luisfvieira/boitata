@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Literal too large
 // minisol: reject type
 // Literal deslocado por um não literal precisa caber em uint256 (a base).

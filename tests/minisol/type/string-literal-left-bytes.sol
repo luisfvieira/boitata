@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to types literal_string
 // minisol: reject type
 // Literal de string à esquerda de um bytesM, como os literais numéricos.

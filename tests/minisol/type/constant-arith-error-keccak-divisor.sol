@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Arithmetic error when computing constant value
 // minisol: reject type
 // keccak256 de expressões constantes é constante (ADR 0026): com ele no divisor, o solc avalia

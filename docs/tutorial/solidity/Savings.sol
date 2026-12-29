@@ -6,7 +6,7 @@ pragma solidity ^0.8.27;
 /// implementam ISavings, e o contrato de teste SavingsTest recebe o cofre pelo construtor. A CLI
 /// roda uma campanha para cada implementação:
 ///
-///   cd docs/tutorial/solidity && solpbt test
+///   cd docs/tutorial/solidity && boitata test
 
 interface ISavings {
     function deposit() external payable;
@@ -26,7 +26,7 @@ contract Savings {
     error NothingToWithdraw();
     error TransferFailed();
 
-    /// @custom:solpbt-args 1 days, 50
+    /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
         require(bps <= 10000, "taxa acima de 100%");
         lockTime = lock;
@@ -63,7 +63,7 @@ contract SavingsReentrant {
     error NothingToWithdraw();
     error TransferFailed();
 
-    /// @custom:solpbt-args 1 days, 50
+    /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
         require(bps <= 10000, "taxa acima de 100%");
         lockTime = lock;
@@ -100,7 +100,7 @@ contract SavingsUncheckedFee {
     error NothingToWithdraw();
     error TransferFailed();
 
-    /// @custom:solpbt-args 1 days, 50
+    /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
         require(bps <= 10000, "taxa acima de 100%");
         lockTime = lock;

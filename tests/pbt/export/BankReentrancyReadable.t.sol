@@ -3,7 +3,7 @@ pragma solidity ^0.8.27;
 
 import "../BankSolvency.sol";
 
-interface SolpbtVm {
+interface BoitataVm {
     function prank(address) external;
     function deal(address, uint256) external;
     function etch(address, bytes calldata) external;
@@ -12,7 +12,7 @@ interface SolpbtVm {
     function prevrandao(bytes32) external;
 }
 
-contract SolpbtAttacker {
+contract BoitataAttacker {
     VulnerableBank private immutable target;
     uint256 private armed;
     uint256 private armedValue;
@@ -62,9 +62,9 @@ contract SolpbtAttacker {
     }
 }
 
-/// Contraexemplo encontrado pelo solpbt (semente 1, sequência 102): invariante quebrado: BankSolvencyTest.invariant_solvent().
+/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 102): invariante quebrado: BankSolvencyTest.invariant_solvent().
 contract BankReentrancyReadable {
-    SolpbtVm private constant vm = SolpbtVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant solvencyTest = address(uint160(0xc0000002));
     address private constant attacker = address(uint160(0xc0000001));
     address private constant bank = address(uint160(0xc0000000));
@@ -81,8 +81,8 @@ contract BankReentrancyReadable {
         vm.deal(ator3, 1000000);
         // VulnerableBank()
         _deploy(ator1, bank, type(VulnerableBank).creationCode, 0);
-        // SolpbtAttacker(bank)
-        _deploy(ator1, attacker, bytes.concat(type(SolpbtAttacker).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
+        // BoitataAttacker(bank)
+        _deploy(ator1, attacker, bytes.concat(type(BoitataAttacker).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
         // BankSolvencyTest(bank)
         _deploy(ator1, solvencyTest, bytes.concat(type(BankSolvencyTest).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
     }
@@ -93,21 +93,21 @@ contract BankReentrancyReadable {
         // 1. ator1 → VulnerableBank(bank).deposit{value: 1}()  ⇒ ok
         vm.prank(ator1);
         (ok, ret) = bank.call{value: 1}(abi.encodeCall(VulnerableBank.deposit, ()));
-        // 2. ator1 → SolpbtAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
+        // 2. ator1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
         vm.prank(ator1);
-        (ok, ret) = attacker.call{value: 1}(abi.encodeCall(SolpbtAttacker.call_deposit, ()));
-        // 3. ator1 → SolpbtAttacker(attacker).arm_withdraw()  ⇒ ok
+        (ok, ret) = attacker.call{value: 1}(abi.encodeCall(BoitataAttacker.call_deposit, ()));
+        // 3. ator1 → BoitataAttacker(attacker).arm_withdraw()  ⇒ ok
         vm.prank(ator1);
-        (ok, ret) = attacker.call(abi.encodeCall(SolpbtAttacker.arm_withdraw, ()));
-        // 4. ator1 → SolpbtAttacker(attacker).call_withdraw()  ⇒ ok
+        (ok, ret) = attacker.call(abi.encodeCall(BoitataAttacker.arm_withdraw, ()));
+        // 4. ator1 → BoitataAttacker(attacker).call_withdraw()  ⇒ ok
         vm.prank(ator1);
-        (ok, ret) = attacker.call(abi.encodeCall(SolpbtAttacker.call_withdraw, ()));
-        (ok, ret) = address(this).call(abi.encodeCall(this.solpbtCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "solpbt: invariante quebrado: BankSolvencyTest.invariant_solvent()");
+        (ok, ret) = attacker.call(abi.encodeCall(BoitataAttacker.call_withdraw, ()));
+        (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
+        require(ok && abi.decode(ret, (bool)), "boitata: invariante quebrado: BankSolvencyTest.invariant_solvent()");
     }
 
     /// A propriedade violada no fim do contraexemplo (um revert também a viola).
-    function solpbtCheck() external returns (bool) {
+    function boitataCheck() external returns (bool) {
         vm.prank(ator1);
         return BankSolvencyTest(payable(solvencyTest)).invariant_solvent();
     }
@@ -116,7 +116,7 @@ contract BankReentrancyReadable {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "solpbt: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
         vm.etch(where, runtime);
     }
 }

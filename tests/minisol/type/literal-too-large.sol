@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to types int_const 2 and int_const 4000
 // minisol: reject type
 // Literal acima do limite do solc.

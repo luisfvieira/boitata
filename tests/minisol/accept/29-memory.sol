@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Memória (incremento 3b, ADR 0012): ler e escrever em memória numa função pure; e, numa

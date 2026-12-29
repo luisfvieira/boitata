@@ -15,7 +15,7 @@
 -- No modo estrito, cada passo também compara o resultado com o do
 -- interpretador (sucesso e dados de retorno ou de revert, codificados com
 -- "SolPbt.PBT.Abi") e os logs com os eventos que o interpretador emitiu; uma
--- diferença reverte com @SolpbtStepDiffers@ ou @SolpbtLogDiffers@. É o
+-- diferença reverte com @BoitataStepDiffers@ ou @BoitataLogDiffers@. É o
 -- modo usado para confirmar no EVM os contraexemplos dos testes
 -- (@tests/pbt@).
 --
@@ -60,7 +60,7 @@ data ExportConfig = ExportConfig
   }
 
 defaultExport :: ExportConfig
-defaultExport = ExportConfig InlineProgram "SolpbtCounterexample" False
+defaultExport = ExportConfig InlineProgram "BoitataCounterexample" False
 
 -- | O teste Foundry de um relatório 'Failed'. 'Left' se o relatório não é
 -- uma falha, se a campanha não tem roteiro ('fromSetup') ou se um valor não
@@ -78,7 +78,7 @@ exportFoundry cfg c0 r = case r of
         (final, checkBody) =
           finalCheck ctx (campaignInvariants c) (finalWorld c cx) observer (length steps) (cxFailure cx)
         comment =
-          [ "/// Contraexemplo encontrado pelo solpbt (semente " <> show seed <> ", sequência "
+          [ "/// Contraexemplo encontrado pelo Boitatá (semente " <> show seed <> ", sequência "
               <> show (cxRun cx) <> "): " <> renderFailure (cxFailure cx) <> "." ]
     body <- testContract cfg c s ctx "test_counterexample" steps final checkBody
     pure (fileText cfg s comment body)
@@ -103,7 +103,7 @@ exportReplay cfg0 c xs = do
         <> [ ind ("_balance(" <> addrExpr ctx a <> ", " <> show (etherBalance a wEnd) <> ");") | a <- accounts ]
       numbered = steps <> probes
       comment =
-        [ "/// Teste diferencial do solpbt: " <> show (length steps) <> " passos e "
+        [ "/// Teste diferencial do Boitatá: " <> show (length steps) <> " passos e "
             <> show (length probes) <> " leituras de getters, cada um com o resultado do interpretador." ]
   body <- testContract cfg c s ctx "test_replay" numbered balances Nothing
   pure (fileText cfg s comment body)
@@ -176,7 +176,7 @@ programText p = drop 2 (dropWhile (not . ("pragma" `isPrefixOf`)) ls) <> [""]
 
 vmInterface :: Bool -> [String]
 vmInterface strict =
-  [ "interface SolpbtVm {" ]
+  [ "interface BoitataVm {" ]
   <> [ "    struct Log { bytes32[] topics; bytes data; address emitter; }" | strict ]
   <> [ "    function prank(address) external;"
      , "    function deal(address, uint256) external;"
@@ -214,7 +214,7 @@ mkCtx cfg c s =
 
 -- | O contrato de teste: o roteiro no @setUp@ e, na função @testName@, os
 -- passos numerados seguidos das linhas finais; @checkBody@ é o corpo de
--- @solpbtCheck@, se houver.
+-- @boitataCheck@, se houver.
 testContract :: ExportConfig -> Campaign -> Setup -> Ctx -> String -> [(Step, Outcome, [Event])]
              -> [String] -> Maybe [String] -> Either String [String]
 testContract cfg c s ctx testName steps final checkBody = do
@@ -235,17 +235,17 @@ testContract cfg c s ctx testName steps final checkBody = do
         SetupSend {} -> True
         _ -> False
       constants =
-        [ "    SolpbtVm private constant vm = SolpbtVm(address(uint160(uint256(keccak256(\"hevm cheat code\")))));" ]
+        [ "    BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256(\"hevm cheat code\")))));" ]
         <> [ "    address private constant " <> n <> " = " <> solAddress a <> ";" | (a, n) <- names ]
   pure $
     [ "contract " <> exportName cfg <> " {" ]
     <> constants
     <> (if strict
           then [ ""
-               , "    error SolpbtStepDiffers(uint256 step, bool ok, bytes ret);"
-               , "    error SolpbtLogCountDiffers(uint256 step, uint256 count);"
-               , "    error SolpbtLogDiffers(uint256 step, uint256 index);"
-               , "    error SolpbtBalanceDiffers(address account, uint256 balance);" ]
+               , "    error BoitataStepDiffers(uint256 step, bool ok, bytes ret);"
+               , "    error BoitataLogCountDiffers(uint256 step, uint256 count);"
+               , "    error BoitataLogDiffers(uint256 step, uint256 index);"
+               , "    error BoitataBalanceDiffers(address account, uint256 balance);" ]
           else [])
     <> [ ""
        , "    function setUp() public {" ]
@@ -255,14 +255,14 @@ testContract cfg c s ctx testName steps final checkBody = do
        , ""
        , "    function " <> testName <> "() public {" ]
     <> (if usesOk || checkBody /= Nothing then ["        bool ok;", "        bytes memory ret;"] else [])
-    <> [ "        SolpbtVm.Log[] memory logs;" | usesLogs ]
+    <> [ "        BoitataVm.Log[] memory logs;" | usesLogs ]
     <> stepLines
     <> final
     <> [ "    }" ]
     <> maybe [] (\b ->
          [ ""
          , "    /// A propriedade violada no fim do contraexemplo (um revert também a viola)."
-         , "    function solpbtCheck() external returns (bool) " <> "{" ]
+         , "    function boitataCheck() external returns (bool) " <> "{" ]
          <> b
          <> [ "    }" ]) checkBody
     <> [ ""
@@ -270,26 +270,26 @@ testContract cfg c s ctx testName steps final checkBody = do
        , "        vm.etch(where, init);"
        , "        vm.prank(from);"
        , "        (bool ok, bytes memory runtime) = where.call{value: value}(\"\");"
-       , "        require(ok, \"solpbt: falha na implanta\\u00e7\\u00e3o\");"
+       , "        require(ok, \"boitata: falha na implanta\\u00e7\\u00e3o\");"
        , "        vm.etch(where, runtime);"
        , "    }" ]
     <> (if strict
           then [ ""
                , "    function _check(uint256 step, bool ok, bytes memory ret, bool wantOk, bytes memory want) private pure {"
-               , "        if (ok != wantOk || keccak256(ret) != keccak256(want)) revert SolpbtStepDiffers(step, ok, ret);"
+               , "        if (ok != wantOk || keccak256(ret) != keccak256(want)) revert BoitataStepDiffers(step, ok, ret);"
                , "    }"
                , ""
-               , "    function _logCount(uint256 step, SolpbtVm.Log[] memory logs, uint256 n) private pure {"
-               , "        if (logs.length != n) revert SolpbtLogCountDiffers(step, logs.length);"
+               , "    function _logCount(uint256 step, BoitataVm.Log[] memory logs, uint256 n) private pure {"
+               , "        if (logs.length != n) revert BoitataLogCountDiffers(step, logs.length);"
                , "    }"
                , ""
-               , "    function _log(uint256 step, uint256 k, SolpbtVm.Log memory l, address emitter, bytes32[] memory topics, bytes memory data) private pure {"
+               , "    function _log(uint256 step, uint256 k, BoitataVm.Log memory l, address emitter, bytes32[] memory topics, bytes memory data) private pure {"
                , "        if (l.emitter != emitter || keccak256(abi.encode(l.topics)) != keccak256(abi.encode(topics))"
-               , "            || keccak256(l.data) != keccak256(data)) revert SolpbtLogDiffers(step, k);"
+               , "            || keccak256(l.data) != keccak256(data)) revert BoitataLogDiffers(step, k);"
                , "    }"
                , ""
                , "    function _balance(address account, uint256 want) private view {"
-               , "        if (account.balance != want) revert SolpbtBalanceDiffers(account, account.balance);"
+               , "        if (account.balance != want) revert BoitataBalanceDiffers(account, account.balance);"
                , "    }" ]
                <> concatMap topicsHelper [1 .. 4]
           else [])
@@ -338,7 +338,7 @@ keywords = words
   \super supports switch this throw true try type typedef typeof unchecked unicode using var view \
   \virtual wei while block msg tx abi now vm ok ret setUp test_counterexample _deploy _check \
   \require assert selfdestruct keccak256 sha256 ripemd160 ecrecover addmod mulmod gasleft blockhash \
-  \int uint ether days hours minutes weeks years at layout transient solpbtCheck logs test_replay _log _logCount _balance _topics"
+  \int uint ether days hours minutes weeks years at layout transient boitataCheck logs test_replay _log _logCount _balance _topics"
 
 -- * Valores
 
@@ -420,11 +420,11 @@ setupStep ctx st = case st of
     dat <- callData ctx cn sig args
     Right [ ind ("vm.prank(" <> addrExpr ctx from <> ");")
           , ind ("(ok, ) = " <> addrExpr ctx to <> ".call" <> valueOpt v <> "(" <> dat <> ");")
-          , ind ("require(ok, " <> strLit ("solpbt: chamada do preparo: " <> f) <> ");") ]
+          , ind ("require(ok, " <> strLit ("boitata: chamada do preparo: " <> f) <> ");") ]
   SetupSend from to v ->
     Right [ ind ("vm.prank(" <> addrExpr ctx from <> ");")
           , ind ("(ok, ) = " <> addrExpr ctx to <> ".call" <> valueOpt v <> "(\"\");")
-          , ind "require(ok, \"solpbt: envio do preparo\");" ]
+          , ind "require(ok, \"boitata: envio do preparo\");" ]
   where
     valueNote 0 = ""
     valueNote v = " com " <> show v <> " wei"
@@ -504,9 +504,9 @@ hexLit [] = "\"\""
 hexLit bs = "hex\"" <> hexBytes bs <> "\""
 
 -- | A conferência final: a propriedade que o contraexemplo viola. Os
--- invariantes são conferidos por uma chamada a @solpbtCheck@ (um revert
+-- invariantes são conferidos por uma chamada a @boitataCheck@ (um revert
 -- também os viola, como numa função @invariant_*@); devolve as linhas do
--- teste e o corpo de @solpbtCheck@, se houver.
+-- teste e o corpo de @boitataCheck@, se houver.
 finalCheck :: Ctx -> [Invariant] -> World -> Address -> Int -> Failure -> ([String], Maybe [String])
 finalCheck ctx invs wFinal observer n f = case f of
   InvariantBroken name -> case find ((== name) . invariantName) invs of
@@ -522,19 +522,19 @@ finalCheck ctx invs wFinal observer n f = case f of
           then [ind (instanceExpr ctx cn a <> "." <> fn <> "();"), ind "return true;"]
           else [ind ("return " <> instanceExpr ctx cn a <> "." <> fn <> "();")]
   PropertyFalsified cn fn ->
-    ( [ ind ("require(!ok || abi.decode(ret, (bool)), " <> strLit ("solpbt: propriedade falsa: " <> cn <> "." <> fn) <> ");") ]
+    ( [ ind ("require(!ok || abi.decode(ret, (bool)), " <> strLit ("boitata: propriedade falsa: " <> cn <> "." <> fn) <> ");") ]
     , Nothing )
   PanicRaised code ->
     ( [ ind ("require(ok || keccak256(ret) != keccak256(abi.encodeWithSignature(\"Panic(uint256)\", uint256("
-             <> show code <> "))), " <> strLit ("solpbt: Panic(0x" <> showHex code "" <> ") no passo " <> show n) <> ");") ]
+             <> show code <> "))), " <> strLit ("boitata: Panic(0x" <> showHex code "" <> ") no passo " <> show n) <> ");") ]
     , Nothing )
   where
     returnsNothing cn fn = case findContract cn (ctxWorld ctx) of
       Just ct -> any (\sg -> entryName sg == fn && null (entryReturns sg)) (externalInterface ct)
       Nothing -> False
     viaCheck name body =
-      ( [ ind "(ok, ret) = address(this).call(abi.encodeCall(this.solpbtCheck, ()));"
-        , ind ("require(ok && abi.decode(ret, (bool)), " <> strLit ("solpbt: invariante quebrado: " <> name) <> ");") ]
+      ( [ ind "(ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));"
+        , ind ("require(ok && abi.decode(ret, (bool)), " <> strLit ("boitata: invariante quebrado: " <> name) <> ");") ]
       , Just body )
 
 ind :: String -> String

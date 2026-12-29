@@ -1,4 +1,4 @@
-# solpbt — contexto para o Claude Code
+# Boitatá — contexto para o Claude Code
 
 Ferramenta de testes baseados em propriedades (estilo QuickCheck) para contratos Solidity,
 baseada na monografia de L. F. L. A. Vieira (UFOP, 2018) e atualizada para o ecossistema atual.
@@ -8,6 +8,10 @@ A especificação do MiniSol (gramática, sintaxe abstrata, tipos, regras de tip
 `R-*`/`OUT-*` e, na Parte II, a semântica operacional) está em `docs/semantica/minisol.tex`; o
 corpus `tests/minisol/` é a referência de aceitação e rejeição, e `tests/semantica/` a dos fatos
 de execução.
+
+A ferramenta se chama Boitatá (comando `boitata`, sem acento) desde a versão 0.3.0; antes, `solpbt`
+(ADR 0042). Tudo o que o usuário da CLI vê usa o nome novo. Os pacotes `solpbt-*`, os módulos
+`SolPbt.*`, as variáveis `SOLPBT_*`, o harness dos experimentos e os ADRs antigos ficam com o antigo.
 
 ## Regras do projeto
 
@@ -94,25 +98,25 @@ de execução.
 - A CLI (`hs/solpbt-cli`, ADR 0025) monta as campanhas pela convenção de implantação
   (`SolPbt.PBT.Deploy`: contratos de teste como raízes, dependências pelo construtor, uma campanha
   por implementação de interface, argumentos de construtor gerados novos a cada sequência:
-  ADR 0040), com tags NatSpec `@custom:solpbt-*` e `solpbt.toml`. A saída
-  de `solpbt test examples tests/pbt --seed 1` é golden (`tests/cli/expected.txt`;
+  ADR 0040), com tags NatSpec `@custom:boitata-*` e `boitata.toml`. A saída
+  de `boitata test examples tests/pbt --seed 1` é golden (`tests/cli/expected.txt`;
   `SOLPBT_ACCEPT=1 cabal test solpbt-cli` o reescreve): uma mudança no motor, nos geradores ou na
   convenção exige revisar o golden. A GitHub Action (`action.yml`) baixa o binário da release
   (`release.yml`, numa tag `v*`) e confere o sha256 publicado nela; `action-download.yml` confere
   esse caminho depois de cada release. O job `cli` do CI usa a Action com o binário do job
   `haskell` e confere os contraexemplos exportados com `scripts/check-pbt-export.py --root tests/cli`.
 - Os estudos de caso (`case-studies/`, ADR 0028) são arquivos `.sol` que a CLI roda no
-  diretório, com o orçamento de `case-studies/solpbt.toml`: em cada arquivo, uma interface, a
+  diretório, com o orçamento de `case-studies/boitata.toml`: em cada arquivo, uma interface, a
   versão correta, variantes com um defeito cada (marcado `// BUG:`) e um contrato de teste. A
   saída com `--seed 10` é golden (`case-studies/expected.txt`; `SOLPBT_ACCEPT=1 cabal test
   solpbt-cli` o reescreve): as versões corretas passam e cada variante falha. O job `cli` do CI
   exporta os contraexemplos e os confere com `scripts/check-pbt-export.py --root case-studies`.
   Os exemplos têm contratos de teste com invariantes que valem para qualquer semente (o CI os
   roda com a semente da execução); os exemplos com bugs plantados ficam sem.
-- Os experimentos da F11c (`hs/solpbt-experiments`, `experiments/`, ADR 0029) comparam o solpbt
+- Os experimentos da F11c (`hs/solpbt-experiments`, `experiments/`, ADR 0029) comparam o Boitatá
   com Echidna, Medusa e Foundry: `solpbt-exp` gera, por campanha ou mutante, o programa impresso e
   um harness em Solidity (fora do MiniSol) com as mesmas implantações, funções e propriedades da
-  campanha do solpbt; `experiments/run.py` roda as ferramentas (instaladas por
+  campanha do Boitatá; `experiments/run.py` roda as ferramentas (instaladas por
   `scripts/setup-toolchain.sh experiments`) e escreve `experiments/RESULTADOS.md` a partir de
   `experiments/results/*.csv`. Não rodam no CI. Uma mudança no motor, nos geradores, na convenção
   ou no harness invalida os resultados: rode os experimentos de novo antes de citá-los.

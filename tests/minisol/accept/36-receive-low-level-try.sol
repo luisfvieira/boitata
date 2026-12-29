@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // receive, fallback, chamada de baixo nível e try no fragmento formalizado (ADR 0019): receive

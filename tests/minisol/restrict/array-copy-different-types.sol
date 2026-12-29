@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-ARRAY-COPY
 // Cópia de uint[3] memory para uint[] storage (tipos diferentes).

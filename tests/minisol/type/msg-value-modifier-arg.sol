@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error "msg.value" and "callvalue()" can only be used in payable public functions
 // minisol: reject type
 // msg.value como argumento de modificador numa função pública que não é payable.

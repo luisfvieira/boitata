@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Member "balance" not found
 // minisol: reject type
 // this.balance: o saldo é de address(this).

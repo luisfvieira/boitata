@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // keccak256(abi.encode(...)) e keccak256(abi.encodePacked(...)) com argumentos de tipo valor

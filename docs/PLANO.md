@@ -3,7 +3,9 @@
 Base: monografia "Uso de testes baseados em propriedades para verificação de contratos
 inteligentes da plataforma Ethereum" (L. F. L. A. Vieira, orient. R. G. Ribeiro, UFOP, fev/2018).
 O documento é a **Monografia I** (proposta); não existe versão final. Decisões que o texto
-não tomou estão registradas aqui.
+não tomou estão registradas aqui. A ferramenta se chama Boitatá (comando `boitata`) desde a versão
+0.3.0; antes, `solpbt`, nome que ficou nos pacotes e módulos internos
+([ADR 0042](decisoes/0042-nome-boitata.md)).
 
 **Motivação do trabalho original:** contratos inteligentes movimentam valores altos e são
 imutáveis depois de publicados, então erros precisam ser encontrados antes. Verificação formal
@@ -56,7 +58,7 @@ interpretador, um gerador de código Solidity e a integração com o QuickCheck.
 ### Estrutura do repositório
 
 ```
-solpbt/
+boitata/
   CLAUDE.md
   docs/            PLANO.md · RELATORIO.md (resultados) · tutorial/ (exemplo testado no CI)
                    semantica/ (LaTeX: minisol.tex) · decisoes/ (ADRs)
@@ -72,7 +74,7 @@ solpbt/
     solpbt-syntax/ AST não tipada, parser (megaparsec), pretty-printer (prettyprinter)
     solpbt-pbt/    geradores, runner stateful, shrinking, propriedades, relatórios, export Foundry
                    (versão mínima do M1: ADR 0008)
-    solpbt-cli/    executável `solpbt`: linha de comando, solpbt.toml e NatSpec (ADR 0025)
+    solpbt-cli/    executável `boitata`: linha de comando, boitata.toml e NatSpec (ADR 0025)
     solpbt-difftest/ teste diferencial (só CI): casos aleatórios → testes Foundry estritos
                    (ADR 0024)
     solpbt-experiments/ mutador e harness das outras ferramentas, executável `solpbt-exp` (ADR 0029)
@@ -286,11 +288,11 @@ dividendo, com um divisor constante) que a elaboração não avaliava. A regra f
 de milhares de casos não mostraram divergências. Os casos que dependem de pré-compilados ou do
 gás, que a especificação deixa fora do modelo, são listados à parte.
 
-**CLI (F10)** ([ADR 0025](decisoes/0025-f10-cli.md)): `solpbt test arquivo.sol` monta as campanhas
+**CLI (F10)** ([ADR 0025](decisoes/0025-f10-cli.md)): `boitata test arquivo.sol` monta as campanhas
 sem roteiro. Cada contrato de teste (com `invariant_*`/`property_*`) é uma raiz, e os contratos
 que ele observa chegam pelo construtor: um parâmetro de tipo contrato é uma instância dele, e um de
 tipo interface, cada contrato do arquivo que a implementa (uma campanha por escolha). Os demais
-argumentos vêm de tags NatSpec `@custom:solpbt-*`, do `solpbt.toml` ou são gerados a partir da
+argumentos vêm de tags NatSpec `@custom:boitata-*`, do `boitata.toml` ou são gerados a partir da
 semente. Invariantes sem retorno, como as do Foundry, também valem. Os contraexemplos são
 exportados como testes Foundry, que importam o arquivo testado quando ele está no mesmo projeto. A
 GitHub Action (`action.yml`) baixa o binário de uma release (`release.yml`) e escreve o resumo do
@@ -311,7 +313,7 @@ avalia `e` antes do lugar, como os dois geradores
 ([ADR 0027](decisoes/0027-atribuicao-composta.md)).
 
 **F11b: estudos de caso** ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): `case-studies/`
-tem três estudos que a CLI roda (`solpbt test` no diretório): o BlackJack escrito do zero
+tem três estudos que a CLI roda (`boitata test` no diretório): o BlackJack escrito do zero
 (regras essenciais, sorteio com *commit-reveal*, pagamentos em créditos), um ERC-20 sem os
 metadados em string e um banco com taxas. Cada arquivo tem uma interface, a versão correta,
 variantes com um defeito conhecido cada uma (aleatoriedade do bloco, reentrância, overflow em
@@ -320,13 +322,13 @@ roda uma campanha por implementação: as versões corretas passam e as variante
 contraexemplos de 1 a 3 passos conferidos no EVM nos dois geradores. Um quarto estudo, um cofre
 ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)), acrescenta o arredondamento e o ataque de
 inflação; com ele, são 14 variantes. O orçamento é de 10 000
-sequências (`case-studies/solpbt.toml`), na ordem do padrão do Echidna. Os exemplos ganharam
+sequências (`case-studies/boitata.toml`), na ordem do padrão do Echidna. Os exemplos ganharam
 contratos de teste com os seus invariantes, e a CLI os confere sem configuração.
 
 **F11c: mutantes e comparação** ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): o pacote
 `solpbt-experiments` gera os mutantes das versões corretas dos estudos (operadores sobre a forma
 concreta, filtrados pela elaboração extraída) e, para cada campanha, um harness em Solidity que faz
-Echidna, Medusa e Foundry rodarem a mesma campanha do solpbt: as mesmas implantações (com `prank`
+Echidna, Medusa e Foundry rodarem a mesma campanha do Boitatá: as mesmas implantações (com `prank`
 do primeiro ator), as mesmas funções, o atacante gerado e as mesmas propriedades. O driver
 `experiments/run.py` roda as quatro ferramentas com cerca de 116 mil chamadas cada (um alvo: o
 Medusa passa dele em até 11%) e escreve
@@ -336,15 +338,15 @@ fechou com elas, e o ADR 0029 registrou como fortalecê-las. A revisão veio no
 [ADR 0035](decisoes/0035-propriedades-dos-estudos.md): o BlackJack ganhou `invariant_covered`, que
 acha o `BlackJackUnchecked` sem esperar um natural, e o Bank expõe quem já depositou, para que
 `invariant_solvent` some o saldo de todos, o atacante gerado incluído. O
-[ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md) deu ao gerador de inteiros do solpbt um
+[ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md) deu ao gerador de inteiros do Boitatá um
 sorteio de ordem de grandeza (o número de bits, a partir de 2²¹, ou uma potência de 10) e ao
 `Gambler` do BlackJack a conferência de que a mesa zera o crédito antes de pagar. Na rodada com
-essas mudanças e os quatro estudos, o solpbt, o Medusa e o Foundry acharam as 14 variantes em
-alguma semente, e o Echidna, 13; nas 140 campanhas das variantes (10 sementes), o solpbt achou o
+essas mudanças e os quatro estudos, o Boitatá, o Medusa e o Foundry acharam as 14 variantes em
+alguma semente, e o Echidna, 13; nas 140 campanhas das variantes (10 sementes), o Boitatá achou o
 defeito em todas, o Medusa em 138, o Foundry em 131 e o Echidna em 111, sem falsos positivos nas
-versões corretas. Uma campanha correta inteira leva de 2 a 5 s no solpbt, de 6 a 9 s no
+versões corretas. Uma campanha correta inteira leva de 2 a 5 s no Boitatá, de 6 a 9 s no
 Foundry, de 33 a 87 s no Medusa e de 87 a 271 s no Echidna. Dos 332 mutantes, 108 (33%) morrem
-em alguma ferramenta: 104 no Medusa, 102 no solpbt, 101 no Foundry e 85 no Echidna. Os vivos
+em alguma ferramenta: 104 no Medusa, 102 no Boitatá, 101 no Foundry e 85 no Echidna. Os vivos
 mostram sobretudo o limite das propriedades dos estudos, que conferem solvência, conservação e
 cobertura, e não o comportamento funcional.
 
@@ -469,7 +471,7 @@ benchmark ficar abaixo de 5 000 tx/s. O M1 está concluído; a próxima fase é 
 | F7 Parser | `.sol` (MiniSol) → forma concreta → elaboração e type checker extraídos → Core; erros claros fora do escopo ([ADR 0022](decisoes/0022-f7-parser.md)) | Propriedade: parse ∘ pretty = id |
 | F8 Motor PBT | Geradores com viés de borda; sequências de tx com vários atores e contratos atacantes; ambiente variável; shrinking de sequências; `invariant_*` em Solidity e API Haskell; export do contraexemplo como teste Foundry. Versão mínima no M1 ([ADR 0008](decisoes/0008-motor-pbt-minimo.md)); completa: [ADR 0023](decisoes/0023-f8-motor-pbt.md); geração guiada por novidade, testada sem ganho: [ADR 0039](decisoes/0039-geracao-guiada-por-novidade.md) | Encontra bugs plantados em MyToken/Bank com contraexemplo mínimo |
 | F9 Teste diferencial (CI) | Gerador de programas MiniSol bem tipados; resultado do interpretador → teste Foundry → `forge test` ([ADR 0024](decisoes/0024-f9-teste-diferencial.md)) | N mil programas sem divergência (ou divergências documentadas) |
-| F10 CLI | `solpbt test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)); argumentos de construtor gerados novos a cada sequência ([ADR 0040](decisoes/0040-argumentos-de-construtor.md)) | Roda os exemplos sem configuração manual |
+| F10 CLI | `boitata test arquivo.sol`, arquivo de config, GitHub Action ([ADR 0025](decisoes/0025-f10-cli.md)); argumentos de construtor gerados novos a cada sequência ([ADR 0040](decisoes/0040-argumentos-de-construtor.md)) | Roda os exemplos sem configuração manual |
 | F11 Estudos de caso e experimentos | F11a: `keccak256` ([ADR 0026](decisoes/0026-f11a-keccak256.md)). F11b ([ADR 0028](decisoes/0028-f11b-estudos-de-caso.md)): BlackJack (correto com commit-reveal; variantes: aleatoriedade via timestamp/prevrandao, reentrância no pagamento, overflow em `unchecked`, controle de acesso); ERC-20; Bank; cofre ERC-4626 ([ADR 0036](decisoes/0036-estudo-erc4626.md)). F11c ([ADR 0029](decisoes/0029-f11c-mutacao-comparacao.md)): testes de mutação; comparação com Echidna/Foundry/Medusa (`experiments/RESULTADOS.md`); propriedades e gerador revistos ([ADR 0035](decisoes/0035-propriedades-dos-estudos.md), [ADR 0037](decisoes/0037-ordem-de-grandeza-e-cei.md)) | Tabela: mutantes mortos, tempo até falha, tamanho do contraexemplo |
 | F12 Documentação | README, tutorial (EDSL e `invariant_*`), semântica, relatório de resultados ([ADR 0030](decisoes/0030-f12-documentacao.md); `docs/tutorial/`, `docs/RELATORIO.md`) | Tutorial com exemplo e trechos conferidos no CI; relatório com os números medidos |
 | F13 MiniSol completo no núcleo | F13a: `string` ([ADR 0031](decisoes/0031-f13a-string.md)); F13b: tuplas ([ADR 0032](decisoes/0032-f13b-tuplas.md)); F13c: declarações de nível de arquivo ([ADR 0033](decisoes/0033-f13c-nivel-de-arquivo.md)); F13d: tamanho de array por constante ([ADR 0034](decisoes/0034-f13d-tamanhos-e-itens-pequenos.md)) | Os casos do corpus saem de `pendingCases`, com os teoremas sem `Admitted` e um exemplo confirmado no EVM por incremento |

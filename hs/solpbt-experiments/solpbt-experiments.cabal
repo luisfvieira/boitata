@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               solpbt-experiments
-version:            0.2.1.0
+version:            0.3.0.0
 synopsis:           Experimentos da F11c: mutantes e comparação com Echidna, Medusa e Foundry
 license:            Apache-2.0
 build-type:         Simple
@@ -10,7 +10,7 @@ common shared
   ghc-options:      -Wall
 
 -- Mutantes das versões corretas dos estudos de caso e o harness que faz
--- Echidna, Medusa e Foundry rodarem a mesma campanha que o solpbt (ADR 0029).
+-- Echidna, Medusa e Foundry rodarem a mesma campanha que o Boitatá (ADR 0029).
 -- experiments/run.py executa as ferramentas.
 library
   import:           shared

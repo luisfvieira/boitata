@@ -85,7 +85,7 @@ contract Attacker {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Bank.sol` confere o invariante da versão
+/// Contrato de teste (F11b): `boitata test examples/Bank.sol` confere o invariante da versão
 /// correta, com o atacante gerado pelo motor. As variantes com defeito estão em
 /// case-studies/Bank.sol e tests/pbt/BankSolvency.sol.
 contract BankTest {

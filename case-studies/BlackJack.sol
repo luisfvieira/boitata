@@ -6,7 +6,7 @@ pragma solidity ^0.8.27;
 /// cada uma, um defeito conhecido. O contrato de teste BlackJackTest recebe a mesa pelo
 /// construtor (interface IBlackJack), e a CLI roda uma campanha para cada implementação:
 ///
-///   solpbt test case-studies/BlackJack.sol
+///   boitata test case-studies/BlackJack.sol
 ///
 /// Regras (as essenciais do cassino): baralho infinito sorteado do hash, ás vale 1 ou 11,
 /// figuras valem 10; o jogador pede (hit) ou para (stand); a banca compra até 17 e para no 17

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "int_const 1" to "address payable"
 // minisol: reject type
 // payable(1): só o literal 0 converte.

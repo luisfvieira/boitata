@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Member "Gone" not found
 // minisol: reject type
 // Evento qualificado que a interface não declara.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Data location must be "memory" or "calldata"
 // minisol: reject type
 // Parâmetro storage em função pública.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.27;
 
 /// Laços `for` e `do`-`while` com `continue`, `break` e `return`, lidos pelo parser da F7

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-KECCAK-VALUE
 // keccak256 de uma string (ADR 0031): os argumentos de abi.encode e abi.encodePacked são tipos valor.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "enum C.E" to "int256"
 // minisol: reject type
 // Enum não converte para inteiro com sinal (diverge da documentação).

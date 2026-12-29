@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Uninitialized "constant" variable
 // minisol: reject type
 // Constante sem inicializador.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Defining empty structs is disallowed
 // minisol: reject type
 // Struct sem campos.

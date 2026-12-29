@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Type int256 is not implicitly convertible to expected type uint256
 // minisol: reject type
 // Índice de array com sinal.

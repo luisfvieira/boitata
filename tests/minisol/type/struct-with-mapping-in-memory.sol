@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error is only valid in storage because it contains a (nested) mapping
 // minisol: reject type
 // Struct com mapeamento em memory.

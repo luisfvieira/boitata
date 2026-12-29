@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Functions in interfaces must be declared external
 // minisol: reject type
 // Função pública em interface.

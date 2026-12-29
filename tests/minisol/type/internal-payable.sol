@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error "internal" and "private" functions cannot be payable
 // minisol: reject type
 // Função interna payable.

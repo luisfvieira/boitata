@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject OUT-BUILTIN
 // keccak256 de algo que não é abi.encode(...) nem abi.encodePacked(...) (ADR 0026).

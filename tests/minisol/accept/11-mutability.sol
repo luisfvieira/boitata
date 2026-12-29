@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // pure, view, payable e não payable; pure chamando função externa pure; escrita em memory dentro de pure.

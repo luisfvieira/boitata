@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error This modifier uses "msg.value" or "callvalue()" and thus the constructor has to be payable
 // minisol: reject type
 // Modificador que usa msg.value num construtor que não é payable.

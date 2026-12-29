@@ -1,6 +1,6 @@
-# Tutorial do solpbt
+# Tutorial do Boitatá
 
-O `solpbt` testa contratos Solidity com propriedades, no estilo do QuickCheck. Ele gera
+O `boitata` testa contratos Solidity com propriedades, no estilo do QuickCheck. Ele gera
 sequências de transações com vários atores, envios de ether, mudanças do relógio e um contrato
 atacante. Executa as sequências num interpretador com semântica formal, confere as
 propriedades depois de cada passo e reduz uma falha a um contraexemplo mínimo. O contraexemplo

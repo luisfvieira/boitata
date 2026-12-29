@@ -8,7 +8,7 @@
 -- (@payable@) e @withdraw@:
 --
 -- @
--- contract SolpbtAttacker {
+-- contract BoitataAttacker {
 --     Bank private immutable target;
 --     uint256 private armed;
 --     uint256 private armedValue;
@@ -43,12 +43,12 @@ import SolPbt.Core.Interp (Scontract (..), Sprogram, Sty (..), contractsOf)
 import SolPbt.Core.World
 import SolPbt.PBT.Call (EntryRole (..), entryRole)
 
--- | O nome do atacante gerado para o programa: @SolpbtAttacker@, ou com um
+-- | O nome do atacante gerado para o programa: @BoitataAttacker@, ou com um
 -- sufixo numérico se o programa já tem um contrato com esse nome.
 attackerName :: Sprogram -> String
-attackerName sp = case [n | n <- "SolpbtAttacker" : ["SolpbtAttacker" <> show i | i <- [2 :: Int ..]], n `notElem` names] of
+attackerName sp = case [n | n <- "BoitataAttacker" : ["BoitataAttacker" <> show i | i <- [2 :: Int ..]], n `notElem` names] of
   n : _ -> n
-  [] -> "SolpbtAttacker"
+  [] -> "BoitataAttacker"
   where
     names = [n | MkSContract n _ _ _ _ _ _ _ _ _ _ _ <- contractsOf sp]
 

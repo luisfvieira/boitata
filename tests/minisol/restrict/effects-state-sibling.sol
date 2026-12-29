@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-EFFECTS
 // Chamada com efeito e leitura de estado no mesmo grupo: n pode ser lido antes ou depois de f().

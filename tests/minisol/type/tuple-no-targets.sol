@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Expected primary expression
 // minisol: reject type
 // Uma desestruturação tem pelo menos um alvo.

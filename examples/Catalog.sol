@@ -58,7 +58,7 @@ contract Catalog {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Catalog.sol` move o catálogo pelo contrato
+/// Contrato de teste (F11b): `boitata test examples/Catalog.sol` move o catálogo pelo contrato
 /// de teste e confere os identificadores com asserts.
 contract CatalogTest {
     Catalog public immutable catalog;

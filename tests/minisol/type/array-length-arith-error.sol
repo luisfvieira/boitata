@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Arithmetic error when computing constant value
 // minisol: reject type
 // Resultado intermediário que não cabe no tipo da constante, no tamanho de um array.

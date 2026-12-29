@@ -1,4 +1,4 @@
-solpbt 0.2.1.0 · semente 1 · 2000 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
 
 Savings.sol
   OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 31% sem sucesso)
@@ -7,11 +7,11 @@ Savings.sol
           implantado: savingsTest = SavingsTest(s = savingsReentrant)
           invariante quebrado: SavingsTest.invariant_solvent()
           contraexemplo com 5 passos (semente 1, sequência 375 após 1230 passos, reduzida de 10 passos):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
+            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
             3. ator1 → SavingsReentrant(savingsReentrant).deposit{value: 1}()  ⇒ ok
             4. warp +86400 s  ⇒ ok
-            5. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw()  ⇒ ok
+            5. ator1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
   FALHOU  SavingsTest[ISavings=SavingsUncheckedFee]
           implantado: savingsUncheckedFee = SavingsUncheckedFee(lock = 86400, bps = 50)
           implantado: savingsTest = SavingsTest(s = savingsUncheckedFee)

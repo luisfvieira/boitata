@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Try can only be used with external function calls
 // minisol: reject type
 // try com chamada interna.

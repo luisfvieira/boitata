@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Arithmetic error when computing constant value
 // minisol: reject type
 // Na avaliação de uma divisão, um deslocamento que sai do tipo é um erro, embora em tempo de execução trunque.

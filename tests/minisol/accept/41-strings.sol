@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // string (F13a, ADR 0031): campos e arrays de string, chave string, string em memória, literal em

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Desestruturação (F13b): componente omitido no início, conversão dos retornos, retorno de tupla com conversão, chamada externa com vários retornos, ponteiro de storage, string e troca de locais.

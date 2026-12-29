@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Cannot set option "value" on a non-payable function type
 // minisol: reject type
 // Opção value em função não payable.

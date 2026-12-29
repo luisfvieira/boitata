@@ -181,7 +181,7 @@ savingsSetup variant = do
 ```
 
 - **Atacante.** `attackerFor` escreve o atacante a partir das funções do `Savings`, o mesmo
-  `SolpbtAttacker` que a linha de comando gera. `markGenerated` diz à exportação para imprimi-lo
+  `BoitataAttacker` que a linha de comando gera. `markGenerated` diz à exportação para imprimi-lo
   no teste.
 - **Roteiro.** `fund` dá 100 ether a cada ator, e `deployContract` implanta um contrato com os
   argumentos do construtor. `nameAddress` dá os nomes usados nos relatórios.
@@ -223,21 +223,21 @@ ghci> putStrLn (renderReport (checkWithSeed 1 defaultConfig { cfgRuns = 2000 } c
 ```
 
 ```text
-solpbt: FALHOU (semente 1, sequência 519)
+boitata: FALHOU (semente 1, sequência 519)
   invariante quebrado: o cofre cobre todos os saldos
   contraexemplo com 5 passos (a primeira sequência que falhou tinha 7 passos; 8 sequências reduzidas):
-    1. ator1 → SolpbtAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
+    1. ator1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
     2. warp +86400 s  ⇒ ok
     3. ator1 → Savings(savings).deposit{value: 1}()  ⇒ ok
-    4. ator1 → SolpbtAttacker(attacker).arm_withdraw()  ⇒ ok
-    5. ator1 → SolpbtAttacker(attacker).call_withdraw()  ⇒ ok
+    4. ator1 → BoitataAttacker(attacker).arm_withdraw()  ⇒ ok
+    5. ator1 → BoitataAttacker(attacker).call_withdraw()  ⇒ ok
 ```
 
 É a mesma reentrância da parte 1, achada agora pelo invariante Haskell. Na versão correta, a
 campanha passa:
 
 ```text
-solpbt: OK — 2000 sequências, 23378 passos (28% sem sucesso), semente 1
+boitata: OK — 2000 sequências, 23378 passos (28% sem sucesso), semente 1
 ```
 
 `Config` tem os mesmos campos que as opções da linha de comando: `cfgRuns`, `cfgMaxLength`,
@@ -257,7 +257,7 @@ savingsExport variant = do
 
 O teste da variante `Reentrant` termina conferindo a forma Solidity do invariante, com as
 chaves do mundo final: o primeiro ator e o atacante. Ele falha no `forge test` com
-`solpbt: invariante quebrado: o cofre cobre todos os saldos`. Com `defaultExport`, o programa vai
+`boitata: invariante quebrado: o cofre cobre todos os saldos`. Com `defaultExport`, o programa vai
 impresso no teste; `ImportFiles` o importa de arquivos. O modo estrito compara cada passo com o
 interpretador.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Types in storage containing (nested) mappings cannot be assigned to
 // minisol: reject type
 // Atribuição de struct com mapeamento.

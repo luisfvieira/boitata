@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Member "K" not found or not visible
 // minisol: reject type
 // Constante de outro contrato pelo nome qualificado: só tipos, eventos e erros são visíveis.

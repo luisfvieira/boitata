@@ -17,7 +17,7 @@ contract Adoption {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Adoption.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/Adoption.sol` confere o invariante depois de
 /// cada passo.
 contract AdoptionTest {
     Adoption public immutable adoption;

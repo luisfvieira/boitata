@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-SIMPLE-TARGET
 // m[k] = f() com f alterando k: a posição escrita depende da ordem.

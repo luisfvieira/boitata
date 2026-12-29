@@ -58,7 +58,7 @@ contract CoinFlip {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/CoinFlip.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/CoinFlip.sol` confere o invariante depois de
 /// cada passo.
 contract CoinFlipTest {
     CoinFlip public immutable game;

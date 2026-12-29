@@ -6,7 +6,7 @@ pragma solidity ^0.8.27;
 /// cada uma, um defeito conhecido. O contrato de teste BankTest recebe o banco pelo construtor
 /// (interface IBank), e a CLI roda uma campanha para cada implementação:
 ///
-///   solpbt test case-studies/Bank.sol
+///   boitata test case-studies/Bank.sol
 ///
 /// A reentrância fica com o atacante gerado pelo motor (ADR 0023), que reentra em withdraw a
 /// partir do receive; o teste não traz atacante escrito à mão.

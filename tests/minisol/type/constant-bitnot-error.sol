@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Arithmetic error when computing constant value
 // minisol: reject type
 // Na avaliação de uma divisão, ~ de um valor sem sinal é um erro (o solc calcula -z-1).

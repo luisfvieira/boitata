@@ -1,12 +1,12 @@
 -- | Os experimentos da F11c (ADR 0029): as campanhas dos estudos de caso e os
 -- mutantes das versões corretas, cada um num diretório que as quatro
--- ferramentas rodam (o solpbt pela CLI; Echidna, Medusa e Foundry pelo
+-- ferramentas rodam (o Boitatá pela CLI; Echidna, Medusa e Foundry pelo
 -- harness, "SolPbt.Experiments.Harness"). @experiments/run.py@ executa as
 -- ferramentas e junta os resultados.
 --
 -- Cada diretório tem:
 --
--- * @Program.sol@ e @solpbt.toml@: o programa da campanha impresso pelo
+-- * @Program.sol@ e @boitata.toml@: o programa da campanha impresso pelo
 --   pretty-printer (só as interfaces e os contratos implantados, então a CLI
 --   monta uma campanha só) e os argumentos de construtor configurados (o
 --   NatSpec não sobrevive à impressão);
@@ -62,7 +62,7 @@ data Prepared = Prepared
   , pFiles :: [(FilePath, String)] -- ^ arquivos do harness, relativos a tools/
   }
 
--- | Lê um arquivo com a configuração da CLI (o @solpbt.toml@ dado e o
+-- | Lê um arquivo com a configuração da CLI (o @boitata.toml@ dado e o
 -- NatSpec) e devolve o programa, a configuração de implantação e as
 -- campanhas da convenção.
 loadCampaigns :: Maybe FilePath -> FilePath -> IO (Either String (Sprogram, DeployConfig, [AutoCampaign]))
@@ -155,7 +155,7 @@ writePrepared root p = do
   let dir = root </> pDir p
   createDirectoryIfMissing True (dir </> "tools" </> "test")
   T.writeFile (dir </> "Program.sol") (renderProgram (pProgram p))
-  writeFile (dir </> "solpbt.toml") (tomlOf (pContracts p))
+  writeFile (dir </> "boitata.toml") (tomlOf (pContracts p))
   forM_ (pFiles p) $ \(f, txt) -> do
     createDirectoryIfMissing True (takeDirectory (dir </> "tools" </> f))
     writeFile (dir </> "tools" </> f) txt

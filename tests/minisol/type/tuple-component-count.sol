@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Different number of components on the left hand side (2) than on the right hand side (3)
 // minisol: reject type
 // O número de componentes dos dois lados é o mesmo.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Cannot perform packed encoding for a literal
 // minisol: reject type
 // Um literal (ou expressão literal) em abi.encodePacked não tem tipo (ADR 0026).

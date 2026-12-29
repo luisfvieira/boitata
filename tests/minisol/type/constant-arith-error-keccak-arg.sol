@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Arithmetic error when computing constant value
 // minisol: reject type
 // Com o dividendo constante, o solc avalia também as subexpressões do divisor, inclusive as

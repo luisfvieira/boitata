@@ -17,8 +17,8 @@
 \setlength{\emergencystretch}{3em}
 
 \title{MiniSol: sintaxe, tipos e semântica\\[0.3em]
-  \large Especificação do solpbt}
-\author{Projeto solpbt}
+  \large Especificação do Boitatá}
+\author{Projeto Boitatá}
 \date{Alvo: Solidity 0.8.39 \quad$\cdot$\quad versão de dezembro de 2026}
 
 \begin{document}
@@ -26,7 +26,7 @@
 
 \begin{abstract}
   \noindent O MiniSol é o subconjunto de Solidity~0.8.x executado pelo interpretador formal do
-  solpbt. Este documento define o léxico e a sintaxe concreta (o que o parser aceita), a sintaxe
+  Boitatá. Este documento define o léxico e a sintaxe concreta (o que o parser aceita), a sintaxe
   abstrata do núcleo (o que é formalizado em Rocq), os tipos, as conversões e as regras de
   tipagem, e as restrições estáticas que o MiniSol impõe além das do compilador. O princípio
   central é que o MiniSol é um subconjunto \emph{fiel}: todo programa aceito também é aceito
@@ -35,7 +35,7 @@
   externas, transações, revert atômico, ether e eventos. Cada fato de execução que ela usa é
   confirmado por um teste executável no EVM. As duas partes estão formalizadas em Rocq
   (\texttt{coq/}), com os teoremas da seção~\ref{sec:fidelidade} provados, e o interpretador
-  extraído dessa formalização é o que o solpbt executa.
+  extraído dessa formalização é o que o Boitatá executa.
 \end{abstract}
 
 \tableofcontents

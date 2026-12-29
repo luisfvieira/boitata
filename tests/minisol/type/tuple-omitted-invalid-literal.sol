@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Invalid rational number
 // minisol: reject type
 // Um componente omitido tem o tipo móvel, e um literal grande demais não tem.

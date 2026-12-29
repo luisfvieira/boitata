@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error already has a "Panic" catch clause
 // minisol: reject type
 // Duas cláusulas Panic.

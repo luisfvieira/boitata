@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Arrays em storage (push/pop/length) e em memory (new, fixos, aninhados, cópia de storage).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to types int8 and uint8
 // minisol: reject type
 // Sem tipo comum entre inteiros com e sem sinal.

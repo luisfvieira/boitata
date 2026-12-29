@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Alargamento implícito, tipo comum com literal (uint8 + 300 : uint16), conversões explícitas e limites.
