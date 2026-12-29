@@ -8,7 +8,9 @@
 -- Cada arquivo é lido pelo parser (F7) e as campanhas são montadas pela
 -- convenção de implantação ("SolPbt.PBT.Deploy"), com a configuração de
 -- @solpbt.toml@ e das tags NatSpec. Saída: 0 se tudo passou, 1 se uma
--- propriedade falhou, 2 se algo não pôde rodar (o 2 tem precedência).
+-- propriedade falhou, 2 se algo não pôde rodar (o 2 tem precedência),
+-- inclusive por uma opção inválida ou uma exceção inesperada. Entradas e saídas são em UTF-8,
+-- qualquer que seja o locale.
 module SolPbt.CLI
   ( main
   , runCli
@@ -16,6 +18,7 @@ module SolPbt.CLI
   , stdOut
   ) where
 
+import Control.Exception hiding (IOException)
 import Control.Monad (forM, forM_, unless, when)
 import Data.Char (isAlphaNum, isAscii)
 import Data.List (intercalate, isPrefixOf, isSuffixOf, sort, stripPrefix)
@@ -23,6 +26,10 @@ import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
 import Data.Version (showVersion)
+import GHC.IO.Encoding
+import GHC.IO.Encoding.Failure (CodingFailureMode (..))
+import GHC.IO.Encoding.UTF8 (mkUTF8)
+import GHC.IO.Exception (IOErrorType (..), IOException (..))
 import Options.Applicative hiding (Failure, Success, renderFailure)
 import qualified Options.Applicative as O
 import Paths_solpbt_cli (version)
@@ -37,7 +44,7 @@ import SolPbt.Syntax.NatSpec (natspecTags)
 import System.Directory
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath
-import System.IO (hPutStrLn, stderr)
+import System.IO (hFlush, hPutStrLn, hSetEncoding, stderr, stdout)
 import Test.QuickCheck (choose)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (newQCGen)
@@ -97,7 +104,7 @@ testOpts = TestOpts
 
 commandParser :: ParserInfo Command
 commandParser = info (hsubparser cmds <**> versionOpt <**> helper)
-  (fullDesc <> header ("solpbt " <> showVersion version <> " — testes baseados em propriedades para contratos MiniSol"))
+  (fullDesc <> failureCode 2 <> header ("solpbt " <> showVersion version <> " — testes baseados em propriedades para contratos MiniSol"))
   where
     cmds = command "test" (info (CmdTest <$> testOpts) (progDesc "roda as campanhas dos arquivos"))
         <> command "check" (info (CmdCheck <$> commonOpts) (progDesc "lê e confere os arquivos e lista as campanhas, sem rodá-las"))
@@ -116,9 +123,45 @@ stdOut = Out putStrLn (hPutStrLn stderr)
 
 main :: IO ()
 main = do
-  cmd <- customExecParser (prefs showHelpOnEmpty) commandParser
-  code <- runCommand stdOut cmd
+  code <- handle unexpected $ do
+    useUtf8
+    cmd <- customExecParser (prefs showHelpOnEmpty) commandParser
+    code <- runCommand stdOut cmd
+    -- um erro de escrita no fim também conta, mas não o de quem fechou o pipe
+    -- antes: as campanhas já terminaram, e o código é o delas
+    hFlush stdout `catch` \e -> unless (closedPipe e) (throwIO e)
+    pure code
   exitWith code
+
+-- | UTF-8 em qualquer locale. Vem antes de ler os argumentos: os nomes de
+-- arquivo (e o que se escreve deles) mantêm os bytes originais, mesmo os que
+-- não são UTF-8. O conteúdo lido dos arquivos precisa ser UTF-8.
+useUtf8 :: IO ()
+useUtf8 = do
+  let roundtrip = mkUTF8 RoundtripFailure
+  setFileSystemEncoding roundtrip
+  setLocaleEncoding utf8
+  hSetEncoding stdout roundtrip
+  hSetEncoding stderr roundtrip
+
+-- | Uma exceção inesperada é um erro (2): o padrão do GHC sairia com 1, o
+-- código de uma propriedade que falhou. A saída pedida (inclusive a do parser
+-- de opções) e a interrupção pelo usuário seguem como estão. Se quem lê stdout
+-- fecha o pipe no meio (@solpbt test | head@), as campanhas não terminaram: 2,
+-- sem mensagem.
+unexpected :: SomeException -> IO ExitCode
+unexpected e
+  | Just code <- fromException e :: Maybe ExitCode = throwIO code
+  | Just UserInterrupt <- fromException e = throwIO e
+  | Just io <- fromException e, closedPipe io = pure (ExitFailure 2)
+  | otherwise = do
+      -- se nem stderr aceitar a mensagem, o código de saída ainda é 2
+      _ <- try (hPutStrLn stderr ("erro: " <> displayException e)) :: IO (Either IOException ())
+      pure (ExitFailure 2)
+
+-- | Quem lia stdout fechou o pipe.
+closedPipe :: IOException -> Bool
+closedPipe e = ioe_type e == ResourceVanished && ioe_handle e == Just stdout
 
 -- | Roda a CLI com os argumentos dados.
 runCli :: Out -> [String] -> IO ExitCode

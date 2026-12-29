@@ -3,11 +3,15 @@
 -- | Testes da CLI (F10, ADR 0025).
 module Main (main) where
 
-import Control.Monad (forM_, unless)
+import Control.Exception (bracket)
+import Control.Monad (forM, forM_, unless)
+import qualified Data.ByteString as BS
 import Data.Either (isLeft)
 import Data.IORef
 import Data.List (isInfixOf, nub)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as T
+import GHC.IO.Encoding (setFileSystemEncoding, utf8)
 import SolPbt.CLI (Out (..), runCli)
 import SolPbt.CLI.Config
 import SolPbt.Core.Interp (Sprogram)
@@ -17,21 +21,27 @@ import SolPbt.PBT.Deploy
 import SolPbt.PBT.Literal
 import SolPbt.Syntax (parseProgram, renderDiagnostic)
 import SolPbt.Syntax.NatSpec
-import System.Directory (withCurrentDirectory)
-import System.Environment (lookupEnv)
+import System.Directory
+import System.Environment (getEnvironment, lookupEnv)
 import System.FilePath ((</>))
 import System.Exit (ExitCode (..))
+import System.IO (Handle, IOMode (..), hClose, openTempFile, withBinaryFile)
+import System.Process
 import Test.Tasty
 import Test.Tasty.HUnit
 
 main :: IO ()
-main = defaultMain $ testGroup "solpbt-cli"
-  [ goldenTests
-  , literalTests
-  , natspecTests
-  , configTests
-  , deployTests
-  ]
+main = do
+  -- os testes do executável criam arquivos com nomes acentuados
+  setFileSystemEncoding utf8
+  defaultMain $ testGroup "solpbt-cli"
+    [ goldenTests
+    , executableTests
+    , literalTests
+    , natspecTests
+    , configTests
+    , deployTests
+    ]
 
 -- * Golden: os exemplos e os casos de tests/pbt, sem configuração, e os estudos de caso
 
@@ -113,6 +123,117 @@ goldenTests = testGroup "golden"
       (code, _) <- cli ["test", "nao-existe.sol"]
       code @?= ExitFailure 2
   ]
+
+-- * O executável, com e sem locale UTF-8
+
+-- | Um diretório temporário novo, apagado no fim.
+withTempDir :: (FilePath -> IO a) -> IO a
+withTempDir = bracket create removePathForcibly
+  where
+    create = do
+      tmp <- getTemporaryDirectory
+      (path, h) <- openTempFile tmp "solpbt-test"
+      hClose h
+      removeFile path
+      createDirectory path
+      pure path
+
+-- | Roda o executável @solpbt@ no diretório, com o @LC_ALL@ dado, e devolve o
+-- código de saída e os bytes de stdout e stderr.
+solpbt :: String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString, BS.ByteString)
+solpbt locale dir args = withTempDir $ \logs -> do
+  let outFile = logs </> "stdout"
+  (code, err) <- withBinaryFile outFile WriteMode $ \o -> solpbtTo o locale dir args
+  out <- BS.readFile outFile
+  pure (code, out, err)
+
+-- | Como 'solpbt', com stdout no handle dado (que é fechado).
+solpbtTo :: Handle -> String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString)
+solpbtTo o locale dir args = withTempDir $ \logs -> do
+  env0 <- getEnvironment
+  let errFile = logs </> "stderr"
+  code <- withBinaryFile errFile WriteMode $ \e ->
+    withCreateProcess (proc "solpbt" args)
+      { cwd = Just dir
+      , env = Just (("LC_ALL", locale) : filter ((/= "LC_ALL") . fst) env0)
+      , std_out = UseHandle o
+      , std_err = UseHandle e
+      } $ \_ _ _ ph -> waitForProcess ph
+  (,) code <$> BS.readFile errFile
+
+-- | Como 'solpbt', com stdout num pipe que ninguém lê, já fechado.
+solpbtClosedPipe :: FilePath -> [String] -> IO (ExitCode, BS.ByteString)
+solpbtClosedPipe dir args = do
+  (r, w) <- createPipe
+  hClose r
+  solpbtTo w "C.UTF-8" dir args
+
+writeUtf8 :: FilePath -> [T.Text] -> IO ()
+writeUtf8 path = BS.writeFile path . T.encodeUtf8 . T.unlines
+
+executableTests :: TestTree
+executableTests = testGroup "executável"
+  [ testCase "com LC_ALL=C, a mesma saída e os mesmos arquivos do locale UTF-8" $ do
+      src <- BS.readFile "../../tests/pbt/Average.sol"
+      let run locale = withTempDir $ \dir -> do
+            BS.writeFile (dir </> "m\233dia.sol") (T.encodeUtf8 "// média\n" <> src)
+            writeUtf8 (dir </> "solpbt.toml")
+              [ "# configuração", "[contract.Ausente]", "skip = true" ]
+            r <- solpbt locale dir
+              ["test", ".", "--seed", "1", "--export", "export", "--summary", "resumo.md"]
+            summary <- readIfExists (dir </> "resumo.md")
+            exportDir <- doesDirectoryExist (dir </> "export")
+            names' <- if exportDir then listDirectory (dir </> "export") else pure []
+            exports <- forM names' $ \n -> (,) n <$> BS.readFile (dir </> "export" </> n)
+            pure (r, summary, exports)
+      expected@((code, _, err), summary, exports) <- run "C.UTF-8"
+      code @?= ExitFailure 1
+      assertBool "aviso em stderr" (not (BS.null err))
+      assertBool "resumo" (not (BS.null summary))
+      length exports @?= 1
+      actual <- run "C"
+      actual @?= expected
+  , testCase "uma exceção inesperada dá 2: resumo num diretório que não existe" $
+      withTempDir $ \dir -> do
+        writeUtf8 (dir </> "A.sol")
+          (header <> ["contract A { function f() external {} }"])
+        (code, _, err) <- solpbt "C" dir
+          ["test", "A.sol", "--runs", "1", "--summary", "nao-existe/resumo.md"]
+        code @?= ExitFailure 2
+        assertBool (show err) (not (BS.null err))
+  , testCase "uma exceção inesperada dá 2: arquivo que não é UTF-8" $
+      withTempDir $ \dir -> do
+        BS.writeFile (dir </> "A.sol") (BS.pack [0x2f, 0x2f, 0x20, 0xe9, 0x0a])
+        forM_ ["C", "C.UTF-8"] $ \locale -> do
+          (code, _, _) <- solpbt locale dir ["check", "A.sol"]
+          code @?= ExitFailure 2
+  , testCase "uma opção inválida dá 2, não o 1 de uma propriedade que falhou" $
+      withTempDir $ \dir -> do
+        forM_ [[], ["tset"], ["test", "--sed", "1"], ["test", "--runs", "abc"], ["check", "--nada"]] $ \args -> do
+          (code, _, err) <- solpbt "C" dir args
+          assertEqual (unwords args) (ExitFailure 2) code
+          assertBool (unwords args) (not (BS.null err))
+        forM_ [["--help"], ["--version"], ["test", "--help"]] $ \args -> do
+          (code, _, _) <- solpbt "C" dir args
+          assertEqual (unwords args) ExitSuccess code
+  , testCase "stdout fechado no fim: o código é o das campanhas, sem mensagem" $
+      withTempDir $ \dir -> do
+        writeUtf8 (dir </> "A.sol") passing
+        BS.readFile "../../tests/pbt/Average.sol" >>= BS.writeFile (dir </> "Average.sol")
+        solpbtClosedPipe dir ["test", "A.sol", "--runs", "1"] >>= (@?= (ExitSuccess, BS.empty))
+        solpbtClosedPipe dir ["test", "Average.sol", "--seed", "1"] >>= (@?= (ExitFailure 1, BS.empty))
+  , testCase "stdout fechado no meio: 2, sem mensagem" $
+      withTempDir $ \dir -> do
+        -- mais saída do que cabe no buffer de stdout
+        forM_ [1 .. 200 :: Int] $ \i ->
+          writeUtf8 (dir </> (replicate 100 'a' <> show i <> ".sol")) passing
+        solpbtClosedPipe dir ["check", "."] >>= (@?= (ExitFailure 2, BS.empty))
+  ]
+  where
+    passing = header <> ["contract A { function f() external {} }"]
+    readIfExists p = do
+      ok <- doesFileExist p
+      if ok then BS.readFile p else pure BS.empty
 
 -- * Sintaxe dos valores
 

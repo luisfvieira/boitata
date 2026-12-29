@@ -52,10 +52,13 @@ test-suite solpbt-cli-test
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Main.hs
+  build-tool-depends: solpbt-cli:solpbt
   build-depends:
     , base
+    , bytestring
     , directory
     , filepath
+    , process
     , solpbt-cli
     , solpbt-core
     , solpbt-pbt
