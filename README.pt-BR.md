@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.jpg" alt="Logo do Boitatá: uma cobra de fogo em volta do losango do Ethereum" width="240">
+</p>
+
 # Boitatá
 
 [English](README.md) · **Português**
