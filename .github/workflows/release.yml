@@ -1,15 +1,24 @@
-# Release do solpbt (F10, ADR 0025): numa tag v*, extrai o núcleo do Rocq, compila o
-# executável em linux x86_64 e o anexa à release da tag, de onde a GitHub Action
-# (action.yml) o baixa. O binário é compilado no Ubuntu 22.04 (glibc 2.35), para rodar
-# nos runners ubuntu-22.04 e ubuntu-24.04; ele usa a libgmp do sistema.
+# Release do solpbt (F10, ADR 0025 e ADR 0041): numa tag v*, extrai o núcleo do Rocq, compila o
+# executável em linux x86_64 e o anexa à release da tag, de onde a GitHub Action (action.yml) o
+# baixa. O binário é compilado num contêiner Ubuntu 22.04 (glibc 2.35), para rodar nele e em
+# sistemas mais novos; ele usa a libgmp do sistema. Num PR que muda a própria release, ou à mão
+# numa branch, faz tudo menos publicar.
+#
+# Os jobs rodam nos runners do GitHub ou, com a variável CI_RUNNER, nos auto-hospedados (ADR 0038).
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - ci/release/**
+      - scripts/build-release.sh
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # Versões fixadas: ver docs/decisoes/0001-toolchain.md
 env:
@@ -20,9 +29,10 @@ env:
 jobs:
   extract:
     name: Rocq (extração)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
+      - run: echo "RUNNER_IDS=$(id -u):$(id -g)" >> "$GITHUB_ENV"
       - uses: coq-community/docker-coq-action@v1
         with:
           custom_image: ${{ env.ROCQ_IMAGE }}
@@ -30,7 +40,7 @@ jobs:
             set -euxo pipefail
             sudo chown -R "$(id -u):$(id -g)" .
             make -C coq -j"$(nproc)"
-            sudo chown -R 1001:116 .
+            sudo chown -R ${{ env.RUNNER_IDS }} .
       - uses: actions/upload-artifact@v7
         with:
           name: extracted
@@ -40,39 +50,20 @@ jobs:
   build:
     name: solpbt (linux x86_64)
     needs: extract
-    runs-on: ubuntu-22.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: extracted
           path: hs/solpbt-core/extracted
-      - uses: haskell-actions/setup@v2
-        id: setup
-        with:
-          ghc-version: ${{ env.GHC_VERSION }}
-          cabal-version: ${{ env.CABAL_VERSION }}
-      - uses: actions/cache@v6
-        with:
-          path: ${{ steps.setup.outputs.cabal-store }}
-          key: release-cabal-${{ runner.os }}-ghc-${{ env.GHC_VERSION }}-${{ hashFiles('cabal.project', 'hs/*/*.cabal') }}
-          restore-keys: release-cabal-${{ runner.os }}-ghc-${{ env.GHC_VERSION }}-
-      - run: cabal update
-      - run: cabal build exe:solpbt
-      - name: Empacotar
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cp "$(cabal list-bin exe:solpbt)" dist/solpbt
-          strip dist/solpbt
-          dist/solpbt --version
-          tar -czf solpbt-linux-x86_64.tar.gz -C dist solpbt
-          sha256sum solpbt-linux-x86_64.tar.gz > solpbt-linux-x86_64.tar.gz.sha256
+      - name: Compilar e empacotar
+        run: scripts/build-release.sh
       # Confere o binário empacotado com a própria ação, nos casos de tests/pbt.
       - id: smoke
         uses: ./
         with:
-          binary: dist/solpbt
+          binary: dist-release/solpbt
           paths: tests/pbt
           args: --seed 1
           export-dir: ""
@@ -81,12 +72,32 @@ jobs:
         env:
           CODE: ${{ steps.smoke.outputs.exit-code }}
         run: test "$CODE" = "1"
-      - name: Publicar na release
-        env:
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist-release/solpbt-linux-x86_64.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    name: Publicar na release
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          cd release
+          sha256sum --check solpbt-linux-x86_64.tar.gz.sha256
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" solpbt-linux-x86_64.tar.gz solpbt-linux-x86_64.tar.gz.sha256 --clobber
           else
@@ -97,7 +108,7 @@ jobs:
   # Confere a release publicada pelo caminho de download da Action (sha256 incluído).
   download:
     name: Action (download da release)
-    needs: build
+    needs: publish
     uses: ./.github/workflows/action-download.yml
     with:
       version: ${{ github.ref_name }}
