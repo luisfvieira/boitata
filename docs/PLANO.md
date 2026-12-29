@@ -492,6 +492,10 @@ verdade. O workspace em nuvem do claude.ai não alcança Hackage, opam, o cache 
 binários do `solc`. Este plano fica no projeto "Solidity-Ethereum-Mono1" do claude.ai e em
 `docs/PLANO.md` no repositório.
 
+O CI roda nos runners do GitHub ou, com a variável do repositório `CI_RUNNER`, em runners
+auto-hospedados num servidor Ubuntu preparado por `scripts/setup-ci-runner.sh`
+([ADR 0038](decisoes/0038-ci-auto-hospedado.md)).
+
 ## 8. Trabalho futuro
 
 Backend EVM (via hevm) para contratos fora do MiniSol; herança; bibliotecas; assembly inline;

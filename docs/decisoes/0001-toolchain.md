@@ -28,7 +28,8 @@ versão estável mais recente que fosse compatível com o QuickChick.
 ## Consequências
 
 - Todas as versões estão fixadas em um só lugar no CI (`env` do workflow) e no script de setup.
-  Para atualizar, troque nos dois e registre aqui.
+  Para atualizar, troque nos dois e registre aqui. O GHC e o cabal também estão em
+  `scripts/setup-ci-runner.sh` (ADR 0038).
 - Código Coq antigo (`From Coq Require`) precisa ser adaptado para `From Stdlib`.
 - O solc não é instalado à parte: ele vem do `svm` do Foundry, que é o mesmo que o teste
   diferencial (F9) vai usar.

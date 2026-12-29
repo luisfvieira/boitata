@@ -1,13 +1,18 @@
 name: CI
 
+# Um push numa branch só roda o CI pelo PR, para não rodar tudo duas vezes (ADR 0038).
 on:
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Os jobs rodam nos runners do GitHub ou, com a variável do repositório CI_RUNNER (por exemplo,
+# "self-hosted"), nos runners auto-hospedados de scripts/setup-ci-runner.sh (ADR 0038).
+#
 # Versões fixadas: ver docs/decisoes/0001-toolchain.md
 env:
   ROCQ_IMAGE: rocq/rocq-prover:9.1
@@ -18,7 +23,7 @@ env:
 jobs:
   coq:
     name: Rocq (provas, QuickChick, extração)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -29,6 +34,10 @@ jobs:
             echo "::error::Admitted/admit não são permitidos na main"
             exit 1
           fi
+
+      # O dono dos arquivos fora do contêiner: o usuário do runner, que muda entre os runners do
+      # GitHub e os auto-hospedados.
+      - run: echo "RUNNER_IDS=$(id -u):$(id -g)" >> "$GITHUB_ENV"
 
       - uses: coq-community/docker-coq-action@v1
         with:
@@ -41,7 +50,7 @@ jobs:
             make -C coq -j"$(nproc)"
             make -C coq qc
             # devolve os arquivos ao usuário do runner
-            sudo chown -R 1001:116 .
+            sudo chown -R ${{ env.RUNNER_IDS }} .
 
       - uses: actions/upload-artifact@v7
         with:
@@ -52,7 +61,7 @@ jobs:
   haskell:
     name: Haskell (build e testes)
     needs: coq
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -113,7 +122,7 @@ jobs:
 
   solidity:
     name: Solidity (fumaça, corpus, exemplos e fatos de execução)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: foundry-rs/foundry-toolchain@v1
@@ -137,7 +146,7 @@ jobs:
   pretty:
     name: Pretty-printer (solc e exemplos impressos no EVM)
     needs: haskell
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -157,7 +166,7 @@ jobs:
   difftest:
     name: Teste diferencial (interpretador × solc + EVM)
     needs: haskell
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -177,7 +186,7 @@ jobs:
   cli:
     name: CLI e GitHub Action (exemplos e contraexemplos no EVM)
     needs: haskell
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -261,7 +270,7 @@ jobs:
 
   docs:
     name: Especificação (LaTeX)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: xu-cheng/latex-action@v3
