@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Literal is larger than the type
 // minisol: reject type
 // Um literal de string só converte para um bytesM em que cabe.

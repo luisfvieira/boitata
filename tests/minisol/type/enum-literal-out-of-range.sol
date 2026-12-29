@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "int_const 5" to "enum C.E"
 // minisol: reject type
 // Literal fora do intervalo do enum.

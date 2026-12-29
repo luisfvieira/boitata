@@ -94,7 +94,7 @@ contract Ledger {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Ledger.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/Ledger.sol` confere o invariante depois de
 /// cada passo.
 contract LedgerTest {
     Ledger public immutable ledger;

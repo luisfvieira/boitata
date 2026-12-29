@@ -94,7 +94,7 @@ cliIn dir args = withCurrentDirectory dir $ do
 
 cliTests :: TestTree
 cliTests = testGroup "exemplo Solidity (01-solidity.md)"
-  [ testCase "solpbt test em docs/tutorial/solidity --seed 1 (expected.txt)" $ do
+  [ testCase "boitata test em docs/tutorial/solidity --seed 1 (expected.txt)" $ do
       (code, ls) <- cliIn (tutorial </> "solidity") ["test", "--seed", "1"]
       let out = unlines ls
           path = tutorial </> "solidity/expected.txt"
@@ -168,7 +168,7 @@ snippetTests = testGroup "trechos dos textos"
   [ testCase "01-solidity.md: Solidity, TOML e saída da CLI" $ do
       let dir = tutorial </> "solidity"
       sol <- readFile (dir </> "Savings.sol")
-      toml <- readFile (dir </> "solpbt.toml")
+      toml <- readFile (dir </> "boitata.toml")
       out <- readFile (dir </> "expected.txt")
       n1 <- snippetsOf doc "solidity" sol
       n2 <- snippetsOf doc "toml" toml

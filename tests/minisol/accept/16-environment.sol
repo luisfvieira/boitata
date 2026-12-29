@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // msg.sender, msg.value (em payable e em função interna), block.*, this e unidades de tempo.

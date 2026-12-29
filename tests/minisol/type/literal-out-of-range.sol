@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "int_const 256" to "uint8"
 // minisol: reject type
 // Conversão explícita de literal que não cabe.

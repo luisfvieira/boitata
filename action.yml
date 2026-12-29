@@ -1,15 +1,15 @@
-# GitHub Action do solpbt (F10, ADR 0025): roda `solpbt test` nos arquivos MiniSol do
+# GitHub Action do Boitatá (F10, ADR 0025): roda `boitata test` nos arquivos MiniSol do
 # repositório, escreve o resumo da execução e envia os contraexemplos exportados como
 # testes Foundry.
 #
-#   - uses: luisfvieira/solidity-pbt@v0.2.1
+#   - uses: luisfvieira/boitata@v0.3.0
 #     with:
-#       paths: src/MyToken.sol test/solpbt
+#       paths: src/MyToken.sol test/boitata
 #
 # O binário vem da release com a versão da ação (linux x86_64; os runners Ubuntu do GitHub
 # já têm a libgmp) e é conferido com o sha256 publicado na release. Com `binary`, usa um
 # binário local (o CI deste repositório faz isso).
-name: solpbt
+name: Boitatá
 description: Testes baseados em propriedades (invariant_* e property_*) para contratos MiniSol
 branding:
   icon: check-circle
@@ -17,21 +17,21 @@ branding:
 
 inputs:
   paths:
-    description: Arquivos .sol ou diretórios, separados por espaços (padrão; files do solpbt.toml)
+    description: Arquivos .sol ou diretórios, separados por espaços (padrão; files do boitata.toml)
     required: false
     default: ""
   config:
-    description: Arquivo de configuração (padrão; solpbt.toml no diretório de trabalho ou acima)
+    description: Arquivo de configuração (padrão; boitata.toml no diretório de trabalho ou acima)
     required: false
     default: ""
   args:
-    description: Opções extras de `solpbt test`, separadas por espaços (por exemplo, --runs 2000 --seed 1)
+    description: Opções extras de `boitata test`, separadas por espaços (por exemplo, --runs 2000 --seed 1)
     required: false
     default: ""
   export-dir:
     description: Diretório dos contraexemplos exportados como testes Foundry (vazio desliga)
     required: false
-    default: solpbt-counterexamples
+    default: boitata-counterexamples
   upload-artifact:
     description: Enviar os contraexemplos exportados como artefato quando houver falhas
     required: false
@@ -41,21 +41,21 @@ inputs:
     required: false
     default: "true"
   version:
-    description: Release do solpbt a baixar (padrão; a versão da ação)
+    description: Release do Boitatá a baixar (padrão; a versão da ação)
     required: false
     default: ""
   binary:
-    description: Caminho de um binário solpbt já disponível (não baixa a release)
+    description: Caminho de um binário boitata já disponível (não baixa a release)
     required: false
     default: ""
   working-directory:
-    description: Diretório onde o solpbt roda
+    description: Diretório onde o Boitatá roda
     required: false
     default: "."
 
 outputs:
   exit-code:
-    description: "Código de saída do solpbt: 0 passou, 1 uma propriedade falhou, 2 erro"
+    description: "Código de saída do Boitatá: 0 passou, 1 uma propriedade falhou, 2 erro"
     value: ${{ steps.run.outputs.exit-code }}
   summary:
     description: Caminho do resumo em Markdown
@@ -64,7 +64,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Instalar o solpbt
+    - name: Instalar o Boitatá
       id: install
       shell: bash
       env:
@@ -81,19 +81,19 @@ runs:
           chmod +x "$bin"
         else
           if [ "$RUNNER_OS_NAME" != "Linux" ] || [ "$RUNNER_ARCH_NAME" != "X64" ]; then
-            echo "::error::a release do solpbt só tem binário para linux x86_64"
+            echo "::error::a release do Boitatá só tem binário para linux x86_64"
             exit 2
           fi
           version="${INPUT_VERSION:-$ACTION_REF}"
           if [ -z "$version" ]; then
-            echo "::error::sem versão: use a ação com uma tag (uses: ...@v0.2.1) ou dê version ou binary"
+            echo "::error::sem versão: use a ação com uma tag (uses: ...@v0.3.0) ou dê version ou binary"
             exit 2
           fi
-          repo="${ACTION_REPOSITORY:-luisfvieira/solidity-pbt}"
-          dir="$RUNNER_TEMP/solpbt-$version"
+          repo="${ACTION_REPOSITORY:-luisfvieira/boitata}"
+          dir="$RUNNER_TEMP/boitata-$version"
           mkdir -p "$dir"
           base="https://github.com/$repo/releases/download/$version"
-          asset=solpbt-linux-x86_64.tar.gz
+          asset=boitata-linux-x86_64.tar.gz
           # O .sha256 é publicado junto com o binário pelo release.yml; o binário só é
           # extraído depois de conferido.
           for f in "$asset" "$asset.sha256"; do
@@ -107,34 +107,34 @@ runs:
             exit 2
           fi
           tar -xzf "$dir/$asset" -C "$dir"
-          bin="$dir/solpbt"
+          bin="$dir/boitata"
         fi
         "$bin" --version
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
 
-    - name: Rodar solpbt test
+    - name: Rodar boitata test
       id: run
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        SOLPBT: ${{ steps.install.outputs.bin }}
+        BOITATA: ${{ steps.install.outputs.bin }}
         INPUT_PATHS: ${{ inputs.paths }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_ARGS: ${{ inputs.args }}
         INPUT_EXPORT_DIR: ${{ inputs.export-dir }}
       run: |
         set -uo pipefail
-        summary="$RUNNER_TEMP/solpbt-summary.md"
+        summary="$RUNNER_TEMP/boitata-summary.md"
         args=(test --summary "$summary")
         [ -n "$INPUT_CONFIG" ] && args+=(--config "$INPUT_CONFIG")
         [ -n "$INPUT_EXPORT_DIR" ] && args+=(--export "$INPUT_EXPORT_DIR")
         read -r -a extra <<< "$INPUT_ARGS"
         read -r -a paths <<< "$INPUT_PATHS"
         args+=("${extra[@]}" "${paths[@]}")
-        # O GitHub roda `bash -eo pipefail`: sem o `||`, a saída 1 do solpbt encerraria o passo
+        # O GitHub roda `bash -eo pipefail`: sem o `||`, a saída 1 do Boitatá encerraria o passo
         # aqui, sem as saídas, sem o artefato e sem o passo Resultado (fail-on-counterexample).
         code=0
-        "$SOLPBT" "${args[@]}" || code=$?
+        "$BOITATA" "${args[@]}" || code=$?
         [ -f "$summary" ] && cat "$summary" >> "$GITHUB_STEP_SUMMARY"
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         echo "summary=$summary" >> "$GITHUB_OUTPUT"
@@ -148,7 +148,7 @@ runs:
       if: steps.run.outputs.exported == 'true' && inputs.upload-artifact == 'true'
       uses: actions/upload-artifact@v7
       with:
-        name: solpbt-counterexamples
+        name: boitata-counterexamples
         path: ${{ inputs.working-directory }}/${{ inputs.export-dir }}
 
     - name: Resultado
@@ -158,13 +158,13 @@ runs:
         FAIL_ON_CX: ${{ inputs.fail-on-counterexample }}
       run: |
         if [ "$CODE" = "2" ]; then
-          echo "::error::solpbt: um arquivo ou campanha não pôde rodar (saída 2)"
+          echo "::error::boitata: um arquivo ou campanha não pôde rodar (saída 2)"
           exit 2
         fi
         if [ "$CODE" = "1" ]; then
           if [ "$FAIL_ON_CX" = "true" ]; then
-            echo "::error::solpbt: uma propriedade falhou; o contraexemplo está no resumo"
+            echo "::error::boitata: uma propriedade falhou; o contraexemplo está no resumo"
             exit 1
           fi
-          echo "::warning::solpbt: uma propriedade falhou; o contraexemplo está no resumo"
+          echo "::warning::boitata: uma propriedade falhou; o contraexemplo está no resumo"
         fi

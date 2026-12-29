@@ -1,4 +1,4 @@
-solpbt 0.2.1.0 · semente 10 · 10000 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · semente 10 · 10000 sequências de até 30 passos por campanha
 
 BlackJack.sol
   OK      BlackJackTest[IBlackJack=BlackJack]  (10000 sequências, 116193 passos, 42% sem sucesso)
@@ -16,7 +16,7 @@ BlackJack.sol
           chamada terminou em revert Panic(0x1): assert falhou
           contraexemplo com 2 passos (semente 10, sequência 4497 após 31468 passos, reduzida de 21 passos):
             1. ator1 → BlackJackTest(blackJackTest).round{value: 3}(2, 7, 33, true)  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_Gambler_cashOut(false)  ⇒ revert Panic(0x1): assert falhou
+            2. ator1 → BoitataAttacker(boitataAttacker).call_Gambler_cashOut(false)  ⇒ revert Panic(0x1): assert falhou
   FALHOU  BlackJackTest[IBlackJack=BlackJackUnchecked]
           implantado: blackJackUnchecked = BlackJackUnchecked()
           implantado: gambler = Gambler(g = blackJackUnchecked)
@@ -46,8 +46,8 @@ ERC20.sol
           implantado: tokenTest = TokenTest(t = tokenUnchecked)
           invariante quebrado: TokenTest.invariant_supply()
           contraexemplo com 2 passos (semente 10, sequência 3467 após 19156 passos, reduzida de 12 passos):
-            1. ator2 → TokenUnchecked(tokenUnchecked).approve(solpbtAttacker, 1)  ⇒ ok (true)
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_transferFrom(ator2, ator1, 1)  ⇒ ok
+            1. ator2 → TokenUnchecked(tokenUnchecked).approve(boitataAttacker, 1)  ⇒ ok (true)
+            2. ator1 → BoitataAttacker(boitataAttacker).call_transferFrom(ator2, ator1, 1)  ⇒ ok
   FALHOU  TokenTest[IERC20=TokenInfiniteAllowance]
           implantado: tokenInfiniteAllowance = TokenInfiniteAllowance(initialSupply = 1000000)
           implantado: tokenTest = TokenTest(t = tokenInfiniteAllowance)
@@ -69,15 +69,15 @@ Bank.sol
           implantado: bankTest = BankTest(b = bankReentrant)
           invariante quebrado: BankTest.invariant_solvent()
           contraexemplo com 3 passos (semente 10, sequência 1107 após 2267 passos, reduzida de 4 passos):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw(1)  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
-            3. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw(0)  ⇒ ok
+            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw(1)  ⇒ ok
+            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. ator1 → BoitataAttacker(boitataAttacker).call_withdraw(0)  ⇒ ok
   FALHOU  BankTest[IBank=BankUnchecked]
           implantado: bankUnchecked = BankUnchecked()
           implantado: bankTest = BankTest(b = bankUnchecked)
           invariante quebrado: BankTest.invariant_solvent()
           contraexemplo com 2 passos (semente 10, sequência 390 após 423 passos, reduzida de 2 passos):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            1. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
             2. ator1 → BankUnchecked(bankUnchecked).withdraw(1)  ⇒ ok
   FALHOU  BankTest[IBank=BankOpenFees]
           implantado: bankOpenFees = BankOpenFees()
@@ -112,7 +112,7 @@ ERC4626.sol
           implantado: vaultTest = VaultTest(v = vaultOpenRedeem, a = asset, d = depositor)
           chamada terminou em revert Panic(0x1): assert falhou
           contraexemplo com 2 passos (semente 10, sequência 5063 após 39576 passos, reduzida de 29 passos):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).call_Depositor_deposit(1)  ⇒ ok
+            1. ator1 → BoitataAttacker(boitataAttacker).call_Depositor_deposit(1)  ⇒ ok
             2. ator1 → VaultTest(vaultTest).redeemWithoutAllowance(depositor, 1)  ⇒ revert Panic(0x1): assert falhou
 
 resumo: 4 passaram, 14 falharam, 0 com erro (4 arquivos)

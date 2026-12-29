@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error This modifier uses "msg.value"
 // minisol: reject type
 // Modificador que usa msg.value aplicado a função pública não payable.

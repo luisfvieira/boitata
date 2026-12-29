@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error No visibility specified
 // minisol: reject type
 // Função sem visibilidade.

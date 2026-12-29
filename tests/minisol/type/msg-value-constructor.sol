@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error can only be used in payable constructors
 // minisol: reject type
 // msg.value em construtor não payable.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error rational_const 5 / 2
 // minisol: reject type
 // Expressão literal com valor não inteiro.

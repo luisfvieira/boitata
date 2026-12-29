@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Literais: unidades, frações com unidade, notação científica, separadores, hexadecimais e expressões literais exatas.

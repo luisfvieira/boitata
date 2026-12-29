@@ -98,7 +98,7 @@ contract ValueTypes {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/ValueTypes.sol` chama cada property_* com
+/// Contrato de teste (F11b): `boitata test examples/ValueTypes.sol` chama cada property_* com
 /// argumentos gerados (um revert descarta o caso).
 contract ValueTypesTest {
     ValueTypes public immutable vt;

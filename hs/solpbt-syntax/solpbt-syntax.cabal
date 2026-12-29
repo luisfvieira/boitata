@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               solpbt-syntax
-version:            0.2.1.0
+version:            0.3.0.0
 synopsis:           Pretty-printer (F6, ADR 0021) e parser (F7, ADR 0022) da forma concreta do MiniSol
 license:            Apache-2.0
 build-type:         Simple

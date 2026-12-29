@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-TUPLE-REF
 // Atribuição a partir de uma tupla com structs em storage: as gravações são da direita para a esquerda e leem a origem na gravação (Tuples: test_tupleStorageRightToLeft).

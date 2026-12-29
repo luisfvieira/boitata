@@ -293,7 +293,7 @@ buildCampaign cfg info planIx choices order = do
               markGenerated atkName
               let addrOf c = [depAddress d | d <- ds, depContract d == c]
               x <- deployContract deployer atkName (map address (concatMap addrOf atkTargets))
-              nameAddress x "solpbtAttacker"
+              nameAddress x "boitataAttacker"
               pure (Just x)
           pure (ds, a)
   ((deployed, atkAddr), s) <- build 0 Nothing

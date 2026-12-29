@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error More than 3 indexed arguments for event
 // minisol: reject type
 // Evento com quatro parâmetros indexed.

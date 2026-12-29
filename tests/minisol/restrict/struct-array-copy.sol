@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: legacy-error Copying of type struct C.P memory[] memory to storage is not supported in legacy
 // minisol: reject R-STRUCT-ARRAY-COPY
 // Cópia de array de structs de memory para storage: só o gerador via-IR implementa.

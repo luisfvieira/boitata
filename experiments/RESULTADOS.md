@@ -6,12 +6,12 @@ Gerado por `experiments/run.py report` a partir de `experiments/results/*.csv`. 
 ## Estudos de caso
 
 Cada célula: sementes (de 10) em que a ferramenta achou a falha, mediana do tempo de fuzzing
-até a detecção (s), mediana das chamadas até a detecção (só o solpbt e o Foundry as informam
+até a detecção (s), mediana das chamadas até a detecção (só o Boitatá e o Foundry as informam
 com exatidão) e mediana do tamanho do contraexemplo reduzido (passos). Nas versões corretas,
 a célula traz as execuções sem falha e a mediana do tempo da campanha inteira (cerca de 116
 mil chamadas).
 
-| Campanha | solpbt | echidna | medusa | foundry |
+| Campanha | boitata | echidna | medusa | foundry |
 |---|---|---|---|---|
 | `BankTest[IBank=Bank]` | 10/10 ok · 1.8 s | 10/10 ok · 86.9 s | 10/10 ok · 33.1 s | 10/10 ok · 6.2 s |
 | `BankTest[IBank=BankOpenFees]` | 10/10 · 0.01 s · 10 ch · 1 p | 10/10 · 0.03 s · — ch · 1 p | 10/10 · 0.01 s · — ch · 1 p | 10/10 · 0.00 s · 14 ch · 1 p |
@@ -38,7 +38,7 @@ Mutantes mortos (a campanha da versão correta falha) sobre os mutantes executad
 por ferramenta, com uma semente. "Alguma" conta os mortos por pelo menos uma ferramenta;
 "só ela" conta os que só aquela ferramenta matou.
 
-| Estudo | Mutantes | solpbt | echidna | medusa | foundry | Alguma |
+| Estudo | Mutantes | boitata | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|---|
 | Bank | 56 | 16/56 (29%) · só ela: 0 | 16/56 (29%) · só ela: 0 | 16/56 (29%) · só ela: 0 | 14/56 (25%) · só ela: 0 | 16 (29%) |
 | ERC20 | 76 | 30/76 (39%) · só ela: 0 | 23/76 (30%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30/76 (39%) · só ela: 0 | 30 (39%) |
@@ -50,14 +50,14 @@ Tempo mediano por mutante (s), mortos e vivos:
 
 | Ferramenta | Mortos | Vivos |
 |---|---|---|
-| solpbt | 0.03 | 3.2 |
+| boitata | 0.03 | 3.2 |
 | echidna | 0.29 | 118 |
 | medusa | 0.20 | 42.1 |
 | foundry | 0.01 | 6.2 |
 
 Por operador (mortos por alguma ferramenta / total):
 
-| Operador | solpbt | echidna | medusa | foundry | Alguma |
+| Operador | boitata | echidna | medusa | foundry | Alguma |
 |---|---|---|---|---|---|
 | AOR | 48/126 | 40/126 | 50/126 | 48/126 | 51/126 |
 | LIT | 9/39 | 8/39 | 8/39 | 9/39 | 9/39 |

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error is not implicitly convertible to expected type
 // minisol: reject type
 // Os retornos só convertem implicitamente para os tipos declarados.

@@ -79,7 +79,7 @@ contract Registry {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Registry.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/Registry.sol` confere o invariante depois de
 /// cada passo.
 contract RegistryTest {
     Registry public immutable registry;

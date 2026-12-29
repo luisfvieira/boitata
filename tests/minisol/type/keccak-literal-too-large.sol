@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Invalid rational number
 // minisol: reject type
 // Um literal em abi.encode recebe o tipo móvel, que não existe a partir de 2^256 (ADR 0026).

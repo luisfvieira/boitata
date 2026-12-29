@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // As formas de literal que a EDSL produz (F5, ADR 0020): um literal com o tipo explícito ao lado

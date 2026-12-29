@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Exponentiation power is not allowed to be a signed integer type
 // minisol: reject type
 // Expoente com sinal.

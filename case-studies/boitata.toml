@@ -1,4 +1,4 @@
-# Estudos de caso da F11b (ADR 0028). Rode no diretório: `solpbt test`.
+# Estudos de caso da F11b (ADR 0028). Rode no diretório: `boitata test`.
 #
 # O orçamento é maior que o padrão da CLI (500 sequências): o BlackJack precisa de uma rodada
 # completa (abrir, entrar e revelar) antes de qualquer defeito. 10 000 sequências de até 30

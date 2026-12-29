@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to types contract I and contract J
 // minisol: reject type
 // Comparação entre tipos de contrato distintos.

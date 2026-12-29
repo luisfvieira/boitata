@@ -1,7 +1,7 @@
 {-# LANGUAGE LambdaCase #-}
 
 -- | Os valores escritos à mão na configuração da CLI e nas tags NatSpec
--- @\@custom:solpbt-*@ (F10, ADR 0025): argumentos do construtor, quantias de
+-- @\@custom:boitata-*@ (F10, ADR 0025): argumentos do construtor, quantias de
 -- ether, endereços e o dicionário dos geradores.
 --
 -- A sintaxe:

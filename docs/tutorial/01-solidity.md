@@ -1,16 +1,16 @@
 # Parte 1 — Propriedades em Solidity
 
 Nesta parte, você escreve propriedades em Solidity para um contrato e as testa com a linha de
-comando `solpbt`. Não é preciso saber Haskell. O exemplo é um cofre de poupança com depósitos
+comando `boitata`. Não é preciso saber Haskell. O exemplo é um cofre de poupança com depósitos
 travados por um prazo e uma taxa no saque. Há a versão correta e duas variantes com defeito:
 uma reentrância e um overflow em `unchecked`. Os arquivos estão em
 [`solidity/`](solidity/): o contrato e o teste em [`Savings.sol`](solidity/Savings.sol), a
-configuração em [`solpbt.toml`](solidity/solpbt.toml) e a saída esperada em
+configuração em [`boitata.toml`](solidity/boitata.toml) e a saída esperada em
 [`expected.txt`](solidity/expected.txt).
 
 ## 1. Preparação
 
-O `solpbt` é compilado a partir do código-fonte. A toolchain é descrita no
+O `boitata` é compilado a partir do código-fonte. A toolchain é descrita no
 [README](../../README.pt-BR.md#toolchain), e o interpretador vem do Rocq, que precisa ser extraído
 antes da compilação Haskell:
 
@@ -18,11 +18,11 @@ antes da compilação Haskell:
 scripts/setup-toolchain.sh          # GHC, cabal, Rocq e Foundry no $HOME (uma vez)
 eval $(opam env --switch=solpbt)
 make -C coq                         # provas e extração do interpretador
-cabal build solpbt
-alias solpbt="$(cabal list-bin solpbt)"
+cabal build boitata
+alias boitata="$(cabal list-bin boitata)"
 ```
 
-O `solpbt` executa os contratos no interpretador do MiniSol, o subconjunto de Solidity 0.8.x com
+O `boitata` executa os contratos no interpretador do MiniSol, o subconjunto de Solidity 0.8.x com
 semântica formal ([especificação](../semantica/minisol.tex)). O MiniSol cobre o dia a dia de
 um contrato: tipos valor, `mapping`, arrays, structs, enums, modificadores, eventos, erros
 customizados, ether, chamadas externas, `try`/`catch` e `keccak256`. Ficam de fora herança,
@@ -58,7 +58,7 @@ contract Savings {
     error NothingToWithdraw();
     error TransferFailed();
 
-    /// @custom:solpbt-args 1 days, 50
+    /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
         require(bps <= 10000, "taxa acima de 100%");
         lockTime = lock;
@@ -116,7 +116,7 @@ contract SavingsUncheckedFee {
 ## 3. O contrato de teste
 
 Um contrato com funções `invariant_*` ou `property_*` é um contrato de teste. Cada um é a raiz
-de uma campanha: o `solpbt` o implanta junto com o que o construtor dele pede, gera sequências
+de uma campanha: o `boitata` o implanta junto com o que o construtor dele pede, gera sequências
 de transações contra os contratos implantados e confere as propriedades.
 
 ```solidity
@@ -153,7 +153,7 @@ contract SavingsTest {
 **Como os contratos são implantados.** O MiniSol não cria contratos a partir de contratos, então
 o teste recebe pelo construtor o que observa. Um parâmetro de tipo contrato recebe uma
 instância desse contrato. Um parâmetro de tipo interface recebe um contrato do arquivo que tem
-todas as funções dela. Aqui, `ISavings` tem três implementações, e o `solpbt` roda uma campanha
+todas as funções dela. Aqui, `ISavings` tem três implementações, e o `boitata` roda uma campanha
 para cada uma: `SavingsTest[ISavings=Savings]`, `SavingsTest[ISavings=SavingsReentrant]` e
 `SavingsTest[ISavings=SavingsUncheckedFee]`. Assim, o mesmo teste serve para a versão correta e
 para as variantes, sem configuração.
@@ -181,39 +181,39 @@ são conferidos.
 
 **Os nomes valem.** As funções `invariant_*` e `property_*` não são chamadas como as demais.
 Declaradas de outro jeito, com parâmetros num invariante, sem `view` ou com outro retorno, elas
-tornam a campanha inválida, e o `solpbt` diz por quê.
+tornam a campanha inválida, e o `boitata` diz por quê.
 
 ## 4. Argumentos do construtor
 
-O construtor do cofre recebe o prazo e a taxa. A tag NatSpec `@custom:solpbt-args` dá os valores,
+O construtor do cofre recebe o prazo e a taxa. A tag NatSpec `@custom:boitata-args` dá os valores,
 na mesma ordem dos parâmetros:
 
 ```solidity
-    /// @custom:solpbt-args 1 days, 50
+    /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
 ```
 
 Os valores aceitam unidades (`1 days`, `2 ether`, `5 gwei`), hexadecimal, `_` entre dígitos,
 notação científica (`1e18`), `true`/`false`, `actor1`/`actor2`/`actor3`, o nome de um contrato
 implantado (o endereço dele), `[...]` para arrays e `(...)` para structs. Um `_` no lugar de um
-valor deixa a escolha para o `solpbt`. Outras tags:
-- `@custom:solpbt-value <quantia>` no construtor envia ether na implantação, se ele for
+valor deixa a escolha para o `boitata`. Outras tags:
+- `@custom:boitata-value <quantia>` no construtor envia ether na implantação, se ele for
   `payable`;
-- `@custom:solpbt-skip` no contrato o deixa de fora.
+- `@custom:boitata-skip` no contrato o deixa de fora.
 
-O solc só aceita tags próprias com o prefixo `custom:`. O `solpbt` avisa de uma tag desconhecida
+O solc só aceita tags próprias com o prefixo `custom:`. O `boitata` avisa de uma tag desconhecida
 ou fora do lugar.
 
 Sem a tag, um parâmetro que não é contrato nem interface recebe um valor gerado da semente. Os
 inteiros gerados são pequenos e positivos, porque parâmetros de construtor costumam ser
-configuração. Se a implantação reverte, o `solpbt` gera de novo, até 20 vezes. Cada sequência da
+configuração. Se a implantação reverte, o `boitata` gera de novo, até 20 vezes. Cada sequência da
 campanha parte de uma implantação com valores próprios, então as propriedades precisam valer para
 quaisquer argumentos que o construtor aceite. No relatório, os valores gerados aparecem marcados com
 `*`, já reduzidos com o contraexemplo.
 
 ## 5. A configuração
 
-O arquivo `solpbt.toml` é procurado no diretório atual e nos de cima. O do exemplo diz quais
+O arquivo `boitata.toml` é procurado no diretório atual e nos de cima. O do exemplo diz quais
 arquivos testar e aumenta o número de sequências:
 
 ```toml
@@ -229,7 +229,7 @@ foi achada nas 100 primeiras sementes.
 
 Uma opção da linha de comando vence a do arquivo, que vence a tag NatSpec. As opções principais:
 
-| `solpbt.toml` (`[test]`) | Linha de comando | Padrão | O que faz |
+| `boitata.toml` (`[test]`) | Linha de comando | Padrão | O que faz |
 |---|---|---|---|
 | `runs` | `--runs N` | 500 | Sequências por campanha |
 | `max-length` | `--max-length N` | 30 | Passos por sequência, no máximo |
@@ -251,11 +251,11 @@ bits.
 
 ## 6. Rodando
 
-No diretório do exemplo, `solpbt check` lê o arquivo e lista as campanhas, com as implantações,
-sem rodá-las. `solpbt test` as roda:
+No diretório do exemplo, `boitata check` lê o arquivo e lista as campanhas, com as implantações,
+sem rodá-las. `boitata test` as roda:
 
 ```text
-solpbt 0.2.1.0 · semente 1 · 2000 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
 
 Savings.sol
   OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 31% sem sucesso)
@@ -264,18 +264,18 @@ Savings.sol
           implantado: savingsTest = SavingsTest(s = savingsReentrant)
           invariante quebrado: SavingsTest.invariant_solvent()
           contraexemplo com 5 passos (semente 1, sequência 375 após 1230 passos, reduzida de 10 passos):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
+            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
+            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
             3. ator1 → SavingsReentrant(savingsReentrant).deposit{value: 1}()  ⇒ ok
             4. warp +86400 s  ⇒ ok
-            5. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw()  ⇒ ok
+            5. ator1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
 ```
 
 A versão correta passou. "Sem sucesso" é a fração de passos que reverteram, como um saque antes
 do prazo. Uma fração alta demais indica que as sequências quase não avançam o estado.
 
 **O atacante gerado.** A reentrância foi achada por um contrato que o teste não declara. A partir
-da interface dos contratos implantados, o `solpbt` escreve o `SolpbtAttacker`, um ator com
+da interface dos contratos implantados, o `boitata` escreve o `BoitataAttacker`, um ator com
 código:
 - `call_f(...)` chama `f` no alvo, repassando o ether recebido;
 - `arm_f(...)` guarda uma chamada a `f` para depois;
@@ -287,7 +287,7 @@ deposita 1 wei. O relógio avança um dia, e o atacante saca. Ao receber o pagam
 em `withdraw`, e o saldo dele ainda não foi zerado. O cofre paga 2 wei, mas devia só 1 ao
 atacante. O primeiro ator fica sem cobertura, e `invariant_solvent` quebra.
 
-**Redução.** O `solpbt` reduz a sequência que falhou até um contraexemplo mínimo: menos passos,
+**Redução.** O `boitata` reduz a sequência que falhou até um contraexemplo mínimo: menos passos,
 valores menores, atores e passos mais simples. Esta tinha 10 passos e ficou com 5, e cada passo
 restante é necessário. A linha do contraexemplo diz onde a falha apareceu: na sequência 375,
 depois de 1230 passos executados.
@@ -319,10 +319,10 @@ Num projeto Foundry (com `foundry.toml`), o teste importa o arquivo testado. Ass
 enquanto o defeito existir e serve de teste de regressão:
 
 ```sh
-solpbt test --export test
+boitata test --export test
 forge test
-#   [FAIL: solpbt: invariante quebrado: SavingsTest.invariant_solvent()] test_counterexample()
-#   [FAIL: solpbt: propriedade falsa: SavingsTest.property_feeMonotonic] test_counterexample()
+#   [FAIL: boitata: invariante quebrado: SavingsTest.invariant_solvent()] test_counterexample()
+#   [FAIL: boitata: propriedade falsa: SavingsTest.property_feeMonotonic] test_counterexample()
 ```
 
 O teste não depende do forge-std. O `setUp` implanta os contratos nos mesmos endereços que o
@@ -336,18 +336,18 @@ gerado vai impresso no teste.
 
 ## 8. No CI
 
-A GitHub Action do repositório roda `solpbt test`, escreve um resumo no job e envia os
+A GitHub Action do repositório roda `boitata test`, escreve um resumo no job e envia os
 contraexemplos exportados como artefato:
 
 ```yaml
-- uses: luisfvieira/solidity-pbt@v0.2.1
+- uses: luisfvieira/boitata@v0.3.0
   with:
     paths: src/Savings.sol
     args: --runs 2000
 ```
 
 A Action baixa o binário da release com a versão dela (linux x86_64). A release mais recente é a
-`v0.2.1`. Com `binary:`, ela usa um binário compilado no próprio workflow, como faz o CI deste
+`v0.3.0`. Com `binary:`, ela usa um binário compilado no próprio workflow, como faz o CI deste
 repositório (`.github/workflows/ci.yml`, job `cli`). As entradas estão em
 [`action.yml`](../../action.yml).
 

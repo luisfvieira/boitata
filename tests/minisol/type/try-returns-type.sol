@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Invalid type, expected uint8 but got uint256
 // minisol: reject type
 // Tipos em returns do try devem ser idênticos.

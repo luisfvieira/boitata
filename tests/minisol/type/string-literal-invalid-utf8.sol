@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Contains invalid UTF-8 sequence
 // minisol: reject type
 // Um literal com bytes que não formam UTF-8 válido (\xNN) não converte para string; para bytesM, sim.

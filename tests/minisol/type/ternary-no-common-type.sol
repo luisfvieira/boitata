@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error does not match
 // minisol: reject type
 // Condicional com tipos móveis uint8 e int8.

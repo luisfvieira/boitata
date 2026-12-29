@@ -55,7 +55,7 @@ contract MyTokenM1 {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/MyTokenM1.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/MyTokenM1.sol` confere o invariante depois de
 /// cada passo.
 contract MyTokenM1Test {
     address constant A1 = address(uint160(0x10000));

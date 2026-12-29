@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Array with fractional length specified
 // minisol: reject type
 // Tamanho de array fracionário (literais têm precisão arbitrária).

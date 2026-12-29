@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Exponent too large
 // minisol: reject type
 // Expoente literal sem tipo móvel (maior que 2^256 - 1).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Enum with no members is not allowed
 // minisol: reject type
 // Enum sem membros.

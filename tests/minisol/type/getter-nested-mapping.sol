@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Internal or recursive type is not allowed for public state variables
 // minisol: reject type
 // O getter devolveria em memória um campo struct que contém um mapeamento.

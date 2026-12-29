@@ -1,11 +1,18 @@
-# solpbt
+# Boitatá
 
 **English** · [Português](README.pt-BR.md)
+
+<p align="center">
+  <img src="logo.jpg" alt="Boitatá logo" width="300">
+</p>
 
 Property-based testing (QuickCheck style) for Solidity contracts, with a formal semantics in
 Rocq and an interpreter extracted to Haskell.
 
-You write what must hold in Solidity, as `invariant_*` and `property_*` functions. `solpbt`
+Boitatá is the fire serpent of Brazilian folklore that protects the fields. The command is
+`boitata`, without the accent.
+
+You write what must hold in Solidity, as `invariant_*` and `property_*` functions. Boitatá
 generates transaction sequences with several actors, ether transfers, clock advances and an
 attacker contract that looks for reentrancy. It runs the sequences on an interpreter proved
 correct with respect to the formal semantics and checks the properties after every step. A
@@ -30,12 +37,12 @@ contract SavingsTest {
 The command line currently reports in Portuguese ("FALHOU" means "FAILED"):
 
 ```text
-$ solpbt test Savings.sol
+$ boitata test Savings.sol
   OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 32% sem sucesso)
   FALHOU  SavingsTest[ISavings=SavingsReentrant]
           invariante quebrado: SavingsTest.invariant_solvent()
           contraexemplo com 5 passos (...):
-            1. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
+            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
             ...
 ```
 
@@ -69,15 +76,15 @@ specification is in the Rocq core.
   code generators, by the corpus, the execution tests and continuous differential testing in CI.
 - **Performance.** The extracted interpreter runs about 159,000 transactions per second.
 - **Case studies.** In the case studies (a commit-reveal BlackJack, an ERC-20, a bank and an
-  ERC-4626 vault), `solpbt` finds all 14 planted bugs.
-- **Comparison.** With about 116k calls per campaign and 10 seeds, `solpbt` on `main` found
+  ERC-4626 vault), Boitatá finds all 14 planted bugs.
+- **Comparison.** With about 116k calls per campaign and 10 seeds, Boitatá on `main` found
   all 140 bug-variant campaigns, Medusa 138, Foundry 131 and Echidna 111; on 332 mutants,
-  Medusa killed 104, `solpbt` 102, Foundry 101 and Echidna 85
+  Medusa killed 104, Boitatá 102, Foundry 101 and Echidna 85
   ([results](experiments/RESULTADOS.md)).
 
 The GitHub Action ([`action.yml`](action.yml)) downloads the release binary matching the action's
-version. The latest release is `v0.2.1`, with all of MiniSol. The release binary is for Linux
-x86_64; on other platforms, `solpbt` is built from source.
+version. The latest release is `v0.3.0`, with all of MiniSol. The release binary is for Linux
+x86_64; on other platforms, Boitatá is built from source.
 
 ## Toolchain
 
@@ -95,10 +102,10 @@ eval $(opam env --switch=solpbt)
 
 ```sh
 make -C coq                          # proofs + extraction to hs/solpbt-core/extracted/
-cabal build solpbt
-alias solpbt="$(cabal list-bin solpbt)"
-solpbt test examples tests/pbt       # runs the campaigns; --help lists the options
-(cd case-studies && solpbt test)     # case studies, with the directory's solpbt.toml
+cabal build boitata
+alias boitata="$(cabal list-bin boitata)"
+boitata test examples tests/pbt       # runs the campaigns; --help lists the options
+(cd case-studies && boitata test)     # case studies, with the directory's boitata.toml
 ```
 
 The extracted code is generated, not versioned and never edited by hand
@@ -130,7 +137,7 @@ make -C docs/semantica               # specification as PDF
 | `hs/solpbt-edsl/` | Typed EDSL: MiniSol contracts in Haskell, checked at compile time |
 | `hs/solpbt-syntax/` | MiniSol parser and pretty-printer |
 | `hs/solpbt-pbt/` | PBT engine: generators, sequence execution, generated attacker, shrinking, reports, export to Foundry |
-| `hs/solpbt-cli/` | `solpbt` executable: command line, `solpbt.toml` and NatSpec |
+| `hs/solpbt-cli/` | `boitata` executable: command line, `boitata.toml` and NatSpec |
 | `hs/solpbt-difftest/` | Differential testing (CI only): random cases exported as Foundry tests |
 | `hs/solpbt-experiments/` | Mutator and harness for the other tools (`solpbt-exp`, F11c) |
 | `hs/solpbt-tutorial/` | The tutorial's Haskell code and the tests that check the tutorial |
@@ -145,7 +152,7 @@ make -C docs/semantica               # specification as PDF
 
 ## License
 
-solpbt is distributed under the [Apache License 2.0](LICENSE) (see also [`NOTICE`](NOTICE)). The
+Boitatá is distributed under the [Apache License 2.0](LICENSE) (see also [`NOTICE`](NOTICE)). The
 example Solidity contracts (`examples/`, `case-studies/` and the tutorial) carry
 `SPDX-License-Identifier: MIT`, so they can be copied into other projects without the Apache 2.0
 conditions.

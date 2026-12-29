@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Chamadas externas de alto nível no fragmento formalizado (ADR 0018): interface, tipo de

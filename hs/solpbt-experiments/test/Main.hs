@@ -88,12 +88,12 @@ main = defaultMain $ case parseProgram "Vault.sol" source of
                   assertBool "implanta com prank" ("vm.prank(address(uint160(0x10000)));" `isInfixOf` h)
                   assertBool "repassa deposit com valor" ("function vault_deposit() public payable" `isInfixOf` h)
                   assertBool "repassa poke" ("function vaultTest_poke(uint256 p0) public" `isInfixOf` h)
-                  assertBool "atacante" ("new SolpbtAttacker(" `isInfixOf` h)
+                  assertBool "atacante" ("new BoitataAttacker(" `isInfixOf` h)
                   assertBool "invariante" ("function invariant_VaultTest_solvent()" `isInfixOf` h)
                   assertBool "Foundry junta as invariantes"
                     ("harness.invariant_VaultTest_solvent()" `isInfixOf` file "test/Solpbt.t.sol")
                   assertBool "Echidna com um worker" ("workers: 1" `isInfixOf` file "echidna.yaml")
-                  assertBool "Tools.sol tem o atacante" ("contract SolpbtAttacker" `isInfixOf` file "Tools.sol")
+                  assertBool "Tools.sol tem o atacante" ("contract BoitataAttacker" `isInfixOf` file "Tools.sol")
               Right acs -> assertFailure ("campanhas: " <> show (length acs))
               Left e -> assertFailure e
         ]

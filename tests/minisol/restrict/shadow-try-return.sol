@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-SHADOW
 // Nome de returns de try igual ao de uma local visível (o solc só avisa).

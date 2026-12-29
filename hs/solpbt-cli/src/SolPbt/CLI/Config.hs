@@ -1,10 +1,10 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | O arquivo de configuração @solpbt.toml@ e as tags NatSpec
--- @\@custom:solpbt-*@ (F10, ADR 0025).
+-- | O arquivo de configuração @boitata.toml@ e as tags NatSpec
+-- @\@custom:boitata-*@ (F10, ADR 0025).
 --
 -- @
--- files = [\"test\/solpbt\"]
+-- files = [\"test\/boitata\"]
 --
 -- [test]
 -- runs = 500
@@ -26,7 +26,7 @@
 -- skip = false
 --
 -- [export]
--- dir = \"test\/solpbt\"
+-- dir = \"test\/boitata\"
 -- strict = false
 -- source = \"auto\"        # auto | import | inline
 -- @
@@ -198,18 +198,18 @@ readFileConfig path = do
       ( c { fcFiles = map (dir </>) (fcFiles c), fcExportDir = (dir </>) <$> fcExportDir c }
       , map ((path <> ": ") <>) ws )
 
--- | O primeiro @solpbt.toml@ a partir do diretório dado, subindo.
+-- | O primeiro @boitata.toml@ a partir do diretório dado, subindo.
 findConfig :: FilePath -> IO (Maybe FilePath)
 findConfig start = makeAbsolute start >>= go
   where
     go dir = do
-      let f = dir </> "solpbt.toml"
+      let f = dir </> "boitata.toml"
       ok <- doesFileExist f
       if ok then pure (Just f)
         else let up = takeDirectory dir in if up == dir then pure Nothing else go up
 
 -- | A configuração dos contratos pelas tags NatSpec, com avisos para as tags
--- @solpbt@ desconhecidas ou fora do lugar.
+-- @boitata@ desconhecidas ou fora do lugar.
 natspecContracts :: FilePath -> [DocTag] -> ([(String, ContractEntry)], [String])
 natspecContracts path tags = (Map.toList (Map.fromListWith (flip combine) entries), warnings)
   where
@@ -217,15 +217,15 @@ natspecContracts path tags = (Map.toList (Map.fromListWith (flip combine) entrie
     warnings = [ warnLine t m | t <- tags, Just (Left m) <- [entryOf t] ]
     warnLine t m = path <> ":" <> show (docLine t) <> ": " <> m
     entryOf t = case (docTag t, docTarget t) of
-      ("custom:solpbt-args", DocConstructor) -> Just (Right (ContractEntry (Just (docValue t)) Nothing Nothing))
-      ("custom:solpbt-value", DocConstructor) -> Just $ case parseAmount (docValue t) of
+      ("custom:boitata-args", DocConstructor) -> Just (Right (ContractEntry (Just (docValue t)) Nothing Nothing))
+      ("custom:boitata-value", DocConstructor) -> Just $ case parseAmount (docValue t) of
         Right z -> Right (ContractEntry Nothing (Just z) Nothing)
-        Left e -> Left ("@custom:solpbt-value: " <> e)
-      ("custom:solpbt-skip", DocContract) -> Just (Right (ContractEntry Nothing Nothing (Just True)))
+        Left e -> Left ("@custom:boitata-value: " <> e)
+      ("custom:boitata-skip", DocContract) -> Just (Right (ContractEntry Nothing Nothing (Just True)))
       (n, _)
-        | "custom:solpbt-" `isPrefixOf` n -> Just (Left ("tag @" <> n <> " desconhecida ou fora do lugar "
+        | "custom:boitata-" `isPrefixOf` n -> Just (Left ("tag @" <> n <> " desconhecida ou fora do lugar "
                                                          <> "(args e value vão no construtor, skip no contrato)"))
-        | "solpbt" `isPrefixOf` n -> Just (Left ("tag @" <> n <> ": o solc só aceita tags próprias como "
+        | "boitata" `isPrefixOf` n -> Just (Left ("tag @" <> n <> ": o solc só aceita tags próprias como "
                                                  <> "@custom:" <> n))
         | otherwise -> Nothing
     combine a b = ContractEntry (pick ceArgs) (pick ceValue) (pick ceSkip)

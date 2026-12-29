@@ -483,12 +483,12 @@ storageStrings w targets = nub
 -- * Relatório
 
 renderReport :: Report -> String
-renderReport (SetupError e) = "solpbt: campanha inválida: " <> e
+renderReport (SetupError e) = "boitata: campanha inválida: " <> e
 renderReport (Passed seed runs calls reverted) =
-  "solpbt: OK — " <> show runs <> " sequências, " <> show calls <> " passos ("
+  "boitata: OK — " <> show runs <> " sequências, " <> show calls <> " passos ("
   <> show (percent reverted calls) <> "% sem sucesso), semente " <> show seed
 renderReport (Failed seed cx ls) = intercalate "\n" $
-  [ "solpbt: FALHOU (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> ")"
+  [ "boitata: FALHOU (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> ")"
   , "  " <> renderFailure (cxFailure cx)
   , "  contraexemplo com " <> plural (length (cxSteps cx)) "passo" <> shrinkNote <> ":"
   ]

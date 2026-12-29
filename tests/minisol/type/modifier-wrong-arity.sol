@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Wrong argument count for modifier invocation
 // minisol: reject type
 // Aplicação de modificador com o número errado de argumentos.

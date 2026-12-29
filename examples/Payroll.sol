@@ -67,7 +67,7 @@ contract Payroll {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Payroll.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/Payroll.sol` confere o invariante depois de
 /// cada passo.
 contract PayrollTest {
     address constant A1 = address(uint160(0x10000));

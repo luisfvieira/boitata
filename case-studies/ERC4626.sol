@@ -8,7 +8,7 @@ pragma solidity ^0.8.27;
 /// de teste VaultTest recebe o cofre pelo construtor (interface IERC4626), e a CLI roda uma
 /// campanha para cada implementação:
 ///
-///   solpbt test case-studies/ERC4626.sol
+///   boitata test case-studies/ERC4626.sol
 ///
 /// Fora do padrão, por falta de recursos no MiniSol ou por serem irrelevantes aqui: name, symbol
 /// e decimals; maxDeposit, maxMint, maxWithdraw e maxRedeem. A conversão usa x * y / d com

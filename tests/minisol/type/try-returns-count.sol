@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Function returns 1 values, but returns clause has 2 variables.
 // minisol: reject type
 // returns de try com mais variáveis que os retornos da função.

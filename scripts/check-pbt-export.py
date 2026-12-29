@@ -4,9 +4,9 @@ r"""Confere no EVM os contraexemplos do motor PBT exportados como testes Foundry
 Os testes de tests/pbt/export são escritos pelos testes de hs/solpbt-pbt (golden; com
 SOLPBT_ACCEPT=1, `cabal test solpbt-pbt` os reescreve) e reproduzem bugs plantados: cada um
 precisa FALHAR, com os geradores legado e via-IR, e falhar na conferência final, com a mensagem
-"solpbt: ..." da propriedade violada. Os testes exportados no modo estrito também comparam cada
-passo e os seus logs com o resultado do interpretador (SolpbtStepDiffers, SolpbtLogCountDiffers
-ou SolpbtLogDiffers numa diferença), e o preparo precisa dar certo; essas falhas não contam como
+"boitata: ..." da propriedade violada. Os testes exportados no modo estrito também comparam cada
+passo e os seus logs com o resultado do interpretador (BoitataStepDiffers, BoitataLogCountDiffers
+ou BoitataLogDiffers numa diferença), e o preparo precisa dar certo; essas falhas não contam como
 reprodução.
 
 Com --root DIR, confere os testes de DIR/export, num projeto Foundry em DIR (o job "cli" do CI
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PBT = ROOT / "tests/pbt"
-BAD = ("SolpbtStepDiffers", "SolpbtLog", "falha na implanta", "chamada do preparo", "envio do preparo",
+BAD = ("BoitataStepDiffers", "BoitataLog", "falha na implanta", "chamada do preparo", "envio do preparo",
        "setUp() failed")
 
 
@@ -59,7 +59,7 @@ def main():
             for test, res in data.get("test_results", {}).items():
                 status = res.get("status")
                 reason = res.get("reason") or ""
-                ok = status == "Failure" and reason.startswith("solpbt:") and not any(b in reason for b in BAD)
+                ok = status == "Failure" and reason.startswith("boitata:") and not any(b in reason for b in BAD)
                 if verbose or not ok:
                     print(f"[{profile}] {suite} {test}: {status} {reason!r}")
                 if not ok:

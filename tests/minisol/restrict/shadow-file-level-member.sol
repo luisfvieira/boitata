@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-SHADOW
 // Struct de contrato com o nome de uma struct de nível de arquivo (o solc só avisa).

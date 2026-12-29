@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimentos da F11c (ADR 0029): o solpbt, o Echidna, o Medusa e o Foundry nos estudos de caso.
+"""Experimentos da F11c (ADR 0029): o Boitatá, o Echidna, o Medusa e o Foundry nos estudos de caso.
 
     experiments/run.py prepare            # gera experiments/work com o solpbt-exp
     experiments/run.py variants [opções]  # as campanhas dos estudos, várias sementes
@@ -10,13 +10,13 @@ Cada execução vira uma linha em experiments/results/*.csv (ou no diretório de
 SOLPBT_EXP_RESULTS); uma linha já gravada não roda de novo, então a execução pode ser
 interrompida e retomada. Os CSVs gravados no repositório já têm todas as execuções: para
 refazê-las, aponte SOLPBT_EXP_RESULTS para um diretório novo, onde o report também escreve o
-RESULTADOS.md. O orçamento é de cerca de 116 mil chamadas: o solpbt roda 10 000 sequências de
+RESULTADOS.md. O orçamento é de cerca de 116 mil chamadas: o Boitatá roda 10 000 sequências de
 até 30 passos, e as outras, 116 000 chamadas em sequências de 30 (o Medusa passa do limite; ver
 o ADR 0029). O tempo é o de relógio do processo, sem a
 compilação do Foundry (feita antes, com `forge build`); o Echidna e o Medusa compilam e rodam o
 Slither dentro da execução (alguns segundos), como no uso normal.
 
-Requer: cabal (solpbt e solpbt-exp), echidna, medusa, crytic-compile, slither, solc 0.8.39 e forge.
+Requer: cabal (boitata e solpbt-exp), echidna, medusa, crytic-compile, slither, solc 0.8.39 e forge.
 """
 
 import argparse
@@ -43,7 +43,7 @@ RESULTS = Path(os.environ.get("SOLPBT_EXP_RESULTS", DEFAULT_RESULTS)).resolve()
 RUNS = 10000
 CALLS = 116000
 MAX_LENGTH = 30
-TOOLS = ["solpbt", "echidna", "medusa", "foundry"]
+TOOLS = ["boitata", "echidna", "medusa", "foundry"]
 TIMEOUT = 1800
 
 # estudo, arquivo, campanha da versão correta, contrato mutado, mutantes sorteados (None: todos)
@@ -88,11 +88,11 @@ def study_of(campaign):
 # * Preparação
 
 def prepare(args):
-    subprocess.run(["cabal", "build", "-v0", "exe:solpbt", "exe:solpbt-exp"], cwd=ROOT, env=ENV, check=True)
+    subprocess.run(["cabal", "build", "-v0", "exe:boitata", "exe:solpbt-exp"], cwd=ROOT, env=ENV, check=True)
     exp = cabal_bin("solpbt-exp")
     if WORK.exists():
         shutil.rmtree(WORK)
-    common = ["--config", "case-studies/solpbt.toml", "--calls", str(CALLS), "--max-length", str(MAX_LENGTH)]
+    common = ["--config", "case-studies/boitata.toml", "--calls", str(CALLS), "--max-length", str(MAX_LENGTH)]
     for study, path, campaign, target, limit in STUDIES:
         subprocess.run([exp, "campaigns", path, "--out", str(WORK / "variants")] + common,
                        cwd=ROOT, env=ENV, check=True, stdout=subprocess.DEVNULL)
@@ -147,26 +147,26 @@ def last_line(out):
     return ls[-1][:200] if ls else ""
 
 
-def run_solpbt(d, seed, bins):
+def run_boitata(d, seed, bins):
     """Detecção: uma execução com candidates = 1 e shrink-budget = 0 (para na primeira falha, sem
     reduzir). Com falha, outra execução com a configuração padrão dá o contraexemplo reduzido."""
-    detect = d / "solpbt-detect.toml"
-    text = (d / "solpbt.toml").read_text() + "\n[test]\ncandidates = 1\nshrink-budget = 0\n"
+    detect = d / "boitata-detect.toml"
+    text = (d / "boitata.toml").read_text() + "\n[test]\ncandidates = 1\nshrink-budget = 0\n"
     if not detect.exists() or detect.read_text() != text:
         # atômico: outra semente do mesmo diretório pode estar lendo o arquivo
-        tmp = d / f".solpbt-detect.{threading.get_ident()}.toml"
+        tmp = d / f".boitata-detect.{threading.get_ident()}.toml"
         tmp.write_text(text)
         os.replace(tmp, detect)
-    base = [bins["solpbt"], "test", "Program.sol", "--seed", str(seed), "--runs", str(RUNS),
+    base = [bins["boitata"], "test", "Program.sol", "--seed", str(seed), "--runs", str(RUNS),
             "--max-length", str(MAX_LENGTH)]
-    code, out, secs = timed(base + ["--config", "solpbt-detect.toml"], d)
+    code, out, secs = timed(base + ["--config", "boitata-detect.toml"], d)
     if code is None:
         return result("timeout", secs)
     if re.search(r"^\s+FALHOU", out, re.M):
         calls = re.search(r"após (\d+) passo", out)
         lines = out.splitlines()
         failure = next((lines[i - 1].strip() for i, l in enumerate(lines) if "contraexemplo com" in l and i > 0), "")
-        code2, out2, _ = timed(base + ["--config", "solpbt.toml"], d)
+        code2, out2, _ = timed(base + ["--config", "boitata.toml"], d)
         cx = re.search(r"contraexemplo com (\d+) passo", out2 or "")
         return result("fail", secs, calls.group(1) if calls else "", cx.group(1) if cx else "", failure)
     if code == 0 and re.search(r"^\s+OK\s", out, re.M):
@@ -331,14 +331,19 @@ def run_foundry_in(t, seed):
     return result("fail", dur, calls, str(len(seq[1])) if fails2 else "", reason)
 
 
-RUNNERS = {"solpbt": run_solpbt, "echidna": run_echidna, "medusa": run_medusa, "foundry": run_foundry}
+RUNNERS = {"boitata": run_boitata, "echidna": run_echidna, "medusa": run_medusa, "foundry": run_foundry}
+
+
+def tool_name(t):
+    """Os resultados gravados antes da 0.3.0 chamam o Boitatá de solpbt (ADR 0042)."""
+    return "boitata" if t == "solpbt" else t
 
 
 def load_done(path):
     if not path.exists():
         return set()
     with path.open() as f:
-        return {(r["dir"], r["tool"], r["seed"]) for r in csv.DictReader(f)}
+        return {(r["dir"], tool_name(r["tool"]), r["seed"]) for r in csv.DictReader(f)}
 
 
 def append(path, row):
@@ -384,7 +389,7 @@ def seeds_of(spec):
 
 
 def variants(args):
-    bins = {"solpbt": cabal_bin("solpbt")}
+    bins = {"boitata": cabal_bin("boitata")}
     jobs = []
     for d in sorted((WORK / "variants").iterdir()):
         if args.only and not re.search(args.only, d.name):
@@ -399,7 +404,7 @@ def variants(args):
 
 
 def mutants(args):
-    bins = {"solpbt": cabal_bin("solpbt")}
+    bins = {"boitata": cabal_bin("boitata")}
     jobs = []
     for study, _, _, _, _ in STUDIES:
         sd = WORK / "mutants" / study
@@ -425,7 +430,7 @@ def read_rows(name):
     if not p.exists():
         return []
     with p.open() as f:
-        return list(csv.DictReader(f))
+        return [{**r, "tool": tool_name(r["tool"])} for r in csv.DictReader(f)]
 
 
 def med(xs, integer=False):
@@ -469,7 +474,7 @@ def report(args):
         w("## Estudos de caso")
         w("")
         w("Cada célula: sementes (de 10) em que a ferramenta achou a falha, mediana do tempo de fuzzing")
-        w("até a detecção (s), mediana das chamadas até a detecção (só o solpbt e o Foundry as informam")
+        w("até a detecção (s), mediana das chamadas até a detecção (só o Boitatá e o Foundry as informam")
         w("com exatidão) e mediana do tamanho do contraexemplo reduzido (passos). Nas versões corretas,")
         w("a célula traz as execuções sem falha e a mediana do tempo da campanha inteira (cerca de 116")
         w("mil chamadas).")

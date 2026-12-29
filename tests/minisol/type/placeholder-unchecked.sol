@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error The placeholder statement "_" cannot be used inside an "unchecked" block
 // minisol: reject type
 // Placeholder dentro de unchecked.

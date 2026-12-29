@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error cannot be applied to types uint256 and int256
 // minisol: reject type
 // Deslocamento por inteiro com sinal.

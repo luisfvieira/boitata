@@ -1,4 +1,4 @@
-solpbt 0.2.1.0 · semente 1 · 500 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · semente 1 · 500 sequências de até 30 passos por campanha
 
 examples/Adoption.sol
   OK      AdoptionTest  (500 sequências, 5823 passos, 34% sem sucesso)
@@ -70,7 +70,7 @@ tests/pbt/Auction.sol
           contraexemplo com 3 passos (semente 1, sequência 139 após 617 passos, reduzida de 5 passos):
             1. warp +1000 s  ⇒ ok
             2. ator1 → Auction(auction).settle()  ⇒ ok
-            3. ator1 → SolpbtAttacker(solpbtAttacker).call_bid(0)  ⇒ revert Panic(0x1): assert falhou
+            3. ator1 → BoitataAttacker(boitataAttacker).call_bid(0)  ⇒ revert Panic(0x1): assert falhou
 
 tests/pbt/Average.sol
   FALHOU  Average
@@ -87,9 +87,9 @@ tests/pbt/BankSolvency.sol
           invariante quebrado: BankSolvencyTest.invariant_solvent()
           contraexemplo com 4 passos (semente 1, sequência 102 após 353 passos, reduzida de 12 passos):
             1. ator1 → VulnerableBank(vulnerableBank).deposit{value: 1}()  ⇒ ok
-            2. ator1 → SolpbtAttacker(solpbtAttacker).call_deposit{value: 1}()  ⇒ ok
-            3. ator1 → SolpbtAttacker(solpbtAttacker).arm_withdraw()  ⇒ ok
-            4. ator1 → SolpbtAttacker(solpbtAttacker).call_withdraw()  ⇒ ok
+            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
+            4. ator1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
 
 tests/pbt/Commission.sol
   FALHOU  Commission

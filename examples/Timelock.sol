@@ -111,7 +111,7 @@ contract Timelock {
     }
 }
 
-/// Contrato de teste (F11b): `solpbt test examples/Timelock.sol` confere o invariante depois de
+/// Contrato de teste (F11b): `boitata test examples/Timelock.sol` confere o invariante depois de
 /// cada passo.
 contract TimelockTest {
     address constant A1 = address(uint160(0x10000));

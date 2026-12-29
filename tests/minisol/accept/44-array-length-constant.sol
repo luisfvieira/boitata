@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Tamanho de array dado por expressão constante: constantes (inclusive int8 e uma que usa outra declarada depois dela), operadores, divisão inteira de constantes tipadas, literais hexadecimais e com expoente; em variáveis de estado, campos, valores de mapeamento, locais, parâmetros e retornos; b.length de bytesM sobre um nome e uma chamada; resultado da chamada de baixo nível numa variável de estado.

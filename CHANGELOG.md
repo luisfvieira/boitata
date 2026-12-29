@@ -1,7 +1,32 @@
 # Changelog
 
-O que foi implementado em cada versão do `solpbt`, da mais nova para a mais antiga. As decisões
-estão nos [ADRs](docs/decisoes/), e os números entre parênteses são os PRs.
+O que foi implementado em cada versão do Boitatá (antes, `solpbt`), da mais nova para a mais antiga.
+As decisões estão nos [ADRs](docs/decisoes/), e os números entre parênteses são os PRs.
+
+## 0.3.0 — em preparação
+
+A ferramenta passa a se chamar **Boitatá** (ADR 0042). As campanhas não mudam: a mesma semente dá o
+mesmo resultado que na 0.2.1.
+
+### Mudanças que podem afetar o seu projeto
+
+Os nomes antigos deixam de ser lidos. Para atualizar um projeto:
+
+| Antes | Agora |
+|---|---|
+| `solpbt test`, `solpbt check` | `boitata test`, `boitata check` |
+| `solpbt.toml` | `boitata.toml` |
+| `@custom:solpbt-args`, `-value`, `-skip` | `@custom:boitata-args`, `-value`, `-skip` |
+| `uses: luisfvieira/solidity-pbt@v0.2.1` | `uses: luisfvieira/boitata@v0.3.0` |
+| `solpbt-linux-x86_64.tar.gz` | `boitata-linux-x86_64.tar.gz` |
+
+Nos testes Foundry exportados, o atacante agora é o `BoitataAttacker`, e as mensagens começam com
+`boitata:`. A Action exporta para `boitata-counterexamples`, se `export-dir` não disser outro.
+
+### Projeto
+
+- Os testes em Solidity escritos à mão passam para a licença Apache-2.0, a do projeto.
+- O runner auto-hospedado se limpa antes de cada job (ADR 0038, #43).
 
 ## 0.2.1 — 2026-12-29
 

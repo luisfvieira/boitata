@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Member "call" not found or not visible after argument-dependent lookup in contract I.
 // minisol: reject type
 // Chamada de baixo nível num tipo de contrato (exige address(i)).

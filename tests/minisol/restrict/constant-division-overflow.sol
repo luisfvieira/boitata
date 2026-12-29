@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-CONST-EVAL
 // Divisão avaliada cujo resultado não cabe no tipo: o solc não confere o resultado da divisão (ler N reverte com Panic 0x11).

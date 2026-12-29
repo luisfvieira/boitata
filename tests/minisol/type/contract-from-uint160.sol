@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "uint160" to "contract I".
 // minisol: reject type
 // Conversão de uint160 para tipo de contrato (CE-Con só aceita endereços).

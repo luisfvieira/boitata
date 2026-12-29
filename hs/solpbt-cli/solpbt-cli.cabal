@@ -1,7 +1,7 @@
 cabal-version:      3.0
 name:               solpbt-cli
-version:            0.2.1.0
-synopsis:           Executável solpbt (F10, ADR 0025)
+version:            0.3.0.0
+synopsis:           Executável boitata (F10, ADR 0025)
 license:            Apache-2.0
 build-type:         Simple
 
@@ -10,7 +10,7 @@ common shared
   ghc-options:      -Wall
   default-extensions: LambdaCase
 
--- A CLI: opções, solpbt.toml, tags NatSpec, execução das campanhas montadas
+-- A CLI: opções, boitata.toml, tags NatSpec, execução das campanhas montadas
 -- pela convenção de implantação (SolPbt.PBT.Deploy), relatório e exportação.
 library
   import:           shared
@@ -35,7 +35,7 @@ library
     , text                  >=2.0
     , toml-parser           >=2.0.1 && <2.1
 
-executable solpbt
+executable boitata
   import:           shared
   hs-source-dirs:   app
   main-is:          Main.hs
@@ -46,13 +46,13 @@ executable solpbt
 
 -- A CLI nos exemplos e nos casos de tests/pbt sem configuração (golden em
 -- tests/cli/expected.txt; SOLPBT_ACCEPT=1 o reescreve), a sintaxe dos valores,
--- as tags NatSpec, o solpbt.toml e a convenção de implantação.
+-- as tags NatSpec, o boitata.toml e a convenção de implantação.
 test-suite solpbt-cli-test
   import:           shared
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Main.hs
-  build-tool-depends: solpbt-cli:solpbt
+  build-tool-depends: solpbt-cli:boitata
   build-depends:
     , base
     , bytestring

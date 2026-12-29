@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-LITERAL
 // Racional intermediário em expressão literal ((5/2)*2 = 5 no solc).

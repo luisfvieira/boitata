@@ -60,7 +60,7 @@ cliIn dir args = withCurrentDirectory ("../.." </> dir) $ do
 
 goldenTests :: TestTree
 goldenTests = testGroup "golden"
-  [ testCase "solpbt test examples tests/pbt --seed 1 (tests/cli/expected.txt)" $ do
+  [ testCase "boitata test examples tests/pbt --seed 1 (tests/cli/expected.txt)" $ do
       (code, ls) <- cli ["test", "examples", "tests/pbt", "--seed", "1"]
       let out = unlines ls
           path = "../../tests/cli/expected.txt"
@@ -84,8 +84,8 @@ goldenTests = testGroup "golden"
         , "OK      BankTest"
         , "OK      VaultTest"
         , "resumo: 22 passaram, 5 falharam, 0 com erro (26 arquivos)" ]
-  , testCase "estudos de caso: solpbt test em case-studies --seed 10 (case-studies/expected.txt)" $ do
-      -- O orçamento vem de case-studies/solpbt.toml (10 000 sequências, ADR 0028).
+  , testCase "estudos de caso: boitata test em case-studies --seed 10 (case-studies/expected.txt)" $ do
+      -- O orçamento vem de case-studies/boitata.toml (10 000 sequências, ADR 0028).
       (code, ls) <- cliIn "case-studies" ["test", "--seed", "10"]
       let out = unlines ls
           path = "../../case-studies/expected.txt"
@@ -132,28 +132,28 @@ withTempDir = bracket create removePathForcibly
   where
     create = do
       tmp <- getTemporaryDirectory
-      (path, h) <- openTempFile tmp "solpbt-test"
+      (path, h) <- openTempFile tmp "boitata-test"
       hClose h
       removeFile path
       createDirectory path
       pure path
 
--- | Roda o executável @solpbt@ no diretório, com o @LC_ALL@ dado, e devolve o
+-- | Roda o executável @boitata@ no diretório, com o @LC_ALL@ dado, e devolve o
 -- código de saída e os bytes de stdout e stderr.
-solpbt :: String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString, BS.ByteString)
-solpbt locale dir args = withTempDir $ \logs -> do
+boitata :: String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString, BS.ByteString)
+boitata locale dir args = withTempDir $ \logs -> do
   let outFile = logs </> "stdout"
-  (code, err) <- withBinaryFile outFile WriteMode $ \o -> solpbtTo o locale dir args
+  (code, err) <- withBinaryFile outFile WriteMode $ \o -> boitataTo o locale dir args
   out <- BS.readFile outFile
   pure (code, out, err)
 
--- | Como 'solpbt', com stdout no handle dado (que é fechado).
-solpbtTo :: Handle -> String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString)
-solpbtTo o locale dir args = withTempDir $ \logs -> do
+-- | Como 'boitata', com stdout no handle dado (que é fechado).
+boitataTo :: Handle -> String -> FilePath -> [String] -> IO (ExitCode, BS.ByteString)
+boitataTo o locale dir args = withTempDir $ \logs -> do
   env0 <- getEnvironment
   let errFile = logs </> "stderr"
   code <- withBinaryFile errFile WriteMode $ \e ->
-    withCreateProcess (proc "solpbt" args)
+    withCreateProcess (proc "boitata" args)
       { cwd = Just dir
       , env = Just (("LC_ALL", locale) : filter ((/= "LC_ALL") . fst) env0)
       , std_out = UseHandle o
@@ -161,12 +161,12 @@ solpbtTo o locale dir args = withTempDir $ \logs -> do
       } $ \_ _ _ ph -> waitForProcess ph
   (,) code <$> BS.readFile errFile
 
--- | Como 'solpbt', com stdout num pipe que ninguém lê, já fechado.
-solpbtClosedPipe :: FilePath -> [String] -> IO (ExitCode, BS.ByteString)
-solpbtClosedPipe dir args = do
+-- | Como 'boitata', com stdout num pipe que ninguém lê, já fechado.
+boitataClosedPipe :: FilePath -> [String] -> IO (ExitCode, BS.ByteString)
+boitataClosedPipe dir args = do
   (r, w) <- createPipe
   hClose r
-  solpbtTo w "C.UTF-8" dir args
+  boitataTo w "C.UTF-8" dir args
 
 writeUtf8 :: FilePath -> [T.Text] -> IO ()
 writeUtf8 path = BS.writeFile path . T.encodeUtf8 . T.unlines
@@ -177,9 +177,9 @@ executableTests = testGroup "executável"
       src <- BS.readFile "../../tests/pbt/Average.sol"
       let run locale = withTempDir $ \dir -> do
             BS.writeFile (dir </> "m\233dia.sol") (T.encodeUtf8 "// média\n" <> src)
-            writeUtf8 (dir </> "solpbt.toml")
+            writeUtf8 (dir </> "boitata.toml")
               [ "# configuração", "[contract.Ausente]", "skip = true" ]
-            r <- solpbt locale dir
+            r <- boitata locale dir
               ["test", ".", "--seed", "1", "--export", "export", "--summary", "resumo.md"]
             summary <- readIfExists (dir </> "resumo.md")
             exportDir <- doesDirectoryExist (dir </> "export")
@@ -197,7 +197,7 @@ executableTests = testGroup "executável"
       withTempDir $ \dir -> do
         writeUtf8 (dir </> "A.sol")
           (header <> ["contract A { function f() external {} }"])
-        (code, _, err) <- solpbt "C" dir
+        (code, _, err) <- boitata "C" dir
           ["test", "A.sol", "--runs", "1", "--summary", "nao-existe/resumo.md"]
         code @?= ExitFailure 2
         assertBool (show err) (not (BS.null err))
@@ -205,29 +205,29 @@ executableTests = testGroup "executável"
       withTempDir $ \dir -> do
         BS.writeFile (dir </> "A.sol") (BS.pack [0x2f, 0x2f, 0x20, 0xe9, 0x0a])
         forM_ ["C", "C.UTF-8"] $ \locale -> do
-          (code, _, _) <- solpbt locale dir ["check", "A.sol"]
+          (code, _, _) <- boitata locale dir ["check", "A.sol"]
           code @?= ExitFailure 2
   , testCase "uma opção inválida dá 2, não o 1 de uma propriedade que falhou" $
       withTempDir $ \dir -> do
         forM_ [[], ["tset"], ["test", "--sed", "1"], ["test", "--runs", "abc"], ["check", "--nada"]] $ \args -> do
-          (code, _, err) <- solpbt "C" dir args
+          (code, _, err) <- boitata "C" dir args
           assertEqual (unwords args) (ExitFailure 2) code
           assertBool (unwords args) (not (BS.null err))
         forM_ [["--help"], ["--version"], ["test", "--help"]] $ \args -> do
-          (code, _, _) <- solpbt "C" dir args
+          (code, _, _) <- boitata "C" dir args
           assertEqual (unwords args) ExitSuccess code
   , testCase "stdout fechado no fim: o código é o das campanhas, sem mensagem" $
       withTempDir $ \dir -> do
         writeUtf8 (dir </> "A.sol") passing
         BS.readFile "../../tests/pbt/Average.sol" >>= BS.writeFile (dir </> "Average.sol")
-        solpbtClosedPipe dir ["test", "A.sol", "--runs", "1"] >>= (@?= (ExitSuccess, BS.empty))
-        solpbtClosedPipe dir ["test", "Average.sol", "--seed", "1"] >>= (@?= (ExitFailure 1, BS.empty))
+        boitataClosedPipe dir ["test", "A.sol", "--runs", "1"] >>= (@?= (ExitSuccess, BS.empty))
+        boitataClosedPipe dir ["test", "Average.sol", "--seed", "1"] >>= (@?= (ExitFailure 1, BS.empty))
   , testCase "stdout fechado no meio: 2, sem mensagem" $
       withTempDir $ \dir -> do
         -- mais saída do que cabe no buffer de stdout
         forM_ [1 .. 200 :: Int] $ \i ->
           writeUtf8 (dir </> (replicate 100 'a' <> show i <> ".sol")) passing
-        solpbtClosedPipe dir ["check", "."] >>= (@?= (ExitFailure 2, BS.empty))
+        boitataClosedPipe dir ["check", "."] >>= (@?= (ExitFailure 2, BS.empty))
   ]
   where
     passing = header <> ["contract A { function f() external {} }"]
@@ -276,36 +276,36 @@ natspecTests = testGroup "NatSpec"
       let src = T.unlines
             [ "// SPDX-License-Identifier: MIT"
             , "/// @title T"
-            , "/// @custom:solpbt-skip"
+            , "/// @custom:boitata-skip"
             , "contract A {"
             , "    // comentário comum: \"/// não é tag\""
-            , "    string s = \"/// @custom:solpbt-args 9\";"
+            , "    string s = \"/// @custom:boitata-args 9\";"
             , "    /**"
             , "     * @notice cria"
-            , "     * @custom:solpbt-args 1000,"
+            , "     * @custom:boitata-args 1000,"
             , "     *   actor2"
             , "     */"
             , "    constructor(uint256 x, address y) {}"
-            , "    /// @custom:solpbt-value 1 ether"
+            , "    /// @custom:boitata-value 1 ether"
             , "    function f() public {}"
             , "}"
-            , "/// @custom:solpbt-args 5"
+            , "/// @custom:boitata-args 5"
             , "interface I { function g() external; }" ]
           tags = [(docContract t, docTarget t, docTag t, docValue t) | t <- natspecTags src]
       tags @?=
         [ ("A", DocContract, "title", "T")
-        , ("A", DocContract, "custom:solpbt-skip", "")
+        , ("A", DocContract, "custom:boitata-skip", "")
         , ("A", DocConstructor, "notice", "cria")
-        , ("A", DocConstructor, "custom:solpbt-args", "1000, actor2")
-        , ("A", DocFunction "f", "custom:solpbt-value", "1 ether")
-        , ("I", DocContract, "custom:solpbt-args", "5") ]
+        , ("A", DocConstructor, "custom:boitata-args", "1000, actor2")
+        , ("A", DocFunction "f", "custom:boitata-value", "1 ether")
+        , ("I", DocContract, "custom:boitata-args", "5") ]
   , testCase "configuração dos contratos e avisos" $ do
       let tags =
-            [ DocTag "A" DocConstructor "custom:solpbt-args" "1, 2" 3
-            , DocTag "A" DocConstructor "custom:solpbt-value" "7 wei" 4
-            , DocTag "B" DocContract "custom:solpbt-skip" "" 5
-            , DocTag "B" (DocFunction "f") "custom:solpbt-args" "1" 6
-            , DocTag "C" DocConstructor "solpbt-args" "1" 7 ]
+            [ DocTag "A" DocConstructor "custom:boitata-args" "1, 2" 3
+            , DocTag "A" DocConstructor "custom:boitata-value" "7 wei" 4
+            , DocTag "B" DocContract "custom:boitata-skip" "" 5
+            , DocTag "B" (DocFunction "f") "custom:boitata-args" "1" 6
+            , DocTag "C" DocConstructor "boitata-args" "1" 7 ]
           (cs, ws) = natspecContracts "F.sol" tags
       cs @?= [ ("A", ContractEntry (Just "1, 2") (Just 7) Nothing)
              , ("B", ContractEntry Nothing Nothing (Just True)) ]
@@ -316,10 +316,10 @@ natspecTests = testGroup "NatSpec"
         @?= ContractConfig (Just "9") (Just 3) True
   ]
 
--- * solpbt.toml
+-- * boitata.toml
 
 configTests :: TestTree
-configTests = testGroup "solpbt.toml"
+configTests = testGroup "boitata.toml"
   [ testCase "todas as chaves" $ do
       let t = T.unlines
             [ "files = [\"src\"]"
@@ -340,7 +340,7 @@ configTests = testGroup "solpbt.toml"
             , "[contract.Helper]"
             , "skip = true"
             , "[export]"
-            , "dir = \"test/solpbt\""
+            , "dir = \"test/boitata\""
             , "strict = true"
             , "source = \"inline\"" ]
       case parseFileConfig t of
@@ -360,7 +360,7 @@ configTests = testGroup "solpbt.toml"
           fcActorBalance c @?= Just (2 * 10 ^ (18 :: Int))
           fcContracts c @?= [ ("Auction", ContractEntry (Just "1000") (Just 7) Nothing)
                             , ("Helper", ContractEntry Nothing Nothing (Just True)) ]
-          fcExportDir c @?= Just "test/solpbt"
+          fcExportDir c @?= Just "test/boitata"
           fcExportStrict c @?= Just True
           fcExportSource c @?= Just SourceInline
   , testCase "chave desconhecida é um aviso" $

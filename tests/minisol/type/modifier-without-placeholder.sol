@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Modifier body does not contain '_'
 // minisol: reject type
 // Modificador sem placeholder.

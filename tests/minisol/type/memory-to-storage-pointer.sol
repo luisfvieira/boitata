@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error is not implicitly convertible to expected type struct C.S storage pointer
 // minisol: reject type
 // memory atribuída a ponteiro de storage.

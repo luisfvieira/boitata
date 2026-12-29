@@ -1,13 +1,13 @@
--- | A CLI @solpbt@ (F10, ADR 0025).
+-- | A CLI @boitata@ (F10, ADR 0025).
 --
 -- @
--- solpbt test [ARQUIVO|DIRETÓRIO...] [opções]   -- roda as campanhas
--- solpbt check [ARQUIVO|DIRETÓRIO...]           -- lê, confere e lista as campanhas
+-- boitata test [ARQUIVO|DIRETÓRIO...] [opções]   -- roda as campanhas
+-- boitata check [ARQUIVO|DIRETÓRIO...]           -- lê, confere e lista as campanhas
 -- @
 --
 -- Cada arquivo é lido pelo parser (F7) e as campanhas são montadas pela
 -- convenção de implantação ("SolPbt.PBT.Deploy"), com a configuração de
--- @solpbt.toml@ e das tags NatSpec. Saída: 0 se tudo passou, 1 se uma
+-- @boitata.toml@ e das tags NatSpec. Saída: 0 se tudo passou, 1 se uma
 -- propriedade falhou, 2 se algo não pôde rodar (o 2 tem precedência),
 -- inclusive por uma opção inválida ou uma exceção inesperada. Entradas e saídas são em UTF-8,
 -- qualquer que seja o locale.
@@ -78,7 +78,7 @@ data TestOpts = TestOpts
 commonOpts :: Parser CommonOpts
 commonOpts = CommonOpts
   <$> many (argument str (metavar "CAMINHO..." <> help "arquivos .sol ou diretórios (padrão: files da configuração)"))
-  <*> optional (strOption (long "config" <> metavar "ARQUIVO" <> help "configuração (padrão: solpbt.toml no diretório atual ou acima)"))
+  <*> optional (strOption (long "config" <> metavar "ARQUIVO" <> help "configuração (padrão: boitata.toml no diretório atual ou acima)"))
   <*> many (strOption (long "contract" <> metavar "NOME" <> help "só as campanhas desta raiz (pode repetir)"))
   <*> switch (long "no-attacker" <> help "não gerar o contrato atacante")
 
@@ -104,11 +104,11 @@ testOpts = TestOpts
 
 commandParser :: ParserInfo Command
 commandParser = info (hsubparser cmds <**> versionOpt <**> helper)
-  (fullDesc <> failureCode 2 <> header ("solpbt " <> showVersion version <> " — testes baseados em propriedades para contratos MiniSol"))
+  (fullDesc <> failureCode 2 <> header ("boitata " <> showVersion version <> " — testes baseados em propriedades para contratos MiniSol"))
   where
     cmds = command "test" (info (CmdTest <$> testOpts) (progDesc "roda as campanhas dos arquivos"))
         <> command "check" (info (CmdCheck <$> commonOpts) (progDesc "lê e confere os arquivos e lista as campanhas, sem rodá-las"))
-    versionOpt = infoOption ("solpbt " <> showVersion version) (long "version" <> help "mostra a versão")
+    versionOpt = infoOption ("boitata " <> showVersion version) (long "version" <> help "mostra a versão")
 
 -- * Saída
 
@@ -147,7 +147,7 @@ useUtf8 = do
 -- | Uma exceção inesperada é um erro (2): o padrão do GHC sairia com 1, o
 -- código de uma propriedade que falhou. A saída pedida (inclusive a do parser
 -- de opções) e a interrupção pelo usuário seguem como estão. Se quem lê stdout
--- fecha o pipe no meio (@solpbt test | head@), as campanhas não terminaram: 2,
+-- fecha o pipe no meio (@boitata test | head@), as campanhas não terminaram: 2,
 -- sem mensagem.
 unexpected :: SomeException -> IO ExitCode
 unexpected e
@@ -168,7 +168,7 @@ runCli :: Out -> [String] -> IO ExitCode
 runCli out args = case execParserPure defaultPrefs commandParser args of
   O.Success cmd -> runCommand out cmd
   O.Failure f -> do
-    let (msg, code) = O.renderFailure f "solpbt"
+    let (msg, code) = O.renderFailure f "boitata"
     errLine out msg
     pure code
   O.CompletionInvoked _ -> pure (ExitFailure 2)
@@ -283,7 +283,7 @@ runCommand out cmd = do
       let s = settingsOf fc co to seed
           paths = if null (optPaths co) then fcFiles fc else optPaths co
       if null paths
-        then errLine out "erro: nenhum arquivo (dê caminhos ou files no solpbt.toml)" >> pure (ExitFailure 2)
+        then errLine out "erro: nenhum arquivo (dê caminhos ou files no boitata.toml)" >> pure (ExitFailure 2)
         else do
           efiles <- collectFiles paths
           case efiles of
@@ -291,10 +291,10 @@ runCommand out cmd = do
             Right [] -> errLine out "erro: nenhum arquivo .sol nos caminhos dados" >> pure (ExitFailure 2)
             Right files -> do
               case to of
-                Just _ -> outLine out ("solpbt " <> showVersion version <> " · semente " <> show seed <> " · "
+                Just _ -> outLine out ("boitata " <> showVersion version <> " · semente " <> show seed <> " · "
                                        <> show (cfgRuns (sConfig s)) <> " sequências de até "
                                        <> show (cfgMaxLength (sConfig s)) <> " passos por campanha")
-                Nothing -> outLine out ("solpbt " <> showVersion version)
+                Nothing -> outLine out ("boitata " <> showVersion version)
               warnUnknownContracts out s files
               rows <- concat <$> forM files (runFile out s (isJust to))
               let nPass = count OPass rows
@@ -431,7 +431,7 @@ exportCounterexample s dir path ac c r = do
   createDirectoryIfMissing True dir
   source <- sourceFor (sSource s) dir path
   let base = sanitize (takeBaseName path <> "_" <> acName ac)
-      cfg = ExportConfig source ("Solpbt_" <> base) (sStrict s)
+      cfg = ExportConfig source ("Boitata_" <> base) (sStrict s)
       file = dir </> (base <> ".t.sol")
   case exportFoundry cfg c r of
     Left e -> pure (Left e)
@@ -482,7 +482,7 @@ relativeTo dir file =
 
 summaryMarkdown :: Int -> [Row] -> String
 summaryMarkdown seed rows = unlines $
-  [ "## solpbt"
+  [ "## Boitatá"
   , ""
   , show (length [r | r <- rows, rowOutcome r == OPass]) <> " passaram, "
     <> show (length [r | r <- rows, rowOutcome r == OFail]) <> " falharam, "

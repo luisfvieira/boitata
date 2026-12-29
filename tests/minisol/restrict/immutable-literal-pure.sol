@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-IMMUT-PURE
 // O solc aceita ler em uma função pure uma imutável cujo inicializador é um literal, mesmo que o construtor a reatribua; o MiniSol exige view.

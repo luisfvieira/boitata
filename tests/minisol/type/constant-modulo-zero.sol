@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Modulo zero
 // minisol: reject type
 // Resto por uma expressão constante nula no inicializador de outra constante.

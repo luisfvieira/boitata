@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Initial value for constant variable has to be compile-time constant
 // minisol: reject type
 // Constante inicializada com uma chamada a uma função pura.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Member "h" not found
 // minisol: reject type
 // Chamada externa a uma função que a interface não declara.

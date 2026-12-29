@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Construtor payable com modificador; modificadores com parâmetros, sem parênteses, com return; e uso de msg.value.

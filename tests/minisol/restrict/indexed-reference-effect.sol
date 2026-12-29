@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-INDEXED-REF
 // Argumento indexed de tipo referência com um irmão que tem efeito: o legado calcula o hash antes de bump, o via-IR depois.

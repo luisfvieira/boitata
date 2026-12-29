@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Mapeamentos simples e aninhados, getters públicos, nomes de chave e ponteiro de storage para mapeamento.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Constantes (com operadores, conversões, ?:, enum, min/max, índice de bytesN, declaradas depois, públicas, em unchecked) e imutáveis (atribuídas várias vezes no construtor, em desvio e laço, lidas no construtor e em funções view).

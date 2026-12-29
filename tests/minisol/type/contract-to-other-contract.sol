@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "contract I" to "contract J".
 // minisol: reject type
 // Conversão entre tipos de contrato distintos (sem herança).

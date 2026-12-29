@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Undeclared identifier
 // minisol: reject type
 // Placeholder fora de um modificador.

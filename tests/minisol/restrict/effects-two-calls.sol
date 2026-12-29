@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: reject R-EFFECTS
 // Duas chamadas com efeito no mesmo grupo: a ordem de f() e g() não é especificada.

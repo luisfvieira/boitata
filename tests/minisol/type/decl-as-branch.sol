@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Variable declarations can only be used inside blocks
 // minisol: reject type
 // Declaração como corpo direto de if (o mesmo vale para while): o solc exige um bloco.

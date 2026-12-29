@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Padrões aceitos pela disciplina de efeitos: um efeito com irmãos estáveis, chamadas externas view e curto-circuito.

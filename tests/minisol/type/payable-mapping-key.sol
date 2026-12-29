@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Expected '=>' but got 'payable'
 // minisol: reject type
 // A chave de um mapeamento não pode ser address payable.

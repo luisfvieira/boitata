@@ -1,10 +1,10 @@
 -- | As tags NatSpec de um arquivo MiniSol (F10, ADR 0025): os comentários
 -- @///@ e @/** ... */@ antes de um contrato, de um construtor ou de uma
--- função, separados em tags (@\@notice@, @\@custom:solpbt-args@, ...).
+-- função, separados em tags (@\@notice@, @\@custom:boitata-args@, ...).
 --
 -- A especificação descarta os comentários (seção Léxico), e o parser também:
 -- as tags não fazem parte da forma concreta nem da semântica. A CLI lê as
--- tags @\@custom:solpbt-*@ para configurar a implantação. Este módulo é um
+-- tags @\@custom:boitata-*@ para configurar a implantação. Este módulo é um
 -- leitor léxico à parte, que só reconhece onde começam as declarações; ele
 -- roda sobre arquivos que o parser aceita.
 module SolPbt.Syntax.NatSpec
@@ -28,7 +28,7 @@ data DocTarget
 data DocTag = DocTag
   { docContract :: String    -- ^ o contrato da declaração
   , docTarget :: DocTarget
-  , docTag :: String         -- ^ o nome da tag, sem @\@@ (@custom:solpbt-args@)
+  , docTag :: String         -- ^ o nome da tag, sem @\@@ (@custom:boitata-args@)
   , docValue :: String       -- ^ o texto da tag, com as linhas de continuação unidas
   , docLine :: Int           -- ^ a linha da tag
   }

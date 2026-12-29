@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // require, revert e assert com e sem mensagem; erros customizados de contrato e de arquivo; require com erro customizado.

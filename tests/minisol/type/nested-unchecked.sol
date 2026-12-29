@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error "unchecked" blocks cannot be nested
 // minisol: reject type
 // unchecked aninhado.

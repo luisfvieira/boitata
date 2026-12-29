@@ -1,7 +1,7 @@
 # Contraexemplos do motor PBT exportados como testes Foundry (F8, ADR 0023). Os testes de
 # export/ são escritos pelos testes de hs/solpbt-pbt (golden; SOLPBT_ACCEPT=1 os reescreve) e
 # FALHAM de propósito: cada um reproduz um bug plantado. scripts/check-pbt-export.py confere,
-# com os dois geradores, que cada teste falha na conferência final ("solpbt: ...") e que todos
+# com os dois geradores, que cada teste falha na conferência final ("boitata: ...") e que todos
 # os passos têm no EVM o resultado do interpretador.
 [profile.default]
 src = "export"

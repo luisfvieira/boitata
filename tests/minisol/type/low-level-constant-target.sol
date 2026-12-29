@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Cannot assign to a constant variable
 // minisol: reject type
 // Resultado da chamada de baixo nível numa constante.

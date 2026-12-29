@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Expected 'catch' but got '}'
 // minisol: reject type
 // try sem nenhuma cláusula catch.

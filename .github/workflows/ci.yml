@@ -89,13 +89,13 @@ jobs:
       - run: python3 scripts/check-edsl-ill-typed.py
       # O executável da CLI (F10, ADR 0025), que o job "cli" usa com a GitHub Action local.
       - run: |
-          mkdir -p solpbt-bin
-          cp "$(cabal list-bin exe:solpbt)" solpbt-bin/solpbt
-          solpbt-bin/solpbt --version
+          mkdir -p boitata-bin
+          cp "$(cabal list-bin exe:boitata)" boitata-bin/boitata
+          boitata-bin/boitata --version
       - uses: actions/upload-artifact@v7
         with:
-          name: solpbt-bin
-          path: solpbt-bin/
+          name: boitata-bin
+          path: boitata-bin/
           if-no-files-found: error
       # Contratos aleatórios da EDSL impressos pelo pretty-printer (F6, ADR 0021),
       # compilados com o solc no job "pretty".
@@ -191,8 +191,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: solpbt-bin
-          path: solpbt-bin
+          name: boitata-bin
+          path: boitata-bin
       # Os exemplos rodam sem configuração (o critério da F10). MyToken.sol fica de fora:
       # ele usa string, que o núcleo ainda não tem (a CLI o rejeita com o erro do parser).
       - id: list
@@ -200,7 +200,7 @@ jobs:
       - id: examples
         uses: ./
         with:
-          binary: solpbt-bin/solpbt
+          binary: boitata-bin/boitata
           paths: ${{ steps.list.outputs.examples }}
           args: --seed ${{ github.run_number }}
           export-dir: ""
@@ -210,7 +210,7 @@ jobs:
       - id: pbt
         uses: ./
         with:
-          binary: solpbt-bin/solpbt
+          binary: boitata-bin/boitata
           paths: tests/pbt
           args: --seed 1
           export-dir: tests/cli/export
@@ -228,17 +228,17 @@ jobs:
       # Cada contraexemplo exportado pela CLI falha no EVM (legado e via-IR) na conferência
       # final, depois de refazer os passos.
       - run: python3 scripts/check-pbt-export.py --root tests/cli
-      # Os estudos de caso (F11b, ADR 0028), com o orçamento de case-studies/solpbt.toml: as
+      # Os estudos de caso (F11b, ADR 0028), com o orçamento de case-studies/boitata.toml: as
       # versões corretas passam, cada variante com defeito falha, e os 14 contraexemplos
       # exportados (que importam os arquivos testados) falham no EVM nos dois geradores.
       - id: cases
         uses: ./
         with:
-          binary: ${{ github.workspace }}/solpbt-bin/solpbt
+          binary: ${{ github.workspace }}/boitata-bin/boitata
           working-directory: case-studies
           args: --seed 10
           export-dir: export
-          # O passo pbt já envia o artefato solpbt-counterexamples (o nome não pode repetir).
+          # O passo pbt já envia o artefato boitata-counterexamples (o nome não pode repetir).
           upload-artifact: "false"
           fail-on-counterexample: "false"
       - name: Conferir as falhas esperadas dos estudos de caso
@@ -248,13 +248,13 @@ jobs:
           test "$CODE" = "1"
           test "$(ls case-studies/export/*.t.sol | wc -l)" = "14"
       - run: python3 scripts/check-pbt-export.py --root case-studies
-      # O exemplo do tutorial (F12, ADR 0030), com o orçamento de docs/tutorial/solidity/solpbt.toml:
+      # O exemplo do tutorial (F12, ADR 0030), com o orçamento de docs/tutorial/solidity/boitata.toml:
       # a versão correta passa, as duas variantes falham, e os contraexemplos exportados falham no
       # EVM nos dois geradores.
       - id: tutorial
         uses: ./
         with:
-          binary: ${{ github.workspace }}/solpbt-bin/solpbt
+          binary: ${{ github.workspace }}/boitata-bin/boitata
           working-directory: docs/tutorial/solidity
           args: --seed 1
           export-dir: export

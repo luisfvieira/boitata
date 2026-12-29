@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Array length too large, maximum is 2**256 - 1
 // minisol: reject type
 // Tamanho de array literal igual a 2**256.

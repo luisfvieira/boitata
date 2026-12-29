@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Member "push" is not available in uint256[] memory outside of storage
 // minisol: reject type
 // push em array de memory.

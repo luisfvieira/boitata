@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error storage pointer type and can be accessed without prior assignment
 // minisol: reject type
 // Ponteiro de storage lido antes de atribuído.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Modificadores: argumentos que leem parâmetros e retornos, mesmos nomes no modificador e na

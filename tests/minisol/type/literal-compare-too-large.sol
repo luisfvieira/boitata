@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Built-in binary operator > cannot be applied to types int_const
 // minisol: reject type
 // Comparação com um literal sem tipo móvel (maior que 2^256 - 1).

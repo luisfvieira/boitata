@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Explicit type conversion not allowed from "uint16" to "bytes4"
 // minisol: reject type
 // uint e bytes de larguras diferentes.

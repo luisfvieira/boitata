@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // bytesN: literais, indexação, length (uint8), alargamento, conversão com uint de mesma largura, operadores (literal só à direita).

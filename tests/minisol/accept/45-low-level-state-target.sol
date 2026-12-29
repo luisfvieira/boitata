@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: ok
 // minisol: ok
 // Resultado da chamada de baixo nível numa variável de estado bool e num imutável, este no construtor.

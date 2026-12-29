@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: Apache-2.0
 // solc: error Identifier not found or not unique
 // minisol: reject type
 // Nome qualificado de uma struct que o contrato não declara.
