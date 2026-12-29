@@ -38,6 +38,12 @@ Opções avaliadas para o servidor:
 5. **O `ci.yml` roda nos PRs e nos pushes ao `main`.** Antes, um push numa branch com PR aberto
    disparava duas execuções completas, uma pelo push e outra pelo PR. Uma branch sem PR não roda o
    CI.
+6. **Limpeza antes de cada job** (2026-12-29). O job do Rocq troca o dono da pasta de trabalho e só o
+   devolve no fim. Cancelado no meio, à mão ou por um push novo no mesmo PR, ele deixava a pasta com
+   o dono errado e o contêiner rodando, e todo job seguinte falhava no checkout. Agora cada runner
+   roda `scripts/ci-runner-job-started.sh` antes de cada job (`ACTIONS_RUNNER_HOOK_JOB_STARTED`): ele
+   remove os contêineres que montam a pasta desse runner e devolve os arquivos ao usuário dele. O
+   `setup-ci-runner.sh` o instala, também num runner já registrado.
 
 ## Teste
 
