@@ -585,6 +585,6 @@ enum = MkSEnum
 elaborated :: Scontract -> Contract
 elaborated c = case elabContract c of
   Just c' -> c'
-  Nothing -> error ("elaborated: o contrato " <> name <> " não se elabora")
+  Nothing -> error ("elaborated: contract " <> name <> " does not elaborate")
   where
     MkSContract name _ _ _ _ _ _ _ _ _ _ _ = c

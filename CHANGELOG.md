@@ -20,6 +20,9 @@ Os nomes antigos deixam de ser lidos. Para atualizar um projeto:
 | `uses: luisfvieira/solidity-pbt@v0.2.1` | `uses: luisfvieira/boitata@v0.3.0` |
 | `solpbt-linux-x86_64.tar.gz` | `boitata-linux-x86_64.tar.gz` |
 
+A saída da linha de comando, os testes exportados e a GitHub Action agora são em inglês: `FALHOU` virou
+`FAILED`, e os atores, `actor1`, `actor2` etc. Um script que lê a saída precisa ser ajustado.
+
 Nos testes Foundry exportados, o atacante agora é o `BoitataAttacker`, e as mensagens começam com
 `boitata:`. A Action exporta para `boitata-counterexamples`, se `export-dir` não disser outro.
 

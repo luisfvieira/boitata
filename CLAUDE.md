@@ -139,5 +139,6 @@ A ferramenta se chama Boitatá (comando `boitata`, sem acento) desde a versão 0
 - Semântica: `tests/semantica/run-both.sh` confirma no EVM (legado e via-IR) cada fato de execução
   usado pela semântica; a especificação cita os testes pelo nome, e o check-corpus verifica as citações.
 - Decisões novas de arquitetura viram um ADR curto em `docs/decisoes/` e atualizam `docs/PLANO.md`.
-- Código e identificadores em inglês; documentação em português. A exceção é o `README.md`, em
+- Código, identificadores e as mensagens da CLI, da exportação e da Action em inglês (ADR 0042);
+  documentação em português, e também os erros de compilação da EDSL. A exceção é o `README.md`, em
   inglês, com a versão em português em `README.pt-BR.md`: uma mudança num vale para o outro.

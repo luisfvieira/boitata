@@ -104,23 +104,23 @@ newtype Big = Big Integer
 instance FromValue Big where
   fromValue (Integer' _ z) = pure (Big z)
   fromValue v@(Text' _ t) = either (failAt (valueAnn v)) (pure . Big) (parseInteger (T.unpack t))
-  fromValue v = failAt (valueAnn v) "esperado um inteiro ou uma string com um inteiro"
+  fromValue v = failAt (valueAnn v) "expected an integer or a string with an integer"
 
 newtype Amount = Amount Integer
 
 instance FromValue Amount where
   fromValue v = do
     Big z <- fromValue v
-    if z < 0 then failAt (valueAnn v) "quantia negativa" else pure (Amount z)
+    if z < 0 then failAt (valueAnn v) "negative amount" else pure (Amount z)
 
 newtype Addr = Addr Address
 
 instance FromValue Addr where
   fromValue (Integer' l z)
     | z >= 0 && z < 2 ^ (160 :: Int) = pure (Addr z)
-    | otherwise = failAt l "endereço fora da faixa"
+    | otherwise = failAt l "address out of range"
   fromValue v@(Text' _ t) = either (failAt (valueAnn v)) (pure . Addr) (parseAddressLit (T.unpack t))
-  fromValue v = failAt (valueAnn v) "esperado um endereço"
+  fromValue v = failAt (valueAnn v) "expected an address"
 
 instance FromValue SourceMode where
   fromValue v = do
@@ -129,7 +129,7 @@ instance FromValue SourceMode where
       "auto" -> pure SourceAuto
       "import" -> pure SourceImport
       "inline" -> pure SourceInline
-      _ -> failAt (valueAnn v) "source precisa ser auto, import ou inline"
+      _ -> failAt (valueAnn v) "source must be auto, import or inline"
 
 instance FromValue ContractEntry where
   fromValue = parseTableFromValue $ do
@@ -223,9 +223,9 @@ natspecContracts path tags = (Map.toList (Map.fromListWith (flip combine) entrie
         Left e -> Left ("@custom:boitata-value: " <> e)
       ("custom:boitata-skip", DocContract) -> Just (Right (ContractEntry Nothing Nothing (Just True)))
       (n, _)
-        | "custom:boitata-" `isPrefixOf` n -> Just (Left ("tag @" <> n <> " desconhecida ou fora do lugar "
-                                                         <> "(args e value vão no construtor, skip no contrato)"))
-        | "boitata" `isPrefixOf` n -> Just (Left ("tag @" <> n <> ": o solc só aceita tags próprias como "
+        | "custom:boitata-" `isPrefixOf` n -> Just (Left ("tag @" <> n <> " unknown or misplaced "
+                                                         <> "(args and value go on the constructor, skip on the contract)"))
+        | "boitata" `isPrefixOf` n -> Just (Left ("tag @" <> n <> ": solc only accepts custom tags written as "
                                                  <> "@custom:" <> n))
         | otherwise -> Nothing
     combine a b = ContractEntry (pick ceArgs) (pick ceValue) (pick ceSkip)

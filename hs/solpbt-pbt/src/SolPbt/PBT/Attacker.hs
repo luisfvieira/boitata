@@ -56,7 +56,7 @@ attackerName sp = case [n | n <- "BoitataAttacker" : ["BoitataAttacker" <> show 
 -- parâmetros e se é @payable@.
 attackerFunctions :: World -> String -> Either String [(String, [Ty], Bool)]
 attackerFunctions w c = case findContract c w of
-  Nothing -> Left ("o programa não tem o contrato " <> c)
+  Nothing -> Left ("the program has no contract " <> c)
   Just ct -> Right
     [ (entryName s, entryParams s, entryMutability s == Payable)
     | s <- externalInterface ct
@@ -92,9 +92,9 @@ attackerFor :: Sprogram -> [String] -> Either String Scontract
 attackerFor sp targets = do
   w <- either (Left . renderTypeError) Right (newWorldFromSource sp)
   case find (\t -> length (filter (== t) targets) > 1) targets of
-    Just t -> Left ("alvo repetido no atacante: " <> t)
+    Just t -> Left ("repeated target in the attacker: " <> t)
     Nothing -> pure ()
-  if null targets then Left "o atacante precisa de pelo menos um alvo" else pure ()
+  if null targets then Left "the attacker needs at least one target" else pure ()
   fss <- traverse (attackerFunctions w) targets
   let single = length targets == 1
       tvar i = if single then "target" else "target" <> show (i :: Int)

@@ -255,24 +255,25 @@ No diretório do exemplo, `boitata check` lê o arquivo e lista as campanhas, co
 sem rodá-las. `boitata test` as roda:
 
 ```text
-boitata 0.3.0.0 · semente 1 · 2000 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · seed 1 · 2000 sequences of up to 30 steps per campaign
 
 Savings.sol
-  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 31% sem sucesso)
-  FALHOU  SavingsTest[ISavings=SavingsReentrant]
-          implantado: savingsReentrant = SavingsReentrant(lock = 86400, bps = 50)
-          implantado: savingsTest = SavingsTest(s = savingsReentrant)
-          invariante quebrado: SavingsTest.invariant_solvent()
-          contraexemplo com 5 passos (semente 1, sequência 375 após 1230 passos, reduzida de 10 passos):
-            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
-            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
-            3. ator1 → SavingsReentrant(savingsReentrant).deposit{value: 1}()  ⇒ ok
+  OK      SavingsTest[ISavings=Savings]  (2000 sequences, 23378 steps, 31% unsuccessful)
+  FAILED  SavingsTest[ISavings=SavingsReentrant]
+          deployed: savingsReentrant = SavingsReentrant(lock = 86400, bps = 50)
+          deployed: savingsTest = SavingsTest(s = savingsReentrant)
+          invariant broken: SavingsTest.invariant_solvent()
+          counterexample with 5 steps (seed 1, sequence 375 after 1230 steps, shrunk from 10 steps):
+            1. actor1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
+            2. actor1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. actor1 → SavingsReentrant(savingsReentrant).deposit{value: 1}()  ⇒ ok
             4. warp +86400 s  ⇒ ok
-            5. ator1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
+            5. actor1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
 ```
 
-A versão correta passou. "Sem sucesso" é a fração de passos que reverteram, como um saque antes
-do prazo. Uma fração alta demais indica que as sequências quase não avançam o estado.
+A saída é em inglês. `OK` é uma campanha que passou, e `FAILED`, uma em que uma propriedade falhou. A
+versão correta passou. `unsuccessful` é a fração de passos que reverteram, como um saque antes do
+prazo. Uma fração alta demais indica que as sequências quase não avançam o estado.
 
 **O atacante gerado.** A reentrância foi achada por um contrato que o teste não declara. A partir
 da interface dos contratos implantados, o `boitata` escreve o `BoitataAttacker`, um ator com
@@ -295,11 +296,11 @@ depois de 1230 passos executados.
 A segunda variante quebra a propriedade:
 
 ```text
-  FALHOU  SavingsTest[ISavings=SavingsUncheckedFee]
-          implantado: savingsUncheckedFee = SavingsUncheckedFee(lock = 86400, bps = 50)
-          implantado: savingsTest = SavingsTest(s = savingsUncheckedFee)
-          propriedade falsa: SavingsTest.property_feeMonotonic
-          contraexemplo com 1 passo (semente 1, sequência 121 após 157 passos, reduzida de 1 passo):
+  FAILED  SavingsTest[ISavings=SavingsUncheckedFee]
+          deployed: savingsUncheckedFee = SavingsUncheckedFee(lock = 86400, bps = 50)
+          deployed: savingsTest = SavingsTest(s = savingsUncheckedFee)
+          property falsified: SavingsTest.property_feeMonotonic
+          counterexample with 1 step (seed 1, sequence 121 after 157 steps, shrunk from 1 step):
 ```
 
 Os dois argumentos do contraexemplo são grandes porque o defeito só aparece com valores grandes.
@@ -321,8 +322,8 @@ enquanto o defeito existir e serve de teste de regressão:
 ```sh
 boitata test --export test
 forge test
-#   [FAIL: boitata: invariante quebrado: SavingsTest.invariant_solvent()] test_counterexample()
-#   [FAIL: boitata: propriedade falsa: SavingsTest.property_feeMonotonic] test_counterexample()
+#   [FAIL: boitata: invariant broken: SavingsTest.invariant_solvent()] test_counterexample()
+#   [FAIL: boitata: property falsified: SavingsTest.property_feeMonotonic] test_counterexample()
 ```
 
 O teste não depende do forge-std. O `setUp` implanta os contratos nos mesmos endereços que o

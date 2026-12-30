@@ -114,7 +114,7 @@ deployContractWith v from c args = do
   w <- currentWorld
   case deployWith v from c args w of
     (Success [], addr, w') -> record (SetupDeploy from addr c args v) w' >> pure addr
-    (o, _, _) -> liftSetup (Left ("implantação de " <> c <> " falhou: " <> renderOutcome o))
+    (o, _, _) -> liftSetup (Left ("deployment of " <> c <> " failed: " <> renderOutcome o))
 
 -- | Define o saldo inicial de uma conta.
 fund :: Address -> Integer -> SetupM ()
@@ -131,14 +131,14 @@ setupCallWith v from to f args = do
   w <- currentWorld
   case callWith v from to f args w of
     (Success rs, w') -> record (SetupCall from to f args v) w' >> pure rs
-    (o, _) -> liftSetup (Left ("chamada " <> f <> " do preparo falhou: " <> renderOutcome o))
+    (o, _) -> liftSetup (Left ("call " <> f <> " of the setup failed: " <> renderOutcome o))
 
 setupSend :: Address -> Address -> Integer -> SetupM ()
 setupSend from to v = do
   w <- currentWorld
   case send v from to w of
     (Success _, w') -> record (SetupSend from to v) w'
-    (o, _) -> liftSetup (Left ("envio do preparo falhou: " <> renderOutcome o))
+    (o, _) -> liftSetup (Left ("setup transfer failed: " <> renderOutcome o))
 
 setBlockStep :: (World -> World) -> SetupM ()
 setBlockStep f = do

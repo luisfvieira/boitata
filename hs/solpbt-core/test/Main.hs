@@ -210,7 +210,7 @@ apiTests =
           (_, a, w) = deploy alice "Clock" [] (world [elaborated clock])
       query alice a "now" [] (warp 1234 w) @?= Success [uint 1234]
   , testCase "renderOutcome" $ do
-      renderOutcome (Reverted (RevertPanic 0x11)) @?= "revert Panic(0x11): estouro aritmético"
+      renderOutcome (Reverted (RevertPanic 0x11)) @?= "revert Panic(0x11): arithmetic overflow"
       renderOutcome (Success [bool True, uint 7]) @?= "ok (true, 7)"
   ]
 
@@ -693,7 +693,7 @@ constTests =
         `rejects` ElaborationFailed "C" ["f"]
   , testCase "restrict/shadow-constant: R-SHADOW" $
       src [konst uint256 "A" (lit 1)] [pureFS [decl uint256 "A" (lit 2), ret (var "A")]]
-        `rejects` ElaborationFailed "C" ["tipos"]
+        `rejects` ElaborationFailed "C" ["types"]
   , testCase "type/immutable-read-pure e restrict/immutable-literal-pure (R-IMMUT-PURE)" $ do
       src [immutable Internal uint256 "x" Nothing] [pureF (var "x")]
         `rejects` IllTypedContract "C" ["f"]
@@ -835,9 +835,9 @@ modTests =
            Nothing
   , testCase "type/modifier-without-placeholder e restrict/placeholder-twice (R-PLACEHOLDER)" $ do
       src [modifier "m" [] [require (litBool True)]] [applied]
-        `rejects` ElaborationFailed "C" ["tipos"]
+        `rejects` ElaborationFailed "C" ["types"]
       src [modifier "m" [] [placeholder, placeholder]] [applied]
-        `rejects` ElaborationFailed "C" ["tipos"]
+        `rejects` ElaborationFailed "C" ["types"]
   , testCase "restrict/placeholder-in-loop e type/placeholder-unchecked" $ do
       src [modifier "m" [] [while (litBool False) [placeholder]]] [applied]
         `rejects` IllTypedContract "C" ["f", "modifier m"]
@@ -864,12 +864,12 @@ modTests =
           (contract "C" [] [mods [("m", [])] (fun "f" [("x", uint256)] [] Public Pure [])] Nothing)]
         `rejects` ElaborationFailed "C" ["modifier m"]
       src [modifier "m" [("a", uint256)] [placeholder]] [applied] `rejects` ElaborationFailed "C" ["f"]
-      src [] [applied] `rejects` ElaborationFailed "C" ["constantes ou modificadores"]
+      src [] [applied] `rejects` ElaborationFailed "C" ["constants or modifiers"]
   , testCase "type/modifier-function-same-name, restrict/shadow-modifier e shadow-modifier-param (R-SHADOW)" $ do
       src [modifier "m" [] [placeholder]] [fun "m" [] [] Public Pure []]
-        `rejects` ElaborationFailed "C" ["tipos"]
+        `rejects` ElaborationFailed "C" ["types"]
       src [modifier "m" [] [placeholder]] [fun "f" [] [] Public Pure [decl uint256 "m" (lit 1)]]
-        `rejects` ElaborationFailed "C" ["tipos"]
+        `rejects` ElaborationFailed "C" ["types"]
       fromSrc [withModifiers [modifier "m" [("s", uint256)] [placeholder]]
           (contract "C" [stateVar Internal uint256 "s" Nothing] [] Nothing)]
         `rejects` IllTypedContract "C" ["modifier m"]
@@ -2085,7 +2085,7 @@ etherTests =
       src [] [fun "f" [] [("", addressT)] Public Pure [ret self]]
         `rejects` IllTypedContract "C" ["f"]
       fromSrc [contract "C" [stateVar Internal (mapping addressPayable uint256) "m" Nothing] [] Nothing]
-        `rejects` ElaborationFailed "C" ["tipos"]
+        `rejects` ElaborationFailed "C" ["types"]
   ]
   where
     w0 = deal alice 100 (worldS [etherFacts, nonPayableCtor, noCtor])
@@ -2466,12 +2466,12 @@ elabTests =
   , testCase "struct recursiva e nomes de tipos repetidos são rejeitados" $ do
       fromSrc [contractT "T" [struct "R" [("next", named "R")]] []
         [stateVar Internal (named "R") "r" Nothing] [] Nothing]
-        `rejectsWith` ElaborationFailed "T" ["tipos"]
+        `rejectsWith` ElaborationFailed "T" ["types"]
       fromSrc [contractT "T" [struct "X" [("a", uint8)]] [enum "X" ["A"]] [] [] Nothing]
-        `rejectsWith` ElaborationFailed "T" ["tipos"]
+        `rejectsWith` ElaborationFailed "T" ["types"]
   , testCase "R-SHADOW: local com o nome de um tipo" $
       fromSrc [withTypes [fun "f" [("P", uint8)] [] Public Pure []]]
-        `rejectsWith` ElaborationFailed "T" ["tipos"]
+        `rejectsWith` ElaborationFailed "T" ["types"]
     -- Memória (incremento 3b): os casos do corpus tests/minisol.
   , testCase "accept/29-memory: memória em função pure e cópia de ponteiro de storage" $
       assertRightW (fromSrc [memCase
@@ -2605,9 +2605,9 @@ elabTests =
         `rejectsWith` IllTypedContract "C" ["Er"]
   , testCase "type/event-function-same-name e type/event-error-same-name" $ do
       fromSrc [evCase [event "f" []] [] [fun "f" [] [] Public Nonpayable []]]
-        `rejectsWith` ElaborationFailed "C" ["tipos"]
+        `rejectsWith` ElaborationFailed "C" ["types"]
       fromSrc [evCase [event "E" []] [customError "E" []] []]
-        `rejectsWith` ElaborationFailed "C" ["tipos"]
+        `rejectsWith` ElaborationFailed "C" ["types"]
   , testCase "type/emit-error e type/view-emits" $ do
       fromSrc [evCase [] [customError "Er" []] [fun "f" [] [] Public Nonpayable [emit "Er" []]]]
         `rejectsWith` ElaborationFailed "C" ["f"]

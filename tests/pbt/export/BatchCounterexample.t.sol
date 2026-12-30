@@ -34,13 +34,13 @@ contract Batch {
     }
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 3): invariante quebrado: soma de balanceOf = paid.
+/// Counterexample found by Boitatá (seed 1, sequence 3): invariant broken: soma de balanceOf = paid.
 contract BatchCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant batch = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -52,25 +52,25 @@ contract BatchCounterexample {
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
         // Batch()
-        _deploy(ator1, batch, type(Batch).creationCode, 0);
+        _deploy(actor1, batch, type(Batch).creationCode, 0);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → Batch(batch).payBatch([Batch.Payment(ator1, 0), Batch.Payment(ator1, 1)])  ⇒ ok
+        // 1. actor1 → Batch(batch).payBatch([Batch.Payment(actor1, 0), Batch.Payment(actor1, 1)])  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = batch.call(bytes.concat(Batch.payBatch.selector, hex"000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000001"));
         _check(1, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariante quebrado: soma de balanceOf = paid");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: soma de balanceOf = paid");
     }
 
-    /// A propriedade violada no fim do contraexemplo (um revert também a viola).
+    /// The property violated at the end of the counterexample (a revert also violates it).
     function boitataCheck() external returns (bool) {
         return uint256(Batch(batch).balanceOf(address(uint160(0x10000)))) == Batch(batch).paid();
     }
@@ -79,7 +79,7 @@ contract BatchCounterexample {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 

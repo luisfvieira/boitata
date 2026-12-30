@@ -117,7 +117,7 @@ defaultActors = [0x10000, 0x20000, 0x30000]
 -- | Campanha com rótulos @ator1@, @ator2@, ... para os atores.
 campaign :: World -> [Address] -> [Address] -> [Invariant] -> Campaign
 campaign w targets actors invs =
-  Campaign w targets actors invs [(a, "ator" <> show i) | (i, a) <- zip [1 :: Int ..] actors] Nothing Nothing
+  Campaign w targets actors invs [(a, "actor" <> show i) | (i, a) <- zip [1 :: Int ..] actors] Nothing Nothing
 
 -- | Campanha a partir de um roteiro: o mundo preparado e os nomes dados no
 -- roteiro (que têm precedência sobre os rótulos dos atores).
@@ -242,15 +242,15 @@ prepare c = do
       boolRet e = entryReturns (entrySig e) == [TBool]
       boolOrNothing e = boolRet e || null (entryReturns (entrySig e))
   case [e | e <- invs, not (readOnly e && boolOrNothing e && null (entryParams (entrySig e)))] of
-    e : _ -> Left (label e <> ": uma função invariant_* precisa ser view ou pure, sem parâmetros, "
-                   <> "e devolver bool ou nada")
+    e : _ -> Left (label e <> ": an invariant_* function must be view or pure, with no parameters, "
+                   <> "and return bool or nothing")
     [] -> pure ()
   case [e | e <- props, not (readOnly e && boolRet e)] of
-    e : _ -> Left (label e <> ": uma função property_* precisa ser view ou pure e devolver bool")
+    e : _ -> Left (label e <> ": a property_* function must be view or pure and return bool")
     [] -> pure ()
-  if null (campaignActors c) then Left "a campanha precisa de pelo menos um ator" else pure ()
+  if null (campaignActors c) then Left "the campaign needs at least one actor" else pure ()
   if null (plain <> props) && null sends
-    then Left "os contratos alvo não têm funções externas"
+    then Left "the target contracts have no external functions"
     else pure ()
   pure (Prepared (plain <> props) invs sends)
 
@@ -483,31 +483,31 @@ storageStrings w targets = nub
 -- * Relatório
 
 renderReport :: Report -> String
-renderReport (SetupError e) = "boitata: campanha inválida: " <> e
+renderReport (SetupError e) = "boitata: invalid campaign: " <> e
 renderReport (Passed seed runs calls reverted) =
-  "boitata: OK — " <> show runs <> " sequências, " <> show calls <> " passos ("
-  <> show (percent reverted calls) <> "% sem sucesso), semente " <> show seed
+  "boitata: OK — " <> show runs <> " sequences, " <> show calls <> " steps ("
+  <> show (percent reverted calls) <> "% unsuccessful), seed " <> show seed
 renderReport (Failed seed cx ls) = intercalate "\n" $
-  [ "boitata: FALHOU (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> ")"
+  [ "boitata: FAILED (seed " <> show seed <> ", sequence " <> show (cxRun cx) <> ")"
   , "  " <> renderFailure (cxFailure cx)
-  , "  contraexemplo com " <> plural (length (cxSteps cx)) "passo" <> shrinkNote <> ":"
+  , "  counterexample with " <> plural (length (cxSteps cx)) "step" <> shrinkNote <> ":"
   ]
   <> [ "    " <> show i <> ". " <> renderStep ls x <> "  ⇒ " <> renderOutcome o
      | (i, (x, o)) <- zip [1 :: Int ..] (cxSteps cx) ]
   where
     plural n w = show n <> " " <> w <> if n == 1 then "" else "s"
     shrinkNote
-      | null (cxSteps cx) = " (o estado inicial já viola o invariante)"
-      | otherwise = " (a primeira sequência que falhou tinha "
-          <> plural (cxOriginalLength cx) "passo" <> "; "
-          <> plural (cxCandidates cx) "sequência" <> " reduzida" <> (if cxCandidates cx == 1 then "" else "s")
+      | null (cxSteps cx) = " (the initial state already violates the invariant)"
+      | otherwise = " (the first failing sequence had "
+          <> plural (cxOriginalLength cx) "step" <> "; "
+          <> plural (cxCandidates cx) "sequence" <> " shrunk"
           <> ")"
 
 renderFailure :: Failure -> String
-renderFailure (InvariantBroken n) = "invariante quebrado: " <> n
-renderFailure (SolidityInvariantBroken _ c f) = "invariante quebrado: " <> c <> "." <> f <> "()"
-renderFailure (PropertyFalsified c f) = "propriedade falsa: " <> c <> "." <> f
-renderFailure (PanicRaised code) = "chamada terminou em " <> renderOutcome (Reverted (RevertPanic code))
+renderFailure (InvariantBroken n) = "invariant broken: " <> n
+renderFailure (SolidityInvariantBroken _ c f) = "invariant broken: " <> c <> "." <> f <> "()"
+renderFailure (PropertyFalsified c f) = "property falsified: " <> c <> "." <> f
+renderFailure (PanicRaised code) = "call ended in " <> renderOutcome (Reverted (RevertPanic code))
 
 percent :: Int -> Int -> Int
 percent _ 0 = 0

@@ -15,14 +15,14 @@ interface BoitataVm {
     function getRecordedLogs() external returns (Log[] memory);
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 65): invariante quebrado: TokenSupplyTest.invariant_actorsWithinSupply().
+/// Counterexample found by Boitatá (seed 1, sequence 65): invariant broken: TokenSupplyTest.invariant_actorsWithinSupply().
 contract TokenSupplyCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant supplyTest = address(uint160(0xc0000001));
     address private constant token = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -34,29 +34,29 @@ contract TokenSupplyCounterexample {
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
         // MyTokenM1SelfTransfer(100)
-        _deploy(ator1, token, bytes.concat(type(MyTokenM1SelfTransfer).creationCode, hex"0000000000000000000000000000000000000000000000000000000000000064"), 0);
+        _deploy(actor1, token, bytes.concat(type(MyTokenM1SelfTransfer).creationCode, hex"0000000000000000000000000000000000000000000000000000000000000064"), 0);
         // TokenSupplyTest(token)
-        _deploy(ator1, supplyTest, bytes.concat(type(TokenSupplyTest).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
+        _deploy(actor1, supplyTest, bytes.concat(type(TokenSupplyTest).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → MyTokenM1SelfTransfer(token).transfer(ator1, 1)  ⇒ ok (true)
+        // 1. actor1 → MyTokenM1SelfTransfer(token).transfer(actor1, 1)  ⇒ ok (true)
         vm.recordLogs();
-        vm.prank(ator1);
-        (ok, ret) = token.call(abi.encodeCall(MyTokenM1SelfTransfer.transfer, (ator1, 1)));
+        vm.prank(actor1);
+        (ok, ret) = token.call(abi.encodeCall(MyTokenM1SelfTransfer.transfer, (actor1, 1)));
         _check(1, ok, ret, true, hex"0000000000000000000000000000000000000000000000000000000000000001");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariante quebrado: TokenSupplyTest.invariant_actorsWithinSupply()");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: TokenSupplyTest.invariant_actorsWithinSupply()");
     }
 
-    /// A propriedade violada no fim do contraexemplo (um revert também a viola).
+    /// The property violated at the end of the counterexample (a revert also violates it).
     function boitataCheck() external returns (bool) {
-        vm.prank(ator1);
+        vm.prank(actor1);
         return TokenSupplyTest(payable(supplyTest)).invariant_actorsWithinSupply();
     }
 
@@ -64,7 +64,7 @@ contract TokenSupplyCounterexample {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 

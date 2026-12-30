@@ -91,13 +91,13 @@ contract Crowdfund {
     }
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 129): invariante quebrado: saldo = seed + raised.
+/// Counterexample found by Boitatá (seed 1, sequence 129): invariant broken: saldo = seed + raised.
 contract CrowdfundCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant fund = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -108,29 +108,29 @@ contract CrowdfundCounterexample {
         vm.warp(1);
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
-        vm.deal(ator1, 1000000);
-        vm.deal(ator2, 1000000);
-        vm.deal(ator3, 1000000);
-        // Crowdfund(ator3, 100000, 1000) com 7 wei
-        _deploy(ator1, fund, bytes.concat(type(Crowdfund).creationCode, hex"000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000186a000000000000000000000000000000000000000000000000000000000000003e8"), 7);
+        vm.deal(actor1, 1000000);
+        vm.deal(actor2, 1000000);
+        vm.deal(actor3, 1000000);
+        // Crowdfund(actor3, 100000, 1000) with 7 wei
+        _deploy(actor1, fund, bytes.concat(type(Crowdfund).creationCode, hex"000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000186a000000000000000000000000000000000000000000000000000000000000003e8"), 7);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → Crowdfund(fund).contribute{value: 1}()  ⇒ ok (0)
+        // 1. actor1 → Crowdfund(fund).contribute{value: 1}()  ⇒ ok (0)
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = fund.call{value: 1}(abi.encodeCall(Crowdfund.contribute, ()));
         _check(1, ok, ret, true, hex"0000000000000000000000000000000000000000000000000000000000000000");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariante quebrado: saldo = seed + raised");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: saldo = seed + raised");
     }
 
-    /// A propriedade violada no fim do contraexemplo (um revert também a viola).
+    /// The property violated at the end of the counterexample (a revert also violates it).
     function boitataCheck() external returns (bool) {
         return fund.balance == Crowdfund(fund).seed() + Crowdfund(fund).raised();
     }
@@ -139,7 +139,7 @@ contract CrowdfundCounterexample {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 

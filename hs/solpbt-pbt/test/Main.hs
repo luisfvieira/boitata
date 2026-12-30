@@ -111,8 +111,8 @@ tokenTests =
         seeds
   , testCase "transferência para si mesmo: relatório" $ do
       let txt = renderReport (checkWithSeed 1 defaultConfig selfCampaign)
-      assertBool txt ("FALHOU" `isInfixOf` txt)
-      assertBool txt ("invariante quebrado: soma de balanceOf = totalSupply" `isInfixOf` txt)
+      assertBool txt ("FAILED" `isInfixOf` txt)
+      assertBool txt ("invariant broken: soma de balanceOf = totalSupply" `isInfixOf` txt)
       assertBool txt ("alice → MyTokenM1SelfTransfer(token).transfer(alice, 1)  ⇒ ok (true)"
                       `isInfixOf` txt)
   , testCase "transferência para si mesmo: estado depois do contraexemplo (ver ExamplesM1.t.sol)" $ do

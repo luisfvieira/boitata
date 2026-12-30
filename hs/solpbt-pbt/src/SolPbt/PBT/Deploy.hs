@@ -147,8 +147,8 @@ autoCampaigns cfg sp = do
       skipped = [c | c <- contracts, ccSkip (cc c)]
       concrete = [c | c <- contracts, c `notElem` skipped]
   forM_ (dcContracts cfg) $ \(c, _) ->
-    unless (c `elem` contracts) $ Left ("a configuração cita o contrato " <> c <> ", que o arquivo não tem")
-  when (null (dcActors cfg)) $ Left "a campanha precisa de pelo menos um ator"
+    unless (c `elem` contracts) $ Left ("the configuration names the contract " <> c <> ", which the file does not have")
+  when (null (dcActors cfg)) $ Left "the campaign needs at least one actor"
   args <- forM concrete $ \c -> case ccArgs (cc c) of
     Nothing -> Right (c, [])
     Just s -> either (\e -> Left (c <> ": " <> e)) (\ls -> Right (c, ls)) (parseLits s)
@@ -159,8 +159,8 @@ autoCampaigns cfg sp = do
       roots
         | not (null tests) = tests
         | otherwise = [c | c <- concrete, c `notElem` referenced]
-  when (null concrete) $ Left "o arquivo não tem contratos para implantar"
-  when (null roots) $ Left "nenhum contrato raiz: as dependências dos construtores formam ciclos"
+  when (null concrete) $ Left "the file has no contracts to deploy"
+  when (null roots) $ Left "no root contract: the constructor dependencies form cycles"
   pure (concatMap (campaignsOf cfg info) roots)
 
 -- | Assinaturas canônicas das funções externas (e getters) de um contrato.
@@ -230,10 +230,10 @@ plansOf info root = visit [] root ([], [])
   where
     visit path c st@(_, order)
       | c `elem` order = Right [st]
-      | c `elem` path = Left ("ciclo nas dependências dos construtores: "
+      | c `elem` path = Left ("cycle in the constructor dependencies: "
                                <> intercalate " -> " (reverse (c : path)))
-      | c `elem` iSkipped info = Left (c <> " é dependência de " <> headOr "?" path
-                                        <> ", mas a configuração o exclui (skip)")
+      | c `elem` iSkipped info = Left (c <> " is a dependency of " <> headOr "?" path
+                                        <> ", but the configuration excludes it (skip)")
       | otherwise = do
           sts <- foldM (\acc d -> concat <$> traverse (step d) acc) [st] (paramDeps info c)
           pure [(ch, o <> [c]) | (ch, o) <- sts]
@@ -243,8 +243,8 @@ plansOf info root = visit [] root ([], [])
         step (DepInterface i) s@(ch, o) = case lookup i ch of
           Just impl -> visit path' impl s
           Nothing -> case filter (`notElem` path') (implementers info i) of
-            [] -> Left ("nenhum contrato do arquivo implementa a interface " <> i
-                         <> ", parâmetro do construtor de " <> c)
+            [] -> Left ("no contract in the file implements the interface " <> i
+                         <> ", a constructor parameter of " <> c)
             is -> concat <$> traverse (\impl -> visit path' impl (ch <> [(i, impl)], o)) is
     headOr d xs = case xs of
       x : _ -> x
@@ -255,9 +255,9 @@ campaignsOf cfg info root = case plansOf info root of
   Left e -> [AutoCampaign root root (Left e)]
   Right ps
     | length ps > dcMaxPlans cfg ->
-        [AutoCampaign root root (Left (show (length ps) <> " combinações de implementações de interfaces "
-                                       <> "(o máximo é " <> show (dcMaxPlans cfg) <> "); escolha os contratos "
-                                       <> "nos argumentos do construtor"))]
+        [AutoCampaign root root (Left (show (length ps) <> " combinations of interface implementations "
+                                       <> "(the maximum is " <> show (dcMaxPlans cfg) <> "); choose the contracts "
+                                       <> "in the constructor arguments"))]
     | otherwise ->
         [ AutoCampaign (planName ch) root (buildCampaign cfg info i ch order)
         | (i, (ch, order)) <- zip [0 ..] ps ]
@@ -325,14 +325,14 @@ buildCampaign cfg info planIx choices order = do
             [] -> lookup n choices >>= \impl -> case [depAddress d | d <- done, depContract d == impl] of
               a : _ -> Just a
               [] -> Nothing
-      ct <- liftSetup (maybe (Left ("o programa não tem o contrato " <> c)) Right (findContract c (iWorld info)))
+      ct <- liftSetup (maybe (Left ("the program has no contract " <> c)) Right (findContract c (iWorld info)))
       when (v > 0 && not (constructorPayable ct)) $
-        liftSetup (Left (c <> ": valor " <> show v <> " para um construtor que não é payable"))
+        liftSetup (Left (c <> ": value " <> show v <> " for a constructor that is not payable"))
       when (length given /= length ps) $
-        liftSetup (Left (c <> ": o construtor tem " <> show (length ps) <> " parâmetros e a configuração dá "
-                         <> show (length given) <> " argumentos"))
+        liftSetup (Left (c <> ": the constructor has " <> show (length ps) <> " parameters and the configuration gives "
+                         <> show (length given) <> " arguments"))
       fixed <- forM (zip ps given) $ \((x, t), l) -> case typedLit env t l of
-        Left e -> liftSetup (Left (c <> ", parâmetro " <> x <> ": " <> e))
+        Left e -> liftSetup (Left (c <> ", parameter " <> x <> ": " <> e))
         Right (Just d) -> pure (Just d)
         Right Nothing -> case contractTy t >>= instanceOf of
           Just a -> pure (Just (address a))
@@ -349,8 +349,8 @@ buildCampaign cfg info planIx choices order = do
                 | (j, ((_, t), f)) <- zip [0 :: Int ..] (zip ps fixed) ]
           seedFor i j = dcSeed cfg + 1000003 * planIx + 10007 * k + 101 * i + j + 1000000007 * variant
           tryAt i last'
-            | i >= attempts = liftSetup (Left ("implantação de " <> c <> " falhou"
-                                               <> (if attempts > 1 then " em " <> show attempts <> " tentativas" else "")
+            | i >= attempts = liftSetup (Left ("deployment of " <> c <> " failed"
+                                               <> (if attempts > 1 then " after " <> show attempts <> " attempts" else "")
                                                <> ": " <> last'))
             | otherwise =
                 let as = argsFor i

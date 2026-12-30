@@ -1,110 +1,110 @@
-boitata 0.3.0.0 · semente 1 · 500 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · seed 1 · 500 sequences of up to 30 steps per campaign
 
 examples/Adoption.sol
-  OK      AdoptionTest  (500 sequências, 5823 passos, 34% sem sucesso)
+  OK      AdoptionTest  (500 sequences, 5823 steps, 34% unsuccessful)
 
 examples/AdoptionM1.sol
-  OK      AdoptionM1Test  (500 sequências, 5823 passos, 43% sem sucesso)
+  OK      AdoptionM1Test  (500 sequences, 5823 steps, 43% unsuccessful)
 
 examples/Bank.sol
-  OK      BankTest  (500 sequências, 5823 passos, 23% sem sucesso)
+  OK      BankTest  (500 sequences, 5823 steps, 23% unsuccessful)
 
 examples/Catalog.sol
-  OK      CatalogTest  (500 sequências, 5823 passos, 35% sem sucesso)
+  OK      CatalogTest  (500 sequences, 5823 steps, 35% unsuccessful)
 
 examples/CoinFlip.sol
-  OK      CoinFlipTest  (500 sequências, 5823 passos, 43% sem sucesso)
+  OK      CoinFlipTest  (500 sequences, 5823 steps, 43% unsuccessful)
 
 examples/Crowdfund.sol
-  OK      CrowdfundTest  (500 sequências, 5823 passos, 13% sem sucesso)
+  OK      CrowdfundTest  (500 sequences, 5823 steps, 13% unsuccessful)
 
 examples/FeeVault.sol
-  OK      FeeVaultTest  (500 sequências, 5823 passos, 35% sem sucesso)
+  OK      FeeVaultTest  (500 sequences, 5823 steps, 35% unsuccessful)
 
 examples/Ledger.sol
-  OK      LedgerTest  (500 sequências, 5823 passos, 12% sem sucesso)
+  OK      LedgerTest  (500 sequences, 5823 steps, 12% unsuccessful)
 
 examples/Market.sol
-  OK      BookTest  (500 sequências, 5823 passos, 46% sem sucesso)
+  OK      BookTest  (500 sequences, 5823 steps, 46% unsuccessful)
 
 examples/MyToken.sol
-  OK      MyToken  (500 sequências, 5823 passos, 36% sem sucesso)
+  OK      MyToken  (500 sequences, 5823 steps, 36% unsuccessful)
 
 examples/MyTokenM1.sol
-  OK      MyTokenM1Test  (500 sequências, 5823 passos, 38% sem sucesso)
+  OK      MyTokenM1Test  (500 sequences, 5823 steps, 38% unsuccessful)
 
 examples/MyTokenM1SelfTransfer.sol
-  OK      MyTokenM1SelfTransfer  (500 sequências, 5823 passos, 38% sem sucesso)
+  OK      MyTokenM1SelfTransfer  (500 sequences, 5823 steps, 38% unsuccessful)
 
 examples/MyTokenM1Unchecked.sol
-  OK      MyTokenM1Unchecked  (500 sequências, 5823 passos, 27% sem sucesso)
+  OK      MyTokenM1Unchecked  (500 sequences, 5823 steps, 27% unsuccessful)
 
 examples/Payroll.sol
-  OK      PayrollTest  (500 sequências, 5823 passos, 24% sem sucesso)
+  OK      PayrollTest  (500 sequences, 5823 steps, 24% unsuccessful)
 
 examples/Pool.sol
-  OK      PoolTest  (500 sequências, 5823 passos, 20% sem sucesso)
+  OK      PoolTest  (500 sequences, 5823 steps, 20% unsuccessful)
 
 examples/Profiles.sol
-  OK      ProfilesTest  (500 sequências, 5823 passos, 13% sem sucesso)
+  OK      ProfilesTest  (500 sequences, 5823 steps, 13% unsuccessful)
 
 examples/Registry.sol
-  OK      RegistryTest  (500 sequências, 5823 passos, 45% sem sucesso)
+  OK      RegistryTest  (500 sequences, 5823 steps, 45% unsuccessful)
 
 examples/Ring.sol
-  OK      RingTest  (500 sequências, 5823 passos, 2% sem sucesso)
+  OK      RingTest  (500 sequences, 5823 steps, 2% unsuccessful)
 
 examples/Timelock.sol
-  OK      TimelockTest  (500 sequências, 5823 passos, 29% sem sucesso)
+  OK      TimelockTest  (500 sequences, 5823 steps, 29% unsuccessful)
 
 examples/ValueTypes.sol
-  OK      ValueTypesTest  (500 sequências, 5823 passos, 5% sem sucesso)
+  OK      ValueTypesTest  (500 sequences, 5823 steps, 5% unsuccessful)
 
 examples/Vault.sol
-  OK      VaultTest  (500 sequências, 5823 passos, 25% sem sucesso)
+  OK      VaultTest  (500 sequences, 5823 steps, 25% unsuccessful)
 
 tests/pbt/Auction.sol
-  FALHOU  Auction
-          implantado: auction = Auction(duration = 1000)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 3 passos (semente 1, sequência 139 após 617 passos, reduzida de 5 passos):
+  FAILED  Auction
+          deployed: auction = Auction(duration = 1000)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 3 steps (seed 1, sequence 139 after 617 steps, shrunk from 5 steps):
             1. warp +1000 s  ⇒ ok
-            2. ator1 → Auction(auction).settle()  ⇒ ok
-            3. ator1 → BoitataAttacker(boitataAttacker).call_bid(0)  ⇒ revert Panic(0x1): assert falhou
+            2. actor1 → Auction(auction).settle()  ⇒ ok
+            3. actor1 → BoitataAttacker(boitataAttacker).call_bid(0)  ⇒ revert Panic(0x1): assertion failed
 
 tests/pbt/Average.sol
-  FALHOU  Average
-          implantado: average = Average()
-          propriedade falsa: Average.property_averageBetween
-          contraexemplo com 1 passo (semente 1, sequência 68 após 151 passos, reduzida de 3 passos):
-            1. ator1 → Average(average).property_averageBetween(1, 1)  ⇒ ok (false)
+  FAILED  Average
+          deployed: average = Average()
+          property falsified: Average.property_averageBetween
+          counterexample with 1 step (seed 1, sequence 68 after 151 steps, shrunk from 3 steps):
+            1. actor1 → Average(average).property_averageBetween(1, 1)  ⇒ ok (false)
 
 tests/pbt/BankSolvency.sol
-  OK      BankSolvencyTest[IBank=Bank]  (500 sequências, 5823 passos, 23% sem sucesso)
-  FALHOU  BankSolvencyTest[IBank=VulnerableBank]
-          implantado: vulnerableBank = VulnerableBank()
-          implantado: bankSolvencyTest = BankSolvencyTest(b = vulnerableBank)
-          invariante quebrado: BankSolvencyTest.invariant_solvent()
-          contraexemplo com 4 passos (semente 1, sequência 102 após 353 passos, reduzida de 12 passos):
-            1. ator1 → VulnerableBank(vulnerableBank).deposit{value: 1}()  ⇒ ok
-            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
-            3. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
-            4. ator1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
+  OK      BankSolvencyTest[IBank=Bank]  (500 sequences, 5823 steps, 23% unsuccessful)
+  FAILED  BankSolvencyTest[IBank=VulnerableBank]
+          deployed: vulnerableBank = VulnerableBank()
+          deployed: bankSolvencyTest = BankSolvencyTest(b = vulnerableBank)
+          invariant broken: BankSolvencyTest.invariant_solvent()
+          counterexample with 4 steps (seed 1, sequence 102 after 353 steps, shrunk from 12 steps):
+            1. actor1 → VulnerableBank(vulnerableBank).deposit{value: 1}()  ⇒ ok
+            2. actor1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. actor1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
+            4. actor1 → BoitataAttacker(boitataAttacker).call_withdraw()  ⇒ ok
 
 tests/pbt/Commission.sol
-  FALHOU  Commission
-          implantado: commission = Commission(fee = 20000*)
-          (* argumento gerado)
-          invariante quebrado: Commission.invariant_feeWithinVolume()
-          contraexemplo com 1 passo (semente 1, sequência 17 após 17 passos, reduzida de 1 passo):
-            1. ator1 → Commission(commission).trade(1)  ⇒ ok
+  FAILED  Commission
+          deployed: commission = Commission(fee = 20000*)
+          (* generated argument)
+          invariant broken: Commission.invariant_feeWithinVolume()
+          counterexample with 1 step (seed 1, sequence 17 after 17 steps, shrunk from 1 step):
+            1. actor1 → Commission(commission).trade(1)  ⇒ ok
 
 tests/pbt/TokenSupply.sol
-  FALHOU  TokenSupplyTest
-          implantado: myTokenM1SelfTransfer = MyTokenM1SelfTransfer(initialSupply = 100)
-          implantado: tokenSupplyTest = TokenSupplyTest(t = myTokenM1SelfTransfer)
-          invariante quebrado: TokenSupplyTest.invariant_actorsWithinSupply()
-          contraexemplo com 1 passo (semente 1, sequência 134 após 574 passos, reduzida de 8 passos):
-            1. ator1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
+  FAILED  TokenSupplyTest
+          deployed: myTokenM1SelfTransfer = MyTokenM1SelfTransfer(initialSupply = 100)
+          deployed: tokenSupplyTest = TokenSupplyTest(t = myTokenM1SelfTransfer)
+          invariant broken: TokenSupplyTest.invariant_actorsWithinSupply()
+          counterexample with 1 step (seed 1, sequence 134 after 574 steps, shrunk from 8 steps):
+            1. actor1 → MyTokenM1SelfTransfer(myTokenM1SelfTransfer).transfer(actor1, 1)  ⇒ ok (true)
 
-resumo: 22 passaram, 5 falharam, 0 com erro (26 arquivos)
+summary: 22 passed, 5 failed, 0 with errors (26 files)

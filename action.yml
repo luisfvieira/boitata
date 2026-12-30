@@ -10,61 +10,61 @@
 # já têm a libgmp) e é conferido com o sha256 publicado na release. Com `binary`, usa um
 # binário local (o CI deste repositório faz isso).
 name: Boitatá
-description: Testes baseados em propriedades (invariant_* e property_*) para contratos MiniSol
+description: Property-based testing (invariant_* and property_*) for MiniSol contracts
 branding:
   icon: check-circle
   color: blue
 
 inputs:
   paths:
-    description: Arquivos .sol ou diretórios, separados por espaços (padrão; files do boitata.toml)
+    description: .sol files or directories, separated by spaces (default; files in boitata.toml)
     required: false
     default: ""
   config:
-    description: Arquivo de configuração (padrão; boitata.toml no diretório de trabalho ou acima)
+    description: Configuration file (default; boitata.toml in the working directory or above)
     required: false
     default: ""
   args:
-    description: Opções extras de `boitata test`, separadas por espaços (por exemplo, --runs 2000 --seed 1)
+    description: Extra options of `boitata test`, separated by spaces (for example, --runs 2000 --seed 1)
     required: false
     default: ""
   export-dir:
-    description: Diretório dos contraexemplos exportados como testes Foundry (vazio desliga)
+    description: Directory of the counterexamples exported as Foundry tests (empty turns it off)
     required: false
     default: boitata-counterexamples
   upload-artifact:
-    description: Enviar os contraexemplos exportados como artefato quando houver falhas
+    description: Upload the exported counterexamples as an artifact when there are failures
     required: false
     default: "true"
   fail-on-counterexample:
-    description: Falhar o passo quando uma propriedade falha (saída 1). Erros (saída 2) sempre falham
+    description: Fail the step when a property fails (exit code 1). Errors (exit code 2) always fail
     required: false
     default: "true"
   version:
-    description: Release do Boitatá a baixar (padrão; a versão da ação)
+    description: Boitatá release to download (default; the version of the action)
     required: false
     default: ""
   binary:
-    description: Caminho de um binário boitata já disponível (não baixa a release)
+    description: Path of a boitata binary already available (does not download the release)
     required: false
     default: ""
   working-directory:
-    description: Diretório onde o Boitatá roda
+    description: Directory where Boitatá runs
     required: false
     default: "."
 
 outputs:
   exit-code:
-    description: "Código de saída do Boitatá: 0 passou, 1 uma propriedade falhou, 2 erro"
+    description: "Exit code of Boitatá: 0 passed, 1 a property failed, 2 error"
     value: ${{ steps.run.outputs.exit-code }}
   summary:
-    description: Caminho do resumo em Markdown
+    description: Path of the Markdown summary
     value: ${{ steps.run.outputs.summary }}
 
 runs:
   using: composite
   steps:
-    - name: Instalar o Boitatá
+    - name: Install Boitatá
       id: install
       shell: bash
       env:
@@ -81,12 +81,12 @@ runs:
           chmod +x "$bin"
         else
           if [ "$RUNNER_OS_NAME" != "Linux" ] || [ "$RUNNER_ARCH_NAME" != "X64" ]; then
-            echo "::error::a release do Boitatá só tem binário para linux x86_64"
+            echo "::error::the Boitatá release only has a binary for linux x86_64"
             exit 2
           fi
           version="${INPUT_VERSION:-$ACTION_REF}"
           if [ -z "$version" ]; then
-            echo "::error::sem versão: use a ação com uma tag (uses: ...@v0.3.0) ou dê version ou binary"
+            echo "::error::no version: use the action with a tag (uses: ...@v0.3.0) or set version or binary"
             exit 2
           fi
           repo="${ACTION_REPOSITORY:-luisfvieira/boitata}"
@@ -98,12 +98,12 @@ runs:
           # extraído depois de conferido.
           for f in "$asset" "$asset.sha256"; do
             if ! curl -fsSL --retry 3 -o "$dir/$f" "$base/$f"; then
-              echo "::error::não consegui baixar $base/$f (a release $version existe e o repositório $repo é público?)"
+              echo "::error::could not download $base/$f (does release $version exist, and is the repository $repo public?)"
               exit 2
             fi
           done
           if ! (cd "$dir" && sha256sum --check --status "$asset.sha256"); then
-            echo "::error::o sha256 de $asset não confere com $asset.sha256 da release $version"
+            echo "::error::the sha256 of $asset does not match $asset.sha256 of release $version"
             exit 2
           fi
           tar -xzf "$dir/$asset" -C "$dir"
@@ -112,7 +112,7 @@ runs:
         "$bin" --version
         echo "bin=$bin" >> "$GITHUB_OUTPUT"
 
-    - name: Rodar boitata test
+    - name: Run boitata test
       id: run
       shell: bash
       working-directory: ${{ inputs.working-directory }}
@@ -132,7 +132,7 @@ runs:
         read -r -a paths <<< "$INPUT_PATHS"
         args+=("${extra[@]}" "${paths[@]}")
         # O GitHub roda `bash -eo pipefail`: sem o `||`, a saída 1 do Boitatá encerraria o passo
-        # aqui, sem as saídas, sem o artefato e sem o passo Resultado (fail-on-counterexample).
+        # aqui, sem as saídas, sem o artefato e sem o passo Result (fail-on-counterexample).
         code=0
         "$BOITATA" "${args[@]}" || code=$?
         [ -f "$summary" ] && cat "$summary" >> "$GITHUB_STEP_SUMMARY"
@@ -144,27 +144,27 @@ runs:
         fi
         echo "exported=$exported" >> "$GITHUB_OUTPUT"
 
-    - name: Enviar os contraexemplos
+    - name: Upload the counterexamples
       if: steps.run.outputs.exported == 'true' && inputs.upload-artifact == 'true'
       uses: actions/upload-artifact@v7
       with:
         name: boitata-counterexamples
         path: ${{ inputs.working-directory }}/${{ inputs.export-dir }}
 
-    - name: Resultado
+    - name: Result
       shell: bash
       env:
         CODE: ${{ steps.run.outputs.exit-code }}
         FAIL_ON_CX: ${{ inputs.fail-on-counterexample }}
       run: |
         if [ "$CODE" = "2" ]; then
-          echo "::error::boitata: um arquivo ou campanha não pôde rodar (saída 2)"
+          echo "::error::boitata: a file or campaign could not run (exit code 2)"
           exit 2
         fi
         if [ "$CODE" = "1" ]; then
           if [ "$FAIL_ON_CX" = "true" ]; then
-            echo "::error::boitata: uma propriedade falhou; o contraexemplo está no resumo"
+            echo "::error::boitata: a property failed; the counterexample is in the summary"
             exit 1
           fi
-          echo "::warning::boitata: uma propriedade falhou; o contraexemplo está no resumo"
+          echo "::warning::boitata: a property failed; the counterexample is in the summary"
         fi

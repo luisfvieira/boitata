@@ -56,7 +56,7 @@ targetEntries :: World -> [Address] -> Either String [Entry]
 targetEntries w = fmap concat . traverse entriesAt
   where
     entriesAt a = case codeAt a w >>= \n -> (,) n <$> findContract n w of
-      Nothing -> Left ("sem contrato no endereço " <> renderAddress a)
+      Nothing -> Left ("no contract at address " <> renderAddress a)
       Just (n, c) ->
         Right [Entry a n s | s <- externalInterface c, entryKind s == FunctionEntry]
 
@@ -137,9 +137,9 @@ renderStep :: Labels -> Step -> String
 renderStep ls (StepCall c) = renderCall ls c
 renderStep ls (StepSend from t v) =
   renderAddr ls from <> " → " <> sendContract t <> "(" <> renderAddr ls (sendAddress t)
-  <> ") envio de " <> show v <> " wei"
+  <> ") transfer of " <> show v <> " wei"
 renderStep _ (StepWarp d) = "warp +" <> show d <> " s"
-renderStep _ (StepRoll d) = "roll +" <> show d <> " blocos"
+renderStep _ (StepRoll d) = "roll +" <> show d <> " blocks"
 renderStep _ (StepRandao r) = "prevrandao = " <> show r
 
 -- | Um argumento, de acordo com o tipo do parâmetro. Structs aparecem como o
