@@ -65,7 +65,7 @@ haskellTests = testGroup "exemplo Haskell (02-haskell.md)"
       r <- campaignReport Reentrant
       case r of
         Failed {reportCounterexample = cx} ->
-          cxFailure cx @?= InvariantBroken "o cofre cobre todos os saldos"
+          cxFailure cx @?= InvariantBroken "the vault covers all balances"
         _ -> assertFailure (renderReport r)
   , testCase "a campanha não acha a taxa em unchecked" $ do
       r <- campaignReport UncheckedFee

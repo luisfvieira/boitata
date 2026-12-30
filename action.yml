@@ -17,11 +17,11 @@ branding:
 
 inputs:
   paths:
-    description: .sol files or directories, separated by spaces (default; files in boitata.toml)
+    description: ".sol files or directories, separated by spaces (default: files in boitata.toml)"
     required: false
     default: ""
   config:
-    description: Configuration file (default; boitata.toml in the working directory or above)
+    description: "Configuration file (default: boitata.toml in the working directory or above)"
     required: false
     default: ""
   args:
@@ -41,7 +41,7 @@ inputs:
     required: false
     default: "true"
   version:
-    description: Boitatá release to download (default; the version of the action)
+    description: "Boitatá release to download (default: the version of the action)"
     required: false
     default: ""
   binary:

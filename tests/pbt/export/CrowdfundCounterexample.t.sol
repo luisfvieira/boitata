@@ -91,7 +91,7 @@ contract Crowdfund {
     }
 }
 
-/// Counterexample found by Boitatá (seed 1, sequence 129): invariant broken: saldo = seed + raised.
+/// Counterexample found by Boitatá (seed 1, sequence 129): invariant broken: balance = seed + raised.
 contract CrowdfundCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant fund = address(uint160(0xc0000000));
@@ -127,7 +127,7 @@ contract CrowdfundCounterexample {
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: saldo = seed + raised");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: balance = seed + raised");
     }
 
     /// The property violated at the end of the counterexample (a revert also violates it).

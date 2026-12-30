@@ -223,7 +223,7 @@ natspecContracts path tags = (Map.toList (Map.fromListWith (flip combine) entrie
         Left e -> Left ("@custom:boitata-value: " <> e)
       ("custom:boitata-skip", DocContract) -> Just (Right (ContractEntry Nothing Nothing (Just True)))
       (n, _)
-        | "custom:boitata-" `isPrefixOf` n -> Just (Left ("tag @" <> n <> " unknown or misplaced "
+        | "custom:boitata-" `isPrefixOf` n -> Just (Left ("tag @" <> n <> " is unknown or misplaced "
                                                          <> "(args and value go on the constructor, skip on the contract)"))
         | "boitata" `isPrefixOf` n -> Just (Left ("tag @" <> n <> ": solc only accepts custom tags written as "
                                                  <> "@custom:" <> n))

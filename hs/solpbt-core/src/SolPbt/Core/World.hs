@@ -541,7 +541,7 @@ etherBalance addr w = balanceOf (worldState w) addr
 -- @coq/TypeSafety.v@), desde que o saldo caiba em @uint256@.
 deal :: Address -> Integer -> World -> World
 deal addr n w
-  | n < 0 || n >= 2 ^ (256 :: Int) = error ("deal: balance out of uint256: " <> show n)
+  | n < 0 || n >= 2 ^ (256 :: Int) = error ("deal: balance out of uint256 range: " <> show n)
   | otherwise = w {worldState = setBalance (worldState w) addr n}
 
 -- * Interface externa

@@ -53,14 +53,14 @@ deployAlone c name args = case newWorld [c] of
     (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
 
 -- | Campanha do token implantado por alice com 100 tokens e o invariante
--- "soma de balanceOf = totalSupply".
+-- "sum of balanceOf = totalSupply".
 tokenCampaign :: Contract -> String -> Campaign
 tokenCampaign c name =
   let (tok, w) = deployAlone c name [uint 100]
   in (campaign w [tok] actors [supplyInvariant tok]) {campaignLabels = labels <> [(tok, "token")]}
 
 supplyInvariant :: Address -> Invariant
-supplyInvariant tok = invariant "soma de balanceOf = totalSupply" $ \w ->
+supplyInvariant tok = invariant "sum of balanceOf = totalSupply" $ \w ->
   case (sumOfMapping tok "balanceOf" w, getter tok "totalSupply" [] w) of
     (Just s, Just (DVal (VInt t))) -> s == t
     _ -> False
@@ -106,13 +106,13 @@ tokenTests =
   , testCase "transferência para si mesmo: contraexemplo mínimo em todas as sementes" $
       mapM_ (\s -> do
         let r = checkWithSeed s defaultConfig selfCampaign
-        failure r @?= Just (InvariantBroken "soma de balanceOf = totalSupply")
+        failure r @?= Just (InvariantBroken "sum of balanceOf = totalSupply")
         map (shape . fst) (steps r) @?= [(alice, "transfer", [(DVal (VInt alice)), (DVal (VInt 1))])])
         seeds
   , testCase "transferência para si mesmo: relatório" $ do
       let txt = renderReport (checkWithSeed 1 defaultConfig selfCampaign)
       assertBool txt ("FAILED" `isInfixOf` txt)
-      assertBool txt ("invariant broken: soma de balanceOf = totalSupply" `isInfixOf` txt)
+      assertBool txt ("invariant broken: sum of balanceOf = totalSupply" `isInfixOf` txt)
       assertBool txt ("alice → MyTokenM1SelfTransfer(token).transfer(alice, 1)  ⇒ ok (true)"
                       `isInfixOf` txt)
   , testCase "transferência para si mesmo: estado depois do contraexemplo (ver ExamplesM1.t.sol)" $ do
@@ -126,7 +126,7 @@ tokenTests =
   , testCase "unchecked: contraexemplo de uma transferência acima do saldo" $
       mapM_ (\s -> do
         let r = checkWithSeed s defaultConfig uncheckedCampaign
-        failure r @?= Just (InvariantBroken "soma de balanceOf = totalSupply")
+        failure r @?= Just (InvariantBroken "sum of balanceOf = totalSupply")
         case map (shape . fst) (steps r) of
           [(from, "transfer", [_, (DVal (VInt v))])] ->
             v @?= (if from == alice then 101 else 1)
@@ -201,8 +201,8 @@ engineTests =
         @?= renderReport (checkWithSeed 42 defaultConfig c)
   , testCase "invariante falso já no estado inicial: contraexemplo vazio" $ do
       let c = (tokenCampaign myTokenM1 "MyTokenM1")
-                {campaignInvariants = [invariant "nunca" (const False)]}
-      failure (checkWithSeed 1 defaultConfig c) @?= Just (InvariantBroken "nunca")
+                {campaignInvariants = [invariant "never" (const False)]}
+      failure (checkWithSeed 1 defaultConfig c) @?= Just (InvariantBroken "never")
       steps (checkWithSeed 1 defaultConfig c) @?= []
   , testCase "campanha sem atores é rejeitada" $ do
       let c = (tokenCampaign myTokenM1 "MyTokenM1") {campaignActors = []}
@@ -261,7 +261,7 @@ batch = elaborated $ contractT "Batch"
 batchCampaign :: Campaign
 batchCampaign =
   let (a, w) = deployAlone batch "Batch" []
-      inv = invariant "soma de balanceOf = paid" $ \v ->
+      inv = invariant "sum of balanceOf = paid" $ \v ->
         case (sumOfMapping a "balanceOf" v, getter a "paid" [] v) of
           (Just t, Just (DVal (VInt p))) -> t == p
           _ -> False
@@ -283,7 +283,7 @@ deepTests =
   , testCase "o contraexemplo com um array de structs é reduzido a dois pagamentos mínimos" $
       mapM_ (\k -> do
         let r = checkWithSeed k defaultConfig batchCampaign
-        failure r @?= Just (InvariantBroken "soma de balanceOf = paid")
+        failure r @?= Just (InvariantBroken "sum of balanceOf = paid")
         map (shape . fst) (steps r)
           @?= [(alice, "payBatch", [arrayV [payment alice 0, payment alice 1]])])
         seeds
@@ -326,7 +326,7 @@ catalogStale = elaborated (replaceUpdate catalogSource)
 catalogCampaign :: Contract -> Campaign
 catalogCampaign c =
   let (a, w) = deployAlone c "Catalog" [uint 100]
-      inv = invariant "Registered mostra a entrada gravada" $ \v ->
+      inv = invariant "Registered shows the stored entry" $ \v ->
         and [ query alice a "entries" [i] v == Success (case e of DTup fs -> fs; _ -> [])
             | Event _ "Registered" [_, i, e] <- lastEvents v ]
   in (campaign w [a] actors [inv]) {campaignLabels = labels <> [(a, "catalog")]}
@@ -338,7 +338,7 @@ eventTests =
   , testCase "o evento com o valor antigo é encontrado e reduzido a duas chamadas" $
       mapM_ (\k -> do
         let r = checkWithSeed k defaultConfig (catalogCampaign catalogStale)
-        failure r @?= Just (InvariantBroken "Registered mostra a entrada gravada")
+        failure r @?= Just (InvariantBroken "Registered shows the stored entry")
         case map (shape . fst) (steps r) of
           [first, final] -> do
             assertBool ("registra uma entrada com valor 0: " <> show first) $
@@ -369,7 +369,7 @@ feeVaultCampaign :: Contract -> Campaign
 feeVaultCampaign c =
   let (a, w) = deployAlone c "FeeVault" [uint 250, uint 0]
       num f v = case query alice a f [] v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
-      inv = invariant "Deposited cobra fee / BPS" $ \v ->
+      inv = invariant "Deposited charges fee / BPS" $ \v ->
         and [ Just f == ((\r b -> (net + f) * r `div` b) <$> num "fee" v <*> num "BPS" v)
             | Event _ "Deposited" [_, DVal (VInt net), DVal (VInt f)] <- lastEvents v ]
   in (campaign w [a] actors [inv]) {campaignLabels = labels <> [(a, "vault")]}
@@ -381,7 +381,7 @@ constTests =
   , testCase "a taxa zero por dividir antes é encontrada e reduzida ao depósito mínimo (1024)" $
       mapM_ (\k -> do
         let r = checkWithSeed k defaultConfig (feeVaultCampaign feeVaultEarlyDiv)
-        failure r @?= Just (InvariantBroken "Deposited cobra fee / BPS")
+        failure r @?= Just (InvariantBroken "Deposited charges fee / BPS")
         case map (shape . fst) (steps r) of
           [(_, "deposit", [DVal (VInt amt)])] ->
             amt @?= 1024
@@ -409,7 +409,7 @@ timelockCampaign c =
   let (a, w) = deployAlone c "Timelock" [uint 100]
       num f args v = case query alice a f args v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
       bounded = invariant "delay <= 1000000" $ \v -> maybe False (<= 1000000) (num "delay" [] v)
-      sums = invariant "total = soma dos saldos" $ \v ->
+      sums = invariant "total = sum of balances" $ \v ->
         num "total" [] v == (sum <$> traverse (\x -> num "balances" [address x] v) actors)
   in (campaign w [a] actors [bounded, sums]) {campaignLabels = labels <> [(a, "timelock")]}
 
@@ -453,9 +453,9 @@ crowdfundCampaign c =
         (Success [], a', w') -> (a', w')
         (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
       num f v = case query alice a f [] v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
-      held = invariant "saldo = seed + raised" $ \v ->
+      held = invariant "balance = seed + raised" $ \v ->
         Just (etherBalance a v) == ((+) <$> num "seed" v <*> num "raised" v)
-      sums = invariant "raised = soma das contribuições" $ \v ->
+      sums = invariant "raised = sum of contributions" $ \v ->
         num "raised" v == sumOfMapping a "contributions" v
   in (campaign w [a] actors [held, sums]) {campaignLabels = labels <> [(a, "fund")]}
 
@@ -466,7 +466,7 @@ etherTests =
   , testCase "a contribuição pequena guardada sem registro é reduzida a contribute{value: 1}" $
       mapM_ (\k -> do
         let r = checkWithSeed k defaultConfig (crowdfundCampaign crowdfundSilent)
-        failure r @?= Just (InvariantBroken "saldo = seed + raised")
+        failure r @?= Just (InvariantBroken "balance = seed + raised")
         case map fst (steps r) of
           [x] -> do
             shape x @?= (alice, "contribute", [])
@@ -507,9 +507,9 @@ vaultCampaign src =
       (sv, w2) = dep "Saver" [address v] w1
       (at, w) = dep "Attacker" [address v] w2
       total x = case query alice v "totalDeposits" [] x of Success [DVal (VInt z)] -> Just z; _ -> Nothing
-      sums = invariant "soma dos saldos = totalDeposits" $ \x ->
+      sums = invariant "sum of balances = totalDeposits" $ \x ->
         sumOfMapping v "balances" x == total x
-      held = invariant "ether do cofre = totalDeposits" $ \x -> Just (etherBalance v x) == total x
+      held = invariant "vault ether = totalDeposits" $ \x -> Just (etherBalance v x) == total x
   in (campaign w [v, sv, at] actors [sums, held])
        {campaignLabels = labels <> [(v, "vault"), (sv, "saver"), (at, "attacker")]}
 
@@ -520,7 +520,7 @@ extCallTests =
   , testCase "a reentrância é encontrada e reduzida a um depósito e um attack{value: 1}" $
       mapM_ (\k -> do
         let r = checkWithSeed k defaultConfig (vaultCampaign vaultReentrant)
-        failure r @?= Just (InvariantBroken "soma dos saldos = totalDeposits")
+        failure r @?= Just (InvariantBroken "sum of balances = totalDeposits")
         case map fst (steps r) of
           [d, x] -> do
             callValue d @?= 1
@@ -544,7 +544,7 @@ bankCampaign name =
         (o, _, _) -> error ("implantação falhou: " <> renderOutcome o)
       (b, w1) = dep name [] funded
       (k, wk) = dep "Attacker" [address b] w1
-      covered = invariant "ether do banco >= soma dos saldos" $ \x ->
+      covered = invariant "bank ether >= sum of balances" $ \x ->
         maybe False (etherBalance b x >=) (sumOfMapping b "balances" x)
   in (campaign wk [b, k] actors [covered])
        {campaignLabels = labels <> [(b, "bank"), (k, "attacker")]}
@@ -556,7 +556,7 @@ bankTests =
   , testCase "a reentrância no VulnerableBank é reduzida a um depósito e um attack{value: 1}" $
       mapM_ (\k -> do
         let r = checkWithSeed k defaultConfig (bankCampaign "VulnerableBank")
-        failure r @?= Just (InvariantBroken "ether do banco >= soma dos saldos")
+        failure r @?= Just (InvariantBroken "bank ether >= sum of balances")
         case map fst (steps r) of
           [d, x] -> do
             callValue d @?= 1

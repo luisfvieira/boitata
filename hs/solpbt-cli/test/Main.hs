@@ -251,6 +251,10 @@ literalTests = testGroup "valores"
   , testCase "listas, tuplas, nomes e _" $
       parseLits "1, true, actor2, [1, 2], (3, Bank), _" @?=
         Right [LInt 1, LBool True, LName "actor2", LList [LInt 1, LInt 2], LTuple [LInt 3, LName "Bank"], LDefault]
+  , testCase "a mensagem de um literal mal formado traz a explicação, não o acento circunflexo" $ do
+      let Left e = parseLits "1 +"
+      assertBool e ("invalid value: \"1 +\": unexpected '+'" `isInfixOf` e)
+      assertBool e (not ("^" `isInfixOf` e))
   , testCase "lista vazia" $ parseLits "  " @?= Right []
   , testCase "valores tipados" $ do
       let env = LitEnv [0x10000, 0x20000] [("Bank", 0xBA)]

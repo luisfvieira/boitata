@@ -131,7 +131,7 @@ setupCallWith v from to f args = do
   w <- currentWorld
   case callWith v from to f args w of
     (Success rs, w') -> record (SetupCall from to f args v) w' >> pure rs
-    (o, _) -> liftSetup (Left ("call " <> f <> " of the setup failed: " <> renderOutcome o))
+    (o, _) -> liftSetup (Left ("setup call " <> f <> " failed: " <> renderOutcome o))
 
 setupSend :: Address -> Address -> Integer -> SetupM ()
 setupSend from to v = do

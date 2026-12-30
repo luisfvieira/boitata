@@ -318,7 +318,7 @@ warnUnknownContracts out s files = unless (null (sFileContracts s)) $ do
   srcs <- mapM T.readFile files
   forM_ (sFileContracts s) $ \(c, _) ->
     unless (any (T.isInfixOf (T.pack ("contract " <> c))) srcs) $
-      errLine out ("warning: the configuration names the contract " <> c <> ", which no file has")
+      errLine out ("warning: the configuration names contract " <> c <> ", which is not in any file")
 
 runFile :: Out -> Settings -> Bool -> FilePath -> IO [Row]
 runFile out s running path = do

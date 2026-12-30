@@ -34,7 +34,7 @@ contract Batch {
     }
 }
 
-/// Counterexample found by Boitatá (seed 1, sequence 3): invariant broken: soma de balanceOf = paid.
+/// Counterexample found by Boitatá (seed 1, sequence 3): invariant broken: sum of balanceOf = paid.
 contract BatchCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant batch = address(uint160(0xc0000000));
@@ -67,7 +67,7 @@ contract BatchCounterexample {
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: soma de balanceOf = paid");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: sum of balanceOf = paid");
     }
 
     /// The property violated at the end of the counterexample (a revert also violates it).

@@ -147,7 +147,7 @@ autoCampaigns cfg sp = do
       skipped = [c | c <- contracts, ccSkip (cc c)]
       concrete = [c | c <- contracts, c `notElem` skipped]
   forM_ (dcContracts cfg) $ \(c, _) ->
-    unless (c `elem` contracts) $ Left ("the configuration names the contract " <> c <> ", which the file does not have")
+    unless (c `elem` contracts) $ Left ("the configuration names contract " <> c <> ", which is not in the file")
   when (null (dcActors cfg)) $ Left "the campaign needs at least one actor"
   args <- forM concrete $ \c -> case ccArgs (cc c) of
     Nothing -> Right (c, [])
@@ -329,8 +329,8 @@ buildCampaign cfg info planIx choices order = do
       when (v > 0 && not (constructorPayable ct)) $
         liftSetup (Left (c <> ": value " <> show v <> " for a constructor that is not payable"))
       when (length given /= length ps) $
-        liftSetup (Left (c <> ": the constructor has " <> show (length ps) <> " parameters and the configuration gives "
-                         <> show (length given) <> " arguments"))
+        liftSetup (Left (c <> ": the constructor has " <> count (length ps) "parameter" <> " and the configuration gives "
+                         <> count (length given) "argument"))
       fixed <- forM (zip ps given) $ \((x, t), l) -> case typedLit env t l of
         Left e -> liftSetup (Left (c <> ", parameter " <> x <> ": " <> e))
         Right (Just d) -> pure (Just d)
@@ -360,6 +360,10 @@ buildCampaign cfg info planIx choices order = do
                        pure (Deployed c a ps as v generated)
                      (o, _, _) -> tryAt (i + 1) (renderOutcome o)
       tryAt (0 :: Int) ""
+
+-- | @count 1 "argument"@ é @1 argument@; os outros números levam o plural.
+count :: Int -> String -> String
+count n w = show n <> " " <> w <> (if n == 1 then "" else "s")
 
 -- | Os contratos implantados, com os argumentos de um roteiro da mesma
 -- campanha ('Variants').

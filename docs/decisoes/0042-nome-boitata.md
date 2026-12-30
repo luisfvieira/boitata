@@ -33,8 +33,10 @@ links. As ferramentas da área têm nomes de criaturas, como Echidna e Medusa.
 6. **Saída em inglês.** Tudo o que a CLI, os testes Foundry exportados e a GitHub Action escrevem
    passa do português para o inglês, como os erros do parser já eram: quem usa Solidity não precisa
    ler português, e mudar a saída depois da primeira release pública afetaria quem a processa. Os
-   atores aparecem como `actor1`, a forma que a configuração já aceitava. A documentação, os
-   comentários e os erros de compilação da EDSL em Haskell continuam em português.
+   atores aparecem como `actor1`, a forma que a configuração já aceitava. Os nomes dos invariantes
+   Haskell e as mensagens de `require` dos exemplos também ficam em inglês, porque aparecem no
+   relatório e nos testes exportados. A documentação, os comentários e os erros de compilação da
+   EDSL em Haskell continuam em português.
 
 ## Consequências
 

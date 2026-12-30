@@ -64,7 +64,7 @@ contract MyTokenM1SelfTransfer {
     }
 }
 
-/// Counterexample found by Boitatá (seed 1, sequence 65): invariant broken: soma de balanceOf = totalSupply.
+/// Counterexample found by Boitatá (seed 1, sequence 65): invariant broken: sum of balanceOf = totalSupply.
 contract MyTokenSelfTransferCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant token = address(uint160(0xc0000000));
@@ -97,7 +97,7 @@ contract MyTokenSelfTransferCounterexample {
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: soma de balanceOf = totalSupply");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: sum of balanceOf = totalSupply");
     }
 
     /// The property violated at the end of the counterexample (a revert also violates it).

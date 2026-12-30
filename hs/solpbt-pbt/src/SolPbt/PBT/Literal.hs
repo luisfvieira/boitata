@@ -76,11 +76,13 @@ parseLit = runP (sc *> lit <* eof)
 
 runP :: P a -> String -> Either String a
 runP p s = case parse p "" s of
-  Left e -> Left ("invalid value: " <> show s <> ": " <> firstLine (errorBundlePretty e))
+  Left e -> Left ("invalid value: " <> show s <> ": " <> explanation (errorBundlePretty e))
   Right x -> Right x
   where
-    firstLine t = case filter (not . null) (drop 1 (lines t)) of
-      _ : _ : msg : _ -> dropWhile (== ' ') msg
+    -- Depois da posição, o megaparsec mostra três linhas com o trecho e o
+    -- acento circunflexo; a explicação vem a seguir.
+    explanation t = case filter (not . null) (drop 1 (lines t)) of
+      _ : _ : _ : msg@(_ : _) -> intercalate "; " msg
       ls -> intercalate "; " ls
 
 lit :: P Lit

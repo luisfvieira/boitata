@@ -84,7 +84,7 @@ savings variant = contract $ do
     ifThen (not ok) $ revertWith failed ()
     when (variant P.== Reentrant) $ balances ! sender .= 0
   ctor (arg "lock", arg "bps") $ \(lock, bps) -> do
-    require (bps <= 10000) "taxa acima de 100%"
+    require (bps <= 10000) "fee above 100%"
     lockTime .= lock
     feeBps .= bps
 ```
@@ -191,7 +191,7 @@ que um contrato Solidity não consegue:
 
 ```haskell
 solvent :: W.Address -> Invariant
-solvent s = invariantWithSolidity "o cofre cobre todos os saldos" holds sol
+solvent s = invariantWithSolidity "the vault covers all balances" holds sol
   where
     holds w = maybe False (P.<= W.etherBalance s w) (sumOfMapping s "balances" w)
     sol w =
@@ -224,7 +224,7 @@ ghci> putStrLn (renderReport (checkWithSeed 1 defaultConfig { cfgRuns = 2000 } c
 
 ```text
 boitata: FAILED (seed 1, sequence 519)
-  invariant broken: o cofre cobre todos os saldos
+  invariant broken: the vault covers all balances
   counterexample with 5 steps (the first failing sequence had 7 steps; 8 sequences shrunk):
     1. actor1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
     2. warp +86400 s  ⇒ ok
@@ -257,7 +257,7 @@ savingsExport variant = do
 
 O teste da variante `Reentrant` termina conferindo a forma Solidity do invariante, com as
 chaves do mundo final: o primeiro ator e o atacante. Ele falha no `forge test` com
-`boitata: invariant broken: o cofre cobre todos os saldos`. Com `defaultExport`, o programa vai
+`boitata: invariant broken: the vault covers all balances`. Com `defaultExport`, o programa vai
 impresso no teste; `ImportFiles` o importa de arquivos. O modo estrito compara cada passo com o
 interpretador.
 

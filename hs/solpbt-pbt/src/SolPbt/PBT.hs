@@ -114,7 +114,7 @@ data Variants = Variants
 defaultActors :: [Address]
 defaultActors = [0x10000, 0x20000, 0x30000]
 
--- | Campanha com rótulos @ator1@, @ator2@, ... para os atores.
+-- | Campanha com rótulos @actor1@, @actor2@, ... para os atores.
 campaign :: World -> [Address] -> [Address] -> [Invariant] -> Campaign
 campaign w targets actors invs =
   Campaign w targets actors invs [(a, "actor" <> show i) | (i, a) <- zip [1 :: Int ..] actors] Nothing Nothing

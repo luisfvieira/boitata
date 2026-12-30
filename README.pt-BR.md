@@ -36,7 +36,7 @@ contract SavingsTest {
 
 ```text
 $ boitata test Savings.sol
-  OK      SavingsTest[ISavings=Savings]  (2000 sequences, 23378 steps, 32% unsuccessful)
+  OK      SavingsTest[ISavings=Savings]  (2000 sequences, 23378 steps, 31% unsuccessful)
   FAILED  SavingsTest[ISavings=SavingsReentrant]
           invariant broken: SavingsTest.invariant_solvent()
           counterexample with 5 steps (...):

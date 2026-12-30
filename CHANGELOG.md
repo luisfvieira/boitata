@@ -23,6 +23,9 @@ Os nomes antigos deixam de ser lidos. Para atualizar um projeto:
 A saída da linha de comando, os testes exportados e a GitHub Action agora são em inglês: `FALHOU` virou
 `FAILED`, e os atores, `actor1`, `actor2` etc. Um script que lê a saída precisa ser ajustado.
 
+Um valor mal formado numa tag ou no `boitata.toml` agora mostra a explicação do erro. Antes, a mensagem
+trazia só um `^`.
+
 Nos testes Foundry exportados, o atacante agora é o `BoitataAttacker`, e as mensagens começam com
 `boitata:`. A Action exporta para `boitata-counterexamples`, se `export-dir` não disser outro.
 
