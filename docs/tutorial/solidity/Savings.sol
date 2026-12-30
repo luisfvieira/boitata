@@ -28,7 +28,7 @@ contract Savings {
 
     /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
-        require(bps <= 10000, "taxa acima de 100%");
+        require(bps <= 10000, "fee above 100%");
         lockTime = lock;
         feeBps = bps;
     }
@@ -65,7 +65,7 @@ contract SavingsReentrant {
 
     /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
-        require(bps <= 10000, "taxa acima de 100%");
+        require(bps <= 10000, "fee above 100%");
         lockTime = lock;
         feeBps = bps;
     }
@@ -102,7 +102,7 @@ contract SavingsUncheckedFee {
 
     /// @custom:boitata-args 1 days, 50
     constructor(uint256 lock, uint256 bps) {
-        require(bps <= 10000, "taxa acima de 100%");
+        require(bps <= 10000, "fee above 100%");
         lockTime = lock;
         feeBps = bps;
     }

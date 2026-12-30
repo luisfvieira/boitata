@@ -3,7 +3,7 @@ pragma solidity ^0.8.27;
 
 /// MyTokenM1 com um bug plantado para o motor PBT (F8): _transfer não confere o saldo e
 /// subtrai dentro de unchecked, então o saldo do remetente dá a volta e quebra o invariante
-/// "soma de balanceOf = totalSupply". Contraexemplo mínimo: uma única transferência de mais do
+/// "sum of balanceOf = totalSupply". Contraexemplo mínimo: uma única transferência de mais do
 /// que o saldo do remetente.
 contract MyTokenM1Unchecked {
     uint256 public totalSupply;

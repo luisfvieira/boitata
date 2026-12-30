@@ -32,5 +32,9 @@ O sha256 do pacote baixado confere, e o binário roda no Ubuntu 22.04 e no 24.04
 
 - A imagem fica no cache do Docker da VM. Nos runners do GitHub, ela é refeita a cada release.
 - As dependências do cabal são recompiladas a cada release, sem cache entre execuções.
-- Onde as releases são publicadas (só neste repositório ou também na cópia pública) continua em
-  aberto (ADR 0038).
+- As releases saem nos dois repositórios, a partir da v0.3.0. O privado compila e publica na tag. Em
+  seguida, `main` e a tag vão para a cópia pública (`luisfvieira/boitata`), e a release de lá recebe
+  os mesmos arquivos, sem compilar de novo. A Action do usuário baixa da cópia pública.
+- As Actions ficam desligadas na cópia pública: o CI roda no privado. Se um dia forem ligadas, o
+  runner auto-hospedado não pode ser registrado lá, porque um PR de fora rodaria código nele
+  (ADR 0038).

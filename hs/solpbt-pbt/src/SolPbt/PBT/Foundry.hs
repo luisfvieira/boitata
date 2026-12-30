@@ -69,7 +69,7 @@ exportFoundry :: ExportConfig -> Campaign -> Report -> Either String String
 exportFoundry cfg c0 r = case r of
   Failed seed cx _ -> do
     let c = counterexampleCampaign c0 cx
-    s <- maybe (Left "a campanha não tem roteiro (use fromSetup)") Right (campaignSetup c)
+    s <- maybe (Left "the campaign has no setup script (use fromSetup)") Right (campaignSetup c)
     let ctx = mkCtx cfg c s
         observer = case campaignActors c of
           a : _ -> a
@@ -78,11 +78,11 @@ exportFoundry cfg c0 r = case r of
         (final, checkBody) =
           finalCheck ctx (campaignInvariants c) (finalWorld c cx) observer (length steps) (cxFailure cx)
         comment =
-          [ "/// Contraexemplo encontrado pelo Boitatá (semente " <> show seed <> ", sequência "
+          [ "/// Counterexample found by Boitatá (seed " <> show seed <> ", sequence "
               <> show (cxRun cx) <> "): " <> renderFailure (cxFailure cx) <> "." ]
     body <- testContract cfg c s ctx "test_counterexample" steps final checkBody
     pure (fileText cfg s comment body)
-  _ -> Left "o relatório não é uma falha"
+  _ -> Left "the report is not a failure"
 
 -- | Um teste que refaz os passos dados a partir do mundo inicial da campanha,
 -- sempre no modo estrito, e termina conferindo os saldos dos atores e dos
@@ -91,7 +91,7 @@ exportFoundry cfg c0 r = case r of
 -- interpretador em todos os passos (teste diferencial, ADR 0024).
 exportReplay :: ExportConfig -> Campaign -> [Step] -> Either String String
 exportReplay cfg0 c xs = do
-  s <- maybe (Left "a campanha não tem roteiro (use fromSetup)") Right (campaignSetup c)
+  s <- maybe (Left "the campaign has no setup script (use fromSetup)") Right (campaignSetup c)
   let cfg = cfg0 {exportStrict = True}
       ctx = mkCtx cfg c s
       steps = withEvents (campaignWorld c) xs
@@ -99,12 +99,12 @@ exportReplay cfg0 c xs = do
       probes = withEvents wEnd (getterProbes wEnd (campaignTargets c) (campaignActors c) xs)
       accounts = nub (campaignActors c <> campaignTargets c)
       balances =
-        [ ind "// saldos no fim da sequência" ]
+        [ ind "// balances at the end of the sequence" ]
         <> [ ind ("_balance(" <> addrExpr ctx a <> ", " <> show (etherBalance a wEnd) <> ");") | a <- accounts ]
       numbered = steps <> probes
       comment =
-        [ "/// Teste diferencial do Boitatá: " <> show (length steps) <> " passos e "
-            <> show (length probes) <> " leituras de getters, cada um com o resultado do interpretador." ]
+        [ "/// Boitatá differential test: " <> show (length steps) <> " steps and "
+            <> show (length probes) <> " getter reads, each with the interpreter's result." ]
   body <- testContract cfg c s ctx "test_replay" numbered balances Nothing
   pure (fileText cfg s comment body)
 
@@ -261,7 +261,7 @@ testContract cfg c s ctx testName steps final checkBody = do
     <> [ "    }" ]
     <> maybe [] (\b ->
          [ ""
-         , "    /// A propriedade violada no fim do contraexemplo (um revert também a viola)."
+         , "    /// The property violated at the end of the counterexample (a revert also violates it)."
          , "    function boitataCheck() external returns (bool) " <> "{" ]
          <> b
          <> [ "    }" ]) checkBody
@@ -270,7 +270,7 @@ testContract cfg c s ctx testName steps final checkBody = do
        , "        vm.etch(where, init);"
        , "        vm.prank(from);"
        , "        (bool ok, bytes memory runtime) = where.call{value: value}(\"\");"
-       , "        require(ok, \"boitata: falha na implanta\\u00e7\\u00e3o\");"
+       , "        require(ok, \"boitata: deployment failed\");"
        , "        vm.etch(where, runtime);"
        , "    }" ]
     <> (if strict
@@ -385,14 +385,14 @@ callData ctx cn sig args = case traverse (uncurry (solArg ctx cn)) (zip (entryPa
       GetterEntry -> do
         canon <- signature
         Right ("bytes.concat(bytes4(keccak256(" <> strLit canon <> ")), hex\"" <> hexBytes bs <> "\")")
-    Nothing -> Left ("argumentos sem codificação ABI em " <> cn <> "." <> entryName sig)
+    Nothing -> Left ("arguments without an ABI encoding in " <> cn <> "." <> entryName sig)
   where
     kind
       | (cn, entryName sig) `elem` ctxVariables ctx = GetterEntry
       | otherwise = entryKind sig
     signature = case traverse canonicalType (entryParams sig) of
       Just ts -> Right (entryName sig <> "(" <> intercalate "," ts <> ")")
-      Nothing -> Left ("getter sem assinatura canônica: " <> cn <> "." <> entryName sig)
+      Nothing -> Left ("getter without a canonical signature: " <> cn <> "." <> entryName sig)
 
 valueOpt :: Integer -> String
 valueOpt 0 = ""
@@ -407,12 +407,12 @@ setupStep ctx st = case st of
           , ind ("vm.prevrandao(bytes32(uint256(" <> show r <> ")));") ]
   SetupDeal a n -> Right [ind ("vm.deal(" <> addrExpr ctx a <> ", " <> show n <> ");")]
   SetupDeploy from at cn args v -> do
-    ct <- maybe (Left ("contrato desconhecido: " <> cn)) Right (findContract cn (ctxWorld ctx))
+    ct <- maybe (Left ("unknown contract: " <> cn)) Right (findContract cn (ctxWorld ctx))
     initCode <- case args of
       [] -> Right ("type(" <> cn <> ").creationCode")
       _ -> case abiEncode (constructorParams ct) args of
         Just bs -> Right ("bytes.concat(type(" <> cn <> ").creationCode, hex\"" <> hexBytes bs <> "\")")
-        Nothing -> Left ("argumentos do construtor de " <> cn <> " sem codificação ABI")
+        Nothing -> Left ("constructor arguments of " <> cn <> " without an ABI encoding")
     Right [ ind ("// " <> cn <> "(" <> intercalate ", " (zipWith (renderArg (ctxLabels ctx)) (constructorParams ct) args) <> ")" <> valueNote v)
           , ind ("_deploy(" <> addrExpr ctx from <> ", " <> addrExpr ctx at <> ", " <> initCode <> ", " <> show v <> ");") ]
   SetupCall from to f args v -> do
@@ -420,22 +420,22 @@ setupStep ctx st = case st of
     dat <- callData ctx cn sig args
     Right [ ind ("vm.prank(" <> addrExpr ctx from <> ");")
           , ind ("(ok, ) = " <> addrExpr ctx to <> ".call" <> valueOpt v <> "(" <> dat <> ");")
-          , ind ("require(ok, " <> strLit ("boitata: chamada do preparo: " <> f) <> ");") ]
+          , ind ("require(ok, " <> strLit ("boitata: setup call failed: " <> f) <> ");") ]
   SetupSend from to v ->
     Right [ ind ("vm.prank(" <> addrExpr ctx from <> ");")
           , ind ("(ok, ) = " <> addrExpr ctx to <> ".call" <> valueOpt v <> "(\"\");")
-          , ind "require(ok, \"boitata: envio do preparo\");" ]
+          , ind "require(ok, \"boitata: setup transfer failed\");" ]
   where
     valueNote 0 = ""
-    valueNote v = " com " <> show v <> " wei"
+    valueNote v = " with " <> show v <> " wei"
 
 entryAt :: Ctx -> Address -> String -> Either String (String, EntrySig)
 entryAt ctx a f = do
-  cn <- maybe (Left ("sem contrato em " <> renderAddress a)) Right (codeAt a (ctxWorld ctx))
-  ct <- maybe (Left ("contrato desconhecido: " <> cn)) Right (findContract cn (ctxWorld ctx))
+  cn <- maybe (Left ("no contract at " <> renderAddress a)) Right (codeAt a (ctxWorld ctx))
+  ct <- maybe (Left ("unknown contract: " <> cn)) Right (findContract cn (ctxWorld ctx))
   case find (\s -> entryName s == f && entryKind s == FunctionEntry) (externalInterface ct) of
     Just s -> Right (cn, s)
-    Nothing -> Left (cn <> " não tem a função " <> f)
+    Nothing -> Left (cn <> " has no function " <> f)
 
 -- * Passos
 
@@ -467,14 +467,14 @@ stepCode cfg ctx ls i st o evs = do
       | otherwise = case o of
           Success rs -> case abiEncode rets rs of
             Just bs -> Right [checkLine "true" (hexLit bs)]
-            Nothing -> Left ("resultado sem codificação ABI no passo " <> show i)
+            Nothing -> Left ("result without an ABI encoding in step " <> show i)
           Reverted rv -> case revertData rv of
             Just (RawData bs) -> Right [checkLine "false" (hexLit bs)]
             Just (SelectorData sig bs) ->
               Right [checkLine "false" ("bytes.concat(bytes4(keccak256(" <> strLit sig <> ")), " <> hexLit bs <> ")")]
-            Nothing -> Left ("revert sem codificação ABI no passo " <> show i)
+            Nothing -> Left ("revert without an ABI encoding in step " <> show i)
           Invalid -> Right [checkLine "false" "\"\""]
-          OutOfFuel -> Right [ind "// o interpretador esgotou o fuel: resultado não conferido"]
+          OutOfFuel -> Right [ind "// the interpreter ran out of fuel: result not checked"]
     checkLine okv want = ind ("_check(" <> show i <> ", ok, ret, " <> okv <> ", " <> want <> ");")
     strict = exportStrict cfg && o /= OutOfFuel
     record = [ind "vm.recordLogs();" | strict]
@@ -486,12 +486,12 @@ stepCode cfg ctx ls i st o evs = do
                   , ind ("_logCount(" <> show i <> ", logs, " <> show (length evs) <> ");") ]
                   <> ls' )
     logCheck k (Event emitter n ds) = do
-      cn <- maybe (Left ("sem contrato em " <> renderAddress emitter)) Right (codeAt emitter (ctxWorld ctx))
-      ct <- maybe (Left ("contrato desconhecido: " <> cn)) Right (findContract cn (ctxWorld ctx))
+      cn <- maybe (Left ("no contract at " <> renderAddress emitter)) Right (codeAt emitter (ctxWorld ctx))
+      ct <- maybe (Left ("unknown contract: " <> cn)) Right (findContract cn (ctxWorld ctx))
       (sig, topics, dat) <- case nub [enc | (n', ps) <- contractEvents ct, n' == n, Just enc <- [eventEncoding (baseName n) ps ds]] of
         [enc] -> Right enc
-        [] -> Left ("evento sem codificação ABI no passo " <> show i <> ": " <> cn <> "." <> n)
-        _ -> Left ("evento ambíguo no passo " <> show i <> ": " <> cn <> "." <> n)
+        [] -> Left ("event without an ABI encoding in step " <> show i <> ": " <> cn <> "." <> n)
+        _ -> Left ("ambiguous event in step " <> show i <> ": " <> cn <> "." <> n)
       let topicExpr t = case t of
             TopicWord bs -> "bytes32(hex\"" <> hexBytes bs <> "\")"
             TopicHash bs -> "keccak256(" <> hexLit bs <> ")"
@@ -511,8 +511,8 @@ finalCheck :: Ctx -> [Invariant] -> World -> Address -> Int -> Failure -> ([Stri
 finalCheck ctx invs wFinal observer n f = case f of
   InvariantBroken name -> case find ((== name) . invariantName) invs of
     Just (Invariant _ _ (Just sol)) -> viaCheck name [ind ("return " <> sol wFinal <> ";")]
-    _ -> ( [ ind ("// aqui o invariante Haskell \"" <> name <> "\" é falso; ele não tem forma Solidity")
-           , ind "// (invariantSolidity), então o teste só reproduz a sequência" ]
+    _ -> ( [ ind ("// here the Haskell invariant \"" <> name <> "\" is false; it has no Solidity form")
+           , ind "// (invariantSolidity), so the test only replays the sequence" ]
          , Nothing )
   SolidityInvariantBroken a cn fn ->
     viaCheck (cn <> "." <> fn <> "()") $
@@ -522,11 +522,11 @@ finalCheck ctx invs wFinal observer n f = case f of
           then [ind (instanceExpr ctx cn a <> "." <> fn <> "();"), ind "return true;"]
           else [ind ("return " <> instanceExpr ctx cn a <> "." <> fn <> "();")]
   PropertyFalsified cn fn ->
-    ( [ ind ("require(!ok || abi.decode(ret, (bool)), " <> strLit ("boitata: propriedade falsa: " <> cn <> "." <> fn) <> ");") ]
+    ( [ ind ("require(!ok || abi.decode(ret, (bool)), " <> strLit ("boitata: property falsified: " <> cn <> "." <> fn) <> ");") ]
     , Nothing )
   PanicRaised code ->
     ( [ ind ("require(ok || keccak256(ret) != keccak256(abi.encodeWithSignature(\"Panic(uint256)\", uint256("
-             <> show code <> "))), " <> strLit ("boitata: Panic(0x" <> showHex code "" <> ") no passo " <> show n) <> ");") ]
+             <> show code <> "))), " <> strLit ("boitata: Panic(0x" <> showHex code "" <> ") in step " <> show n) <> ");") ]
     , Nothing )
   where
     returnsNothing cn fn = case findContract cn (ctxWorld ctx) of
@@ -534,7 +534,7 @@ finalCheck ctx invs wFinal observer n f = case f of
       Nothing -> False
     viaCheck name body =
       ( [ ind "(ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));"
-        , ind ("require(ok && abi.decode(ret, (bool)), " <> strLit ("boitata: invariante quebrado: " <> name) <> ");") ]
+        , ind ("require(ok && abi.decode(ret, (bool)), " <> strLit ("boitata: invariant broken: " <> name) <> ");") ]
       , Just body )
 
 ind :: String -> String

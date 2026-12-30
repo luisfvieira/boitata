@@ -31,13 +31,13 @@ contract Counter {
     }
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 78): chamada terminou em revert Panic(0x1): assert falhou.
+/// Counterexample found by Boitatá (seed 1, sequence 78): call ended in revert Panic(0x1): assertion failed.
 contract CounterCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant counter = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -49,42 +49,42 @@ contract CounterCounterexample {
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
         // Counter()
-        _deploy(ator1, counter, type(Counter).creationCode, 0);
+        _deploy(actor1, counter, type(Counter).creationCode, 0);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → Counter(counter).step()  ⇒ ok
+        // 1. actor1 → Counter(counter).step()  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = counter.call(abi.encodeCall(Counter.step, ()));
         _check(1, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
-        // 2. ator1 → Counter(counter).step()  ⇒ ok
+        // 2. actor1 → Counter(counter).step()  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = counter.call(abi.encodeCall(Counter.step, ()));
         _check(2, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(2, logs, 0);
-        // 3. ator1 → Counter(counter).step()  ⇒ revert Panic(0x1): assert falhou
+        // 3. actor1 → Counter(counter).step()  ⇒ revert Panic(0x1): assertion failed
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = counter.call(abi.encodeCall(Counter.step, ()));
         _check(3, ok, ret, false, hex"4e487b710000000000000000000000000000000000000000000000000000000000000001");
         logs = vm.getRecordedLogs();
         _logCount(3, logs, 0);
-        require(ok || keccak256(ret) != keccak256(abi.encodeWithSignature("Panic(uint256)", uint256(1))), "boitata: Panic(0x1) no passo 3");
+        require(ok || keccak256(ret) != keccak256(abi.encodeWithSignature("Panic(uint256)", uint256(1))), "boitata: Panic(0x1) in step 3");
     }
 
     function _deploy(address from, address where, bytes memory init, uint256 value) private {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 

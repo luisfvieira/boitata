@@ -77,38 +77,38 @@ data TestOpts = TestOpts
 
 commonOpts :: Parser CommonOpts
 commonOpts = CommonOpts
-  <$> many (argument str (metavar "CAMINHO..." <> help "arquivos .sol ou diretórios (padrão: files da configuração)"))
-  <*> optional (strOption (long "config" <> metavar "ARQUIVO" <> help "configuração (padrão: boitata.toml no diretório atual ou acima)"))
-  <*> many (strOption (long "contract" <> metavar "NOME" <> help "só as campanhas desta raiz (pode repetir)"))
-  <*> switch (long "no-attacker" <> help "não gerar o contrato atacante")
+  <$> many (argument str (metavar "PATH..." <> help ".sol files or directories (default: files from the configuration)"))
+  <*> optional (strOption (long "config" <> metavar "FILE" <> help "configuration (default: boitata.toml in the current directory or above)"))
+  <*> many (strOption (long "contract" <> metavar "NAME" <> help "only the campaigns of this root (can be repeated)"))
+  <*> switch (long "no-attacker" <> help "do not generate the attacker contract")
 
 testOpts :: Parser TestOpts
 testOpts = TestOpts
   <$> commonOpts
-  <*> optional (option auto (long "runs" <> metavar "N" <> help "sequências por campanha (padrão 500)"))
-  <*> optional (option auto (long "max-length" <> metavar "N" <> help "passos por sequência, no máximo (padrão 30)"))
-  <*> optional (option auto (long "seed" <> metavar "N" <> help "semente (padrão: sorteada e mostrada)"))
-  <*> switch (long "no-block-steps" <> help "não gerar mudanças do bloco (warp, roll, prevrandao)")
-  <*> optional (strOption (long "export" <> metavar "DIR" <> help "exportar cada contraexemplo como teste Foundry em DIR"))
-  <*> switch (long "strict" <> help "no teste exportado, comparar o resultado de cada passo com o interpretador")
+  <*> optional (option auto (long "runs" <> metavar "N" <> help "sequences per campaign (default 500)"))
+  <*> optional (option auto (long "max-length" <> metavar "N" <> help "maximum steps per sequence (default 30)"))
+  <*> optional (option auto (long "seed" <> metavar "N" <> help "seed (default: drawn at random and shown)"))
+  <*> switch (long "no-block-steps" <> help "do not generate block changes (warp, roll, prevrandao)")
+  <*> optional (strOption (long "export" <> metavar "DIR" <> help "export each counterexample as a Foundry test in DIR"))
+  <*> switch (long "strict" <> help "in the exported test, compare the result of each step with the interpreter")
   <*> optional (option sourceMode (long "export-source" <> metavar "auto|import|inline"
-                                   <> help "importar o arquivo testado ou imprimir o programa no teste exportado"))
-  <*> optional (strOption (long "summary" <> metavar "ARQUIVO" <> help "escrever um resumo em Markdown (GitHub)"))
-  <*> switch (long "verbose" <> short 'v' <> help "mostrar as implantações de todas as campanhas")
+                                   <> help "import the tested file or print the program in the exported test"))
+  <*> optional (strOption (long "summary" <> metavar "FILE" <> help "write a summary in Markdown (GitHub)"))
+  <*> switch (long "verbose" <> short 'v' <> help "show the deployments of every campaign")
   where
     sourceMode = eitherReader $ \case
       "auto" -> Right SourceAuto
       "import" -> Right SourceImport
       "inline" -> Right SourceInline
-      _ -> Left "use auto, import ou inline"
+      _ -> Left "use auto, import or inline"
 
 commandParser :: ParserInfo Command
 commandParser = info (hsubparser cmds <**> versionOpt <**> helper)
-  (fullDesc <> failureCode 2 <> header ("boitata " <> showVersion version <> " — testes baseados em propriedades para contratos MiniSol"))
+  (fullDesc <> failureCode 2 <> header ("boitata " <> showVersion version <> " — property-based testing for MiniSol contracts"))
   where
-    cmds = command "test" (info (CmdTest <$> testOpts) (progDesc "roda as campanhas dos arquivos"))
-        <> command "check" (info (CmdCheck <$> commonOpts) (progDesc "lê e confere os arquivos e lista as campanhas, sem rodá-las"))
-    versionOpt = infoOption ("boitata " <> showVersion version) (long "version" <> help "mostra a versão")
+    cmds = command "test" (info (CmdTest <$> testOpts) (progDesc "run the campaigns of the files"))
+        <> command "check" (info (CmdCheck <$> commonOpts) (progDesc "read and check the files and list the campaigns, without running them"))
+    versionOpt = infoOption ("boitata " <> showVersion version) (long "version" <> help "show the version")
 
 -- * Saída
 
@@ -156,7 +156,7 @@ unexpected e
   | Just io <- fromException e, closedPipe io = pure (ExitFailure 2)
   | otherwise = do
       -- se nem stderr aceitar a mensagem, o código de saída ainda é 2
-      _ <- try (hPutStrLn stderr ("erro: " <> displayException e)) :: IO (Either IOException ())
+      _ <- try (hPutStrLn stderr ("error: " <> displayException e)) :: IO (Either IOException ())
       pure (ExitFailure 2)
 
 -- | Quem lia stdout fechou o pipe.
@@ -193,11 +193,11 @@ loadConfig out explicit = do
     Nothing -> pure (Right emptyFileConfig)
     Just p -> do
       exists <- doesFileExist p
-      if not exists then pure (Left ("configuração não encontrada: " <> p)) else do
+      if not exists then pure (Left ("configuration not found: " <> p)) else do
         r <- readFileConfig p
         case r of
           Left e -> pure (Left e)
-          Right (c, ws) -> mapM_ (errLine out . ("aviso: " <>)) ws >> pure (Right c)
+          Right (c, ws) -> mapM_ (errLine out . ("warning: " <>)) ws >> pure (Right c)
 
 settingsOf :: FileConfig -> CommonOpts -> Maybe TestOpts -> Int -> Settings
 settingsOf fc co to seed = Settings
@@ -242,7 +242,7 @@ collectFiles paths = do
     isFile <- doesFileExist p
     if isDir then Right <$> walk p
       else if isFile then pure (Right [p])
-      else pure (Left ("caminho não encontrado: " <> p))
+      else pure (Left ("path not found: " <> p))
   cwd <- getCurrentDirectory
   -- caminhos dentro do diretório atual aparecem relativos a ele
   pure (map (makeRelative cwd) . concat <$> sequence rs)
@@ -277,23 +277,23 @@ runCommand out cmd = do
         CmdCheck c -> (c, Nothing)
   efc <- loadConfig out (optConfig co)
   case efc of
-    Left e -> errLine out ("erro: " <> e) >> pure (ExitFailure 2)
+    Left e -> errLine out ("error: " <> e) >> pure (ExitFailure 2)
     Right fc -> do
       seed <- maybe randomSeed pure ((to >>= optSeed) `orElse` fcSeed fc)
       let s = settingsOf fc co to seed
           paths = if null (optPaths co) then fcFiles fc else optPaths co
       if null paths
-        then errLine out "erro: nenhum arquivo (dê caminhos ou files no boitata.toml)" >> pure (ExitFailure 2)
+        then errLine out "error: no files (give paths or set files in boitata.toml)" >> pure (ExitFailure 2)
         else do
           efiles <- collectFiles paths
           case efiles of
-            Left e -> errLine out ("erro: " <> e) >> pure (ExitFailure 2)
-            Right [] -> errLine out "erro: nenhum arquivo .sol nos caminhos dados" >> pure (ExitFailure 2)
+            Left e -> errLine out ("error: " <> e) >> pure (ExitFailure 2)
+            Right [] -> errLine out "error: no .sol file in the given paths" >> pure (ExitFailure 2)
             Right files -> do
               case to of
-                Just _ -> outLine out ("boitata " <> showVersion version <> " · semente " <> show seed <> " · "
-                                       <> show (cfgRuns (sConfig s)) <> " sequências de até "
-                                       <> show (cfgMaxLength (sConfig s)) <> " passos por campanha")
+                Just _ -> outLine out ("boitata " <> showVersion version <> " · seed " <> show seed <> " · "
+                                       <> show (cfgRuns (sConfig s)) <> " sequences of up to "
+                                       <> show (cfgMaxLength (sConfig s)) <> " steps per campaign")
                 Nothing -> outLine out ("boitata " <> showVersion version)
               warnUnknownContracts out s files
               rows <- concat <$> forM files (runFile out s (isJust to))
@@ -301,9 +301,9 @@ runCommand out cmd = do
                   nFail = count OFail rows
                   nErr = count OError rows
               outLine out ""
-              outLine out ("resumo: " <> show nPass <> (if isJust to then " passaram, " else " prontas, ")
-                           <> show nFail <> " falharam, " <> show nErr <> " com erro ("
-                           <> plural (length files) "arquivo" <> ")")
+              outLine out ("summary: " <> show nPass <> (if isJust to then " passed, " else " ready, ")
+                           <> show nFail <> " failed, " <> show nErr <> " with errors ("
+                           <> plural (length files) "file" <> ")")
               forM_ (to >>= optSummary) $ \p -> writeFile p (summaryMarkdown seed rows)
               pure $ if nErr > 0 then ExitFailure 2 else if nFail > 0 then ExitFailure 1 else ExitSuccess
   where
@@ -318,7 +318,7 @@ warnUnknownContracts out s files = unless (null (sFileContracts s)) $ do
   srcs <- mapM T.readFile files
   forM_ (sFileContracts s) $ \(c, _) ->
     unless (any (T.isInfixOf (T.pack ("contract " <> c))) srcs) $
-      errLine out ("aviso: a configuração cita o contrato " <> c <> ", que nenhum arquivo tem")
+      errLine out ("warning: the configuration names contract " <> c <> ", which is not in any file")
 
 runFile :: Out -> Settings -> Bool -> FilePath -> IO [Row]
 runFile out s running path = do
@@ -328,61 +328,61 @@ runFile out s running path = do
   case parseProgram path src of
     Left d -> do
       let msg = T.unpack (renderDiagnostic path d)
-      outLine out (indent 2 ("ERRO    " <> firstLine msg))
+      outLine out (indent 2 ("ERROR   " <> firstLine msg))
       mapM_ (outLine out . indent 10) (drop 1 (lines msg))
-      pure [Row path "(arquivo)" OError (lines msg) Nothing]
+      pure [Row path "(file)" OError (lines msg) Nothing]
     Right sp -> do
       let (nat, ws) = natspecContracts path (natspecTags src)
           names = [n | MkSContract n _ _ _ _ _ _ _ _ False _ _ <- contractsOf sp]
           cfgFor c = mergeContract (lookup c (sFileContracts s)) (lookup c nat)
           dcfg = (sDeploy s) { dcContracts = [(c, cfgFor c) | c <- names] }
-      mapM_ (errLine out . ("aviso: " <>)) ws
+      mapM_ (errLine out . ("warning: " <>)) ws
       case autoCampaigns dcfg sp of
         Left e -> do
-          outLine out (indent 2 ("ERRO    " <> e))
-          pure [Row path "(arquivo)" OError [e] Nothing]
+          outLine out (indent 2 ("ERROR   " <> e))
+          pure [Row path "(file)" OError [e] Nothing]
         Right acs -> do
           let selected = [ac | ac <- acs, null (sFilter s) || acRoot ac `elem` sFilter s || acName ac `elem` sFilter s]
-          when (null selected) $ outLine out (indent 2 "(nenhuma campanha selecionada)")
+          when (null selected) $ outLine out (indent 2 "(no campaign selected)")
           forM selected (runCampaign out s running path sp)
 
 runCampaign :: Out -> Settings -> Bool -> FilePath -> Sprogram -> AutoCampaign -> IO Row
 runCampaign out s running path _ ac = case acResult ac of
   Left e -> do
-    outLine out (indent 2 ("ERRO    " <> acName ac))
+    outLine out (indent 2 ("ERROR   " <> acName ac))
     outLine out (indent 10 e)
     pure (Row path (acName ac) OError [e] Nothing)
   Right (c, deployed)
     | not running -> do
-        outLine out (indent 2 ("PRONTA  " <> acName ac))
+        outLine out (indent 2 ("READY   " <> acName ac))
         mapM_ (outLine out . indent 10) (deployLines c deployed)
         pure (Row path (acName ac) OPass [] Nothing)
     | otherwise -> do
         r <- check (sConfig s) c
         case r of
           Passed _ runs calls reverted -> do
-            outLine out (indent 2 ("OK      " <> acName ac <> "  (" <> show runs <> " sequências, "
-                                   <> show calls <> " passos, " <> show (percent reverted calls)
-                                   <> "% sem sucesso)"))
+            outLine out (indent 2 ("OK      " <> acName ac <> "  (" <> show runs <> " sequences, "
+                                   <> show calls <> " steps, " <> show (percent reverted calls)
+                                   <> "% unsuccessful)"))
             when (sVerbose s) $ mapM_ (outLine out . indent 10) (deployLines c deployed)
             pure (Row path (acName ac) OPass [] Nothing)
           SetupError e -> do
-            outLine out (indent 2 ("ERRO    " <> acName ac))
+            outLine out (indent 2 ("ERROR   " <> acName ac))
             outLine out (indent 10 e)
             pure (Row path (acName ac) OError [e] Nothing)
           Failed seed cx ls -> do
             -- a implantação com que o contraexemplo falha (ADR 0040)
             let detail = deployLines c {campaignVariants = Nothing} (maybe id deployedWith (cxSetup cx) deployed)
                            <> failureLines seed cx ls
-            outLine out (indent 2 ("FALHOU  " <> acName ac))
+            outLine out (indent 2 ("FAILED  " <> acName ac))
             mapM_ (outLine out . indent 10) detail
             ex <- case sExportDir s of
               Nothing -> pure Nothing
               Just dir -> do
                 e <- exportCounterexample s dir path ac c r
                 case e of
-                  Left err -> outLine out (indent 10 ("exportação falhou: " <> err)) >> pure Nothing
-                  Right p -> outLine out (indent 10 ("exportado: " <> p)) >> pure (Just p)
+                  Left err -> outLine out (indent 10 ("export failed: " <> err)) >> pure Nothing
+                  Right p -> outLine out (indent 10 ("exported: " <> p)) >> pure (Just p)
             pure (Row path (acName ac) OFail detail ex)
 
 percent :: Int -> Int -> Int
@@ -391,12 +391,12 @@ percent a b = (100 * a) `div` b
 
 deployLines :: Campaign -> [Deployed] -> [String]
 deployLines c ds =
-  [ "implantado: " <> renderAddr ls (depAddress d) <> " = " <> depContract d <> "("
+  [ "deployed: " <> renderAddr ls (depAddress d) <> " = " <> depContract d <> "("
     <> intercalate ", " [ x <> " = " <> renderArg ls t v <> (if g then "*" else "")
                         | ((x, t), v, g) <- zip3 (depParams d) (depArgs d) (depGenerated d) ]
-    <> ")" <> (if depValue d > 0 then " com " <> show (depValue d) <> " wei" else "")
+    <> ")" <> (if depValue d > 0 then " with " <> show (depValue d) <> " wei" else "")
   | d <- ds ]
-  <> [ "(* argumento gerado" <> (if isJust (campaignVariants c) then ", outro a cada sequência)" else ")")
+  <> [ "(* generated argument" <> (if isJust (campaignVariants c) then ", redrawn for each sequence)" else ")")
      | any or (map depGenerated ds) ]
   where
     ls = campaignLabels c
@@ -404,14 +404,14 @@ deployLines c ds =
 failureLines :: Int -> Counterexample -> Labels -> [String]
 failureLines seed cx ls =
   [ renderFailure (cxFailure cx)
-  , "contraexemplo com " <> plural (length (cxSteps cx)) "passo" <> note <> (if null (cxSteps cx) then "" else ":") ]
+  , "counterexample with " <> plural (length (cxSteps cx)) "step" <> note <> (if null (cxSteps cx) then "" else ":") ]
   <> [ "  " <> show i <> ". " <> renderStep ls x <> "  ⇒ " <> renderOutcome o
      | (i, (x, o)) <- zip [1 :: Int ..] (cxSteps cx) ]
   where
     note
-      | null (cxSteps cx) = " (o estado inicial já viola a propriedade)"
-      | otherwise = " (semente " <> show seed <> ", sequência " <> show (cxRun cx) <> " após "
-                    <> plural (cxCalls cx) "passo" <> ", reduzida de " <> plural (cxOriginalLength cx) "passo" <> ")"
+      | null (cxSteps cx) = " (the initial state already violates the property)"
+      | otherwise = " (seed " <> show seed <> ", sequence " <> show (cxRun cx) <> " after "
+                    <> plural (cxCalls cx) "step" <> ", shrunk from " <> plural (cxOriginalLength cx) "step" <> ")"
 
 plural :: Int -> String -> String
 plural n w = show n <> " " <> w <> if n == 1 then "" else "s"
@@ -484,11 +484,11 @@ summaryMarkdown :: Int -> [Row] -> String
 summaryMarkdown seed rows = unlines $
   [ "## Boitatá"
   , ""
-  , show (length [r | r <- rows, rowOutcome r == OPass]) <> " passaram, "
-    <> show (length [r | r <- rows, rowOutcome r == OFail]) <> " falharam, "
-    <> show (length [r | r <- rows, rowOutcome r == OError]) <> " com erro · semente " <> show seed
+  , show (length [r | r <- rows, rowOutcome r == OPass]) <> " passed, "
+    <> show (length [r | r <- rows, rowOutcome r == OFail]) <> " failed, "
+    <> show (length [r | r <- rows, rowOutcome r == OError]) <> " with errors · seed " <> show seed
   , ""
-  , "| Arquivo | Campanha | Resultado |"
+  , "| File | Campaign | Result |"
   , "|---|---|---|" ]
   <> [ "| `" <> rowFile r <> "` | `" <> rowName r <> "` | " <> mark (rowOutcome r) <> " |" | r <- rows ]
   <> concat
@@ -499,13 +499,13 @@ summaryMarkdown seed rows = unlines $
        , "```" ]
        <> rowDetail r
        <> [ "```" ]
-       <> [ "Teste Foundry exportado: `" <> p <> "`" | Just p <- [rowExport r] ]
+       <> [ "Exported Foundry test: `" <> p <> "`" | Just p <- [rowExport r] ]
        <> [ "", "</details>" ]
      | r <- rows, rowOutcome r /= OPass ]
   where
-    mark OPass = "✅ passou"
-    mark OFail = "❌ falhou"
-    mark OError = "⚠️ erro"
+    mark OPass = "✅ passed"
+    mark OFail = "❌ failed"
+    mark OError = "⚠️ error"
     icon OPass = "✅"
     icon OFail = "❌"
     icon OError = "⚠️"

@@ -84,7 +84,7 @@ savings variant = contract $ do
     ifThen (not ok) $ revertWith failed ()
     when (variant P.== Reentrant) $ balances ! sender .= 0
   ctor (arg "lock", arg "bps") $ \(lock, bps) -> do
-    require (bps <= 10000) "taxa acima de 100%"
+    require (bps <= 10000) "fee above 100%"
     lockTime .= lock
     feeBps .= bps
 ```
@@ -191,7 +191,7 @@ que um contrato Solidity não consegue:
 
 ```haskell
 solvent :: W.Address -> Invariant
-solvent s = invariantWithSolidity "o cofre cobre todos os saldos" holds sol
+solvent s = invariantWithSolidity "the vault covers all balances" holds sol
   where
     holds w = maybe False (P.<= W.etherBalance s w) (sumOfMapping s "balances" w)
     sol w =
@@ -223,21 +223,21 @@ ghci> putStrLn (renderReport (checkWithSeed 1 defaultConfig { cfgRuns = 2000 } c
 ```
 
 ```text
-boitata: FALHOU (semente 1, sequência 519)
-  invariante quebrado: o cofre cobre todos os saldos
-  contraexemplo com 5 passos (a primeira sequência que falhou tinha 7 passos; 8 sequências reduzidas):
-    1. ator1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
+boitata: FAILED (seed 1, sequence 519)
+  invariant broken: the vault covers all balances
+  counterexample with 5 steps (the first failing sequence had 7 steps; 8 sequences shrunk):
+    1. actor1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
     2. warp +86400 s  ⇒ ok
-    3. ator1 → Savings(savings).deposit{value: 1}()  ⇒ ok
-    4. ator1 → BoitataAttacker(attacker).arm_withdraw()  ⇒ ok
-    5. ator1 → BoitataAttacker(attacker).call_withdraw()  ⇒ ok
+    3. actor1 → Savings(savings).deposit{value: 1}()  ⇒ ok
+    4. actor1 → BoitataAttacker(attacker).arm_withdraw()  ⇒ ok
+    5. actor1 → BoitataAttacker(attacker).call_withdraw()  ⇒ ok
 ```
 
 É a mesma reentrância da parte 1, achada agora pelo invariante Haskell. Na versão correta, a
 campanha passa:
 
 ```text
-boitata: OK — 2000 sequências, 23378 passos (28% sem sucesso), semente 1
+boitata: OK — 2000 sequences, 23378 steps (28% unsuccessful), seed 1
 ```
 
 `Config` tem os mesmos campos que as opções da linha de comando: `cfgRuns`, `cfgMaxLength`,
@@ -257,7 +257,7 @@ savingsExport variant = do
 
 O teste da variante `Reentrant` termina conferindo a forma Solidity do invariante, com as
 chaves do mundo final: o primeiro ator e o atacante. Ele falha no `forge test` com
-`boitata: invariante quebrado: o cofre cobre todos os saldos`. Com `defaultExport`, o programa vai
+`boitata: invariant broken: the vault covers all balances`. Com `defaultExport`, o programa vai
 impresso no teste; `ImportFiles` o importa de arquivos. O modo estrito compara cada passo com o
 interpretador.
 

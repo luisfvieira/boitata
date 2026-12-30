@@ -73,17 +73,17 @@ goldenTests = testGroup "golden"
       code @?= ExitFailure 1
       let has l = assertBool ("falta a linha: " <> l) (any (l `isInfixOf`) ls)
       mapM_ has
-        [ "FALHOU  TokenSupplyTest"
+        [ "FAILED  TokenSupplyTest"
         , "OK      BankSolvencyTest[IBank=Bank]"
-        , "FALHOU  BankSolvencyTest[IBank=VulnerableBank]"
-        , "FALHOU  Average"
-        , "FALHOU  Auction"
-        , "FALHOU  Commission"
-        , "implantado: commission = Commission(fee = 20000*)"
+        , "FAILED  BankSolvencyTest[IBank=VulnerableBank]"
+        , "FAILED  Average"
+        , "FAILED  Auction"
+        , "FAILED  Commission"
+        , "deployed: commission = Commission(fee = 20000*)"
         , "OK      MyToken"
         , "OK      BankTest"
         , "OK      VaultTest"
-        , "resumo: 22 passaram, 5 falharam, 0 com erro (26 arquivos)" ]
+        , "summary: 22 passed, 5 failed, 0 with errors (26 files)" ]
   , testCase "estudos de caso: boitata test em case-studies --seed 10 (case-studies/expected.txt)" $ do
       -- O orçamento vem de case-studies/boitata.toml (10 000 sequências, ADR 0028).
       (code, ls) <- cliIn "case-studies" ["test", "--seed", "10"]
@@ -101,7 +101,7 @@ goldenTests = testGroup "golden"
         , "OK      TokenTest[IERC20=Token]"
         , "OK      BankTest[IBank=Bank]"
         , "OK      VaultTest[IERC4626=Vault]"
-        , "resumo: 4 passaram, 14 falharam, 0 com erro (4 arquivos)" ]
+        , "summary: 4 passed, 14 failed, 0 with errors (4 files)" ]
   , testCase "sem falhas nem erros, a saída é 0" $ do
       (code, _) <- cli ["test", "tests/pbt/BankSolvency.sol", "--contract", "BankSolvencyTest[IBank=Bank]", "--seed", "2", "--runs", "50"]
       code @?= ExitSuccess
@@ -111,13 +111,13 @@ goldenTests = testGroup "golden"
   , testCase "check lista as campanhas sem rodá-las" $ do
       (code, ls) <- cli ["check", "tests/pbt/BankSolvency.sol"]
       code @?= ExitSuccess
-      assertBool (unlines ls) (any ("PRONTA  BankSolvencyTest[IBank=VulnerableBank]" `isInfixOf`) ls)
+      assertBool (unlines ls) (any ("READY   BankSolvencyTest[IBank=VulnerableBank]" `isInfixOf`) ls)
   , testCase "tags NatSpec num arquivo do corpus (accept/39-natspec-custom.sol)" $ do
       (code, ls) <- cli ["check", "tests/minisol/accept/39-natspec-custom.sol"]
       code @?= ExitSuccess
       let has l = assertBool (unlines ls) (any (l `isInfixOf`) ls)
-      has "PRONTA  Holder"
-      has "implantado: holder = Holder(c = 1000, o = ator2) com 3 wei"
+      has "READY   Holder"
+      has "deployed: holder = Holder(c = 1000, o = actor2) with 3 wei"
       assertBool (unlines ls) (not (any ("Helper" `isInfixOf`) ls))
   , testCase "caminho inexistente dá 2" $ do
       (code, _) <- cli ["test", "nao-existe.sol"]
@@ -251,6 +251,10 @@ literalTests = testGroup "valores"
   , testCase "listas, tuplas, nomes e _" $
       parseLits "1, true, actor2, [1, 2], (3, Bank), _" @?=
         Right [LInt 1, LBool True, LName "actor2", LList [LInt 1, LInt 2], LTuple [LInt 3, LName "Bank"], LDefault]
+  , testCase "a mensagem de um literal mal formado traz a explicação, não o acento circunflexo" $ do
+      let Left e = parseLits "1 +"
+      assertBool e ("invalid value: \"1 +\": unexpected '+'" `isInfixOf` e)
+      assertBool e (not ("^" `isInfixOf` e))
   , testCase "lista vazia" $ parseLits "  " @?= Right []
   , testCase "valores tipados" $ do
       let env = LitEnv [0x10000, 0x20000] [("Bank", 0xBA)]
@@ -419,7 +423,7 @@ deployTests = testGroup "implantação sem roteiro"
         [ "interface I { function f() external; }"
         , "contract T { constructor(I x) {} function invariant_ok() public pure returns (bool) { return true; } }" ]
       case names (autoCampaigns defaultDeployConfig sp) of
-        Right [("T", Left e)] -> assertBool e ("implementa a interface I" `isInfixOf` e)
+        Right [("T", Left e)] -> assertBool e ("implements the interface I" `isInfixOf` e)
         r -> assertFailure (show r)
   , testCase "argumentos configurados, contrato pelo nome e skip" $ do
       sp <- program $ T.unlines $ header <>
@@ -512,7 +516,7 @@ deployTests = testGroup "implantação sem roteiro"
         , "contract B { constructor(A a) {} function g() external {} }"
         , "contract T { constructor(A a) {} function invariant_ok() public pure returns (bool) { return true; } }" ]
       case names (autoCampaigns defaultDeployConfig sp) of
-        Right [("T", Left e)] -> assertBool e ("implementa" `isInfixOf` e || "ciclo" `isInfixOf` e)
+        Right [("T", Left e)] -> assertBool e ("implements" `isInfixOf` e || "cycle" `isInfixOf` e)
         r -> assertFailure (show r)
   , testCase "a configuração não pode citar um contrato que o arquivo não tem" $ do
       sp <- program $ T.unlines $ header <> ["contract A { function f() external {} }"]

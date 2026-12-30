@@ -3,7 +3,7 @@ pragma solidity ^0.8.27;
 
 /// MyTokenM1 com um bug plantado para o motor PBT (F8): _transfer lê os dois saldos antes de
 /// escrever, então transferir para si mesmo cria tokens e quebra o invariante
-/// "soma de balanceOf = totalSupply". Contraexemplo mínimo: uma transferência de 1 token para
+/// "sum of balanceOf = totalSupply". Contraexemplo mínimo: uma transferência de 1 token para
 /// o próprio remetente.
 contract MyTokenM1SelfTransfer {
     uint256 public totalSupply;

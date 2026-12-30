@@ -70,7 +70,7 @@ savings variant = contract $ do
     ifThen (not ok) $ revertWith failed ()
     when (variant P.== Reentrant) $ balances ! sender .= 0
   ctor (arg "lock", arg "bps") $ \(lock, bps) -> do
-    require (bps <= 10000) "taxa acima de 100%"
+    require (bps <= 10000) "fee above 100%"
     lockTime .= lock
     feeBps .= bps
 
@@ -103,7 +103,7 @@ savingsSetup variant = do
 -- invariante Haskell enxerga todas as chaves do mapeamento. A forma Solidity,
 -- calculada no mundo final, é a conferência do teste Foundry exportado.
 solvent :: W.Address -> Invariant
-solvent s = invariantWithSolidity "o cofre cobre todos os saldos" holds sol
+solvent s = invariantWithSolidity "the vault covers all balances" holds sol
   where
     holds w = maybe False (P.<= W.etherBalance s w) (sumOfMapping s "balances" w)
     sol w =

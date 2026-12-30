@@ -3,7 +3,7 @@
 O que foi implementado em cada versão do Boitatá (antes, `solpbt`), da mais nova para a mais antiga.
 As decisões estão nos [ADRs](docs/decisoes/), e os números entre parênteses são os PRs.
 
-## 0.3.0 — em preparação
+## 0.3.0 — 2026-12-29
 
 A ferramenta passa a se chamar **Boitatá** (ADR 0042). As campanhas não mudam: a mesma semente dá o
 mesmo resultado que na 0.2.1.
@@ -20,11 +20,19 @@ Os nomes antigos deixam de ser lidos. Para atualizar um projeto:
 | `uses: luisfvieira/solidity-pbt@v0.2.1` | `uses: luisfvieira/boitata@v0.3.0` |
 | `solpbt-linux-x86_64.tar.gz` | `boitata-linux-x86_64.tar.gz` |
 
+A saída da linha de comando, os testes exportados e a GitHub Action agora são em inglês: `FALHOU` virou
+`FAILED`, e os atores, `actor1`, `actor2` etc. Um script que lê a saída precisa ser ajustado.
+
+Um valor mal formado numa tag ou no `boitata.toml` agora mostra a explicação do erro. Antes, a mensagem
+trazia só um `^`.
+
 Nos testes Foundry exportados, o atacante agora é o `BoitataAttacker`, e as mensagens começam com
 `boitata:`. A Action exporta para `boitata-counterexamples`, se `export-dir` não disser outro.
 
 ### Projeto
 
+- O código fica público em [`luisfvieira/boitata`](https://github.com/luisfvieira/boitata), com o
+  histórico completo e as releases a partir desta (ADR 0041).
 - Os testes em Solidity escritos à mão passam para a licença Apache-2.0, a do projeto.
 - O runner auto-hospedado se limpa antes de cada job (ADR 0038, #43).
 

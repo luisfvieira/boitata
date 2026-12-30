@@ -26,13 +26,13 @@ contract Piggy {
     }
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 22): chamada terminou em revert Panic(0x1): assert falhou.
+/// Counterexample found by Boitatá (seed 1, sequence 22): call ended in revert Panic(0x1): assertion failed.
 contract PiggyCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant piggy = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -43,32 +43,32 @@ contract PiggyCounterexample {
         vm.warp(1);
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
-        vm.deal(ator1, 1000000);
-        vm.deal(ator2, 1000000);
-        vm.deal(ator3, 1000000);
+        vm.deal(actor1, 1000000);
+        vm.deal(actor2, 1000000);
+        vm.deal(actor3, 1000000);
         // Piggy()
-        _deploy(ator1, piggy, type(Piggy).creationCode, 0);
+        _deploy(actor1, piggy, type(Piggy).creationCode, 0);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → Piggy(piggy) envio de 1001 wei  ⇒ revert Panic(0x1): assert falhou
+        // 1. actor1 → Piggy(piggy) transfer of 1001 wei  ⇒ revert Panic(0x1): assertion failed
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = piggy.call{value: 1001}("");
         _check(1, ok, ret, false, hex"4e487b710000000000000000000000000000000000000000000000000000000000000001");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
-        require(ok || keccak256(ret) != keccak256(abi.encodeWithSignature("Panic(uint256)", uint256(1))), "boitata: Panic(0x1) no passo 1");
+        require(ok || keccak256(ret) != keccak256(abi.encodeWithSignature("Panic(uint256)", uint256(1))), "boitata: Panic(0x1) in step 1");
     }
 
     function _deploy(address from, address where, bytes memory init, uint256 value) private {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 

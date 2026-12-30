@@ -65,7 +65,7 @@ haskellTests = testGroup "exemplo Haskell (02-haskell.md)"
       r <- campaignReport Reentrant
       case r of
         Failed {reportCounterexample = cx} ->
-          cxFailure cx @?= InvariantBroken "o cofre cobre todos os saldos"
+          cxFailure cx @?= InvariantBroken "the vault covers all balances"
         _ -> assertFailure (renderReport r)
   , testCase "a campanha não acha a taxa em unchecked" $ do
       r <- campaignReport UncheckedFee
@@ -107,11 +107,11 @@ cliTests = testGroup "exemplo Solidity (01-solidity.md)"
       let has l = assertBool ("falta a linha: " <> l) (any (l `isInfixOf`) ls)
       mapM_ has
         [ "OK      SavingsTest[ISavings=Savings]"
-        , "FALHOU  SavingsTest[ISavings=SavingsReentrant]"
-        , "invariante quebrado: SavingsTest.invariant_solvent()"
-        , "FALHOU  SavingsTest[ISavings=SavingsUncheckedFee]"
-        , "propriedade falsa: SavingsTest.property_feeMonotonic"
-        , "resumo: 1 passaram, 2 falharam, 0 com erro (1 arquivo)" ]
+        , "FAILED  SavingsTest[ISavings=SavingsReentrant]"
+        , "invariant broken: SavingsTest.invariant_solvent()"
+        , "FAILED  SavingsTest[ISavings=SavingsUncheckedFee]"
+        , "property falsified: SavingsTest.property_feeMonotonic"
+        , "summary: 1 passed, 2 failed, 0 with errors (1 file)" ]
   ]
 
 -- * Trechos de código dos textos

@@ -200,7 +200,7 @@ stepTests =
       assertBool txt ("1. warp +1000 s" `isInfixOf` txt)
       p <- piggyCampaign
       let txt' = renderReport (checkWithSeed 1 defaultConfig p)
-      assertBool txt' ("ator1 → Piggy(piggy) envio de 1001 wei" `isInfixOf` txt')
+      assertBool txt' ("actor1 → Piggy(piggy) transfer of 1001 wei" `isInfixOf` txt')
   , testCase "o roteiro refaz o mundo: mesmos passos, mesmo estado" $ do
       c <- tokenSupplyCampaign
       case campaignSetup c of

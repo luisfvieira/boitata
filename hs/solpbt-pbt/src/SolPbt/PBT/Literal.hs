@@ -76,11 +76,13 @@ parseLit = runP (sc *> lit <* eof)
 
 runP :: P a -> String -> Either String a
 runP p s = case parse p "" s of
-  Left e -> Left ("valor inválido: " <> show s <> ": " <> firstLine (errorBundlePretty e))
+  Left e -> Left ("invalid value: " <> show s <> ": " <> explanation (errorBundlePretty e))
   Right x -> Right x
   where
-    firstLine t = case filter (not . null) (drop 1 (lines t)) of
-      _ : _ : msg : _ -> dropWhile (== ' ') msg
+    -- Depois da posição, o megaparsec mostra três linhas com o trecho e o
+    -- acento circunflexo; a explicação vem a seguir.
+    explanation t = case filter (not . null) (drop 1 (lines t)) of
+      _ : _ : _ : msg@(_ : _) -> intercalate "; " msg
       ls -> intercalate "; " ls
 
 lit :: P Lit
@@ -93,7 +95,7 @@ lit = choice
   ]
   where
     word = lexeme $ do
-      w <- some (satisfy (\c -> isAlphaNum c || c == '_' || c == '$')) <?> "valor"
+      w <- some (satisfy (\c -> isAlphaNum c || c == '_' || c == '$')) <?> "value"
       pure $ case w of
         "true" -> LBool True
         "false" -> LBool False
@@ -119,14 +121,14 @@ number = do
       ds <- some (satisfy (\c -> isHexDigit c || c == '_'))
       case readHex (filter (/= '_') ds) of
         [(v, "")] -> pure v
-        _ -> fail "hexadecimal inválido"
+        _ -> fail "invalid hexadecimal"
     dec = do
       ds <- (:) <$> digitChar <*> many (satisfy (\c -> isDigit c || c == '_'))
       e <- option 0 (try (char' 'e' *> L.decimal))
       pure (read (filter (/= '_') ds) * 10 ^ (e :: Integer))
     unit = choice
       [ u <$ try (string w <* notFollowedBy (satisfy isAlphaNum))
-      | (w, u) <- units ] <?> "unidade"
+      | (w, u) <- units ] <?> "unit"
     units =
       [ ("wei", 1), ("gwei", 10 ^ (9 :: Int)), ("ether", 10 ^ (18 :: Int))
       , ("seconds", 1), ("minutes", 60), ("hours", 3600), ("days", 86400), ("weeks", 604800) ]
@@ -148,15 +150,15 @@ typedLit env t l = Just <$> go t l
       (_, LName x) | isAddr ty -> address <$> nameAddr x
       (TStruct _ fs, LTuple vs) -> do
         when (length fs /= length vs) $
-          Left ("struct com " <> show (length fs) <> " campos e " <> show (length vs) <> " valores")
+          Left ("struct with " <> show (length fs) <> " fields and " <> show (length vs) <> " values")
         structV <$> sequence (zipWith go fs vs)
       (TArray et n, LList vs) -> do
         unless (toInteger (length vs) == n) $
-          Left ("array de " <> show n <> " elementos e " <> show (length vs) <> " valores")
+          Left ("array of " <> show n <> " elements and " <> show (length vs) <> " values")
         arrayV <$> traverse (go et) vs
       (TDArray et, LList vs) -> arrayV <$> traverse (go et) vs
-      (_, LDefault) -> Left "_ só vale como argumento inteiro"
-      _ -> Left ("valor " <> showLit v <> " não é do tipo " <> showTy ty)
+      (_, LDefault) -> Left "_ is only valid as a whole argument"
+      _ -> Left ("value " <> showLit v <> " is not of type " <> showTy ty)
     isAddr ty = case ty of
       TAddress -> True
       TAddrPay -> True
@@ -164,14 +166,14 @@ typedLit env t l = Just <$> go t l
       _ -> False
     nameAddr x = case actorIndex x of
       Just i | i >= 1, i <= length (litActors env) -> Right (litActors env !! (i - 1))
-      Just _ -> Left (x <> ": a campanha tem " <> show (length (litActors env)) <> " atores")
-      Nothing -> maybe (Left (x <> " não é um ator nem um contrato implantado")) Right
+      Just _ -> Left (x <> ": the campaign has " <> show (length (litActors env)) <> " actors")
+      Nothing -> maybe (Left (x <> " is neither an actor nor a deployed contract")) Right
                    (lookup x (litContracts env))
     actorIndex x = case splitAt 5 x of
       ("actor", ds@(_ : _)) | all isDigit ds -> Just (read ds :: Int)
       _ -> Nothing
     inRange ty z lo hi =
-      unless (lo <= z && z <= hi) (Left (show z <> " fora da faixa de " <> showTy ty))
+      unless (lo <= z && z <= hi) (Left (show z <> " out of the range of " <> showTy ty))
 
 showLit :: Lit -> String
 showLit = \case
@@ -204,16 +206,16 @@ showTy = \case
 parseAmount :: String -> Either String Integer
 parseAmount s = do
   z <- parseInteger s
-  if z < 0 then Left ("quantia negativa: " <> s) else Right z
+  if z < 0 then Left ("negative amount: " <> s) else Right z
 
 -- | Um inteiro, com unidade opcional.
 parseInteger :: String -> Either String Integer
 parseInteger s = parseLit s >>= \case
   LInt z -> Right z
-  _ -> Left ("não é um inteiro: " <> show s)
+  _ -> Left ("not an integer: " <> show s)
 
 -- | Um endereço (inteiro de até 160 bits).
 parseAddressLit :: String -> Either String Address
 parseAddressLit s = do
   z <- parseInteger s
-  if z < 0 || z >= 2 ^ (160 :: Int) then Left ("endereço fora da faixa: " <> s) else Right z
+  if z < 0 || z >= 2 ^ (160 :: Int) then Left ("address out of range: " <> s) else Right z

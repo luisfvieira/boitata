@@ -162,15 +162,15 @@ def run_boitata(d, seed, bins):
     code, out, secs = timed(base + ["--config", "boitata-detect.toml"], d)
     if code is None:
         return result("timeout", secs)
-    if re.search(r"^\s+FALHOU", out, re.M):
-        calls = re.search(r"após (\d+) passo", out)
+    if re.search(r"^\s+FAILED", out, re.M):
+        calls = re.search(r"after (\d+) step", out)
         lines = out.splitlines()
-        failure = next((lines[i - 1].strip() for i, l in enumerate(lines) if "contraexemplo com" in l and i > 0), "")
+        failure = next((lines[i - 1].strip() for i, l in enumerate(lines) if "counterexample with" in l and i > 0), "")
         code2, out2, _ = timed(base + ["--config", "boitata.toml"], d)
-        cx = re.search(r"contraexemplo com (\d+) passo", out2 or "")
+        cx = re.search(r"counterexample with (\d+) step", out2 or "")
         return result("fail", secs, calls.group(1) if calls else "", cx.group(1) if cx else "", failure)
     if code == 0 and re.search(r"^\s+OK\s", out, re.M):
-        m = re.search(r"(\d+) passos,", out)
+        m = re.search(r"(\d+) steps,", out)
         return result("pass", secs, m.group(1) if m else "")
     return result("error", secs, failure=last_line(out))
 

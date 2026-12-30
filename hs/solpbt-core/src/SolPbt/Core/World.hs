@@ -130,7 +130,7 @@ data TypeError
   | ElaborationFailed String [String]
     -- ^ contrato e as declarações que não se elaboram (forma concreta mal
     -- tipada: tipo comum indefinido, literal que não cabe, conversão
-    -- inválida...); @["tipos"]@ quando o problema são as declarações de tipos
+    -- inválida...); @["types"]@ quando o problema são as declarações de tipos
   | IllTypedContract String [String]
     -- ^ contrato e as declarações rejeitadas; lista vazia quando o problema
     -- são os nomes dos membros (repetidos ou iguais a um contrato)
@@ -140,16 +140,16 @@ data TypeError
   deriving (Eq, Show)
 
 renderTypeError :: TypeError -> String
-renderTypeError (DuplicateContracts cs) = "contratos com nomes repetidos: " <> unwords cs
-renderTypeError (ElaborationFailed c ds) = "contrato " <> c <> ": declarações mal tipadas "
-  <> "(elaboração): " <> unwords ds
+renderTypeError (DuplicateContracts cs) = "contracts with repeated names: " <> unwords cs
+renderTypeError (ElaborationFailed c ds) = "contract " <> c <> ": ill-typed declarations "
+  <> "(elaboration): " <> unwords ds
 renderTypeError (IllTypedContract c []) =
-  "contrato " <> c <> ": nomes de membros repetidos ou iguais ao de um contrato"
-renderTypeError (IllTypedContract c ds) = "contrato " <> c <> ": declarações mal tipadas: "
+  "contract " <> c <> ": member names repeated or equal to a contract's name"
+renderTypeError (IllTypedContract c ds) = "contract " <> c <> ": ill-typed declarations: "
   <> unwords ds
 renderTypeError (InvalidInterfaces []) =
-  "um membro de contrato tem o nome de uma interface ou de uma declaração de nível de arquivo"
-renderTypeError (InvalidInterfaces is) = "interfaces mal formadas: " <> unwords is
+  "a contract member has the name of an interface or of a file-level declaration"
+renderTypeError (InvalidInterfaces is) = "malformed interfaces: " <> unwords is
 
 -- | Cria o mundo vazio para um programa, se ele for bem tipado.
 newWorld :: Program -> Either TypeError World
@@ -181,7 +181,7 @@ newWorldFromSource sp
       _ | length (nub names) /= length names ->
             DuplicateContracts (nub [n | n <- names, length (filter (== n) names) > 1])
         | (n : _) <- [n | c@(MkSContract n _ _ _ _ _ _ _ _ False _ _) <- cs, not (tdeclsOk c)] ->
-            ElaborationFailed n ["tipos"]
+            ElaborationFailed n ["types"]
         | otherwise ->
             InvalidInterfaces [n | c@(MkSContract n _ _ _ _ _ _ _ _ True _ _) <- cs, not (ifaceOk sp c)]
   | otherwise = traverse elab (scopedContracts sp) >>= newWorld
@@ -197,11 +197,11 @@ newWorldFromSource sp
       Nothing -> Left (ElaborationFailed n bad)
       where
         bad
-          | not (constsOk c) = ["tipos"]
+          | not (constsOk c) = ["types"]
           | otherwise = case prepContract c of
-              Nothing -> ["constantes ou modificadores"]
+              Nothing -> ["constants or modifiers"]
               Just c0@(MkSContract _ _ _ vs fs k _ _ _ _ rv fb) -> case header x c0 of
-                Nothing -> ["tipos"]
+                Nothing -> ["types"]
                 Just h ->
                   [v | d@(MkSVar v _ _ _ _) <- vs0, not (constOk x c c0 h d)]
                   <> [v | d@(MkSVar v _ _ _ _) <- vs, Nothing <- [elabVar x c0 h d]]
@@ -358,11 +358,11 @@ renderOutcome (Reverted (RevertError m)) = "revert Error(" <> show m <> ")"
 renderOutcome (Reverted (RevertPanic c)) =
   "revert Panic(0x" <> showHex c "" <> ")" <> maybe "" (\d -> ": " <> d) (lookup c panics)
   where
-    panics = [(0x01, "assert falhou"), (0x11, "estouro aritmético"), (0x12, "divisão por zero")]
+    panics = [(0x01, "assertion failed"), (0x11, "arithmetic overflow"), (0x12, "division by zero")]
 renderOutcome (Reverted (RevertCustom sig ds)) =
   "revert " <> takeWhile (/= '(') sig <> "(" <> commaSep (map renderValue ds) <> ")"
-renderOutcome Invalid = "transação inválida"
-renderOutcome OutOfFuel = "fuel esgotado"
+renderOutcome Invalid = "invalid transaction"
+renderOutcome OutOfFuel = "out of fuel"
 
 commaSep :: [String] -> String
 commaSep [] = ""
@@ -388,9 +388,9 @@ execute t w = case interpTx (worldFuel w) (worldProgram w) (worldState w) t of
   Interp.OutOfFuel -> (OutOfFuel, w {lastEvents = []})
   Interp.Stuck -> throw (InterpreterStuck (describe t))
   where
-    describe (TxCall f a fn _ _ _) = "chamada " <> fn <> " de " <> show f <> " para " <> show a
-    describe (TxDeploy f a c _ _ _) = "implantação de " <> c <> " por " <> show f <> " em " <> show a
-    describe (TxSend f a _ _) = "envio de ether de " <> show f <> " para " <> show a
+    describe (TxCall f a fn _ _ _) = "call " <> fn <> " from " <> show f <> " to " <> show a
+    describe (TxDeploy f a c _ _ _) = "deployment of " <> c <> " by " <> show f <> " at " <> show a
+    describe (TxSend f a _ _) = "ether transfer from " <> show f <> " to " <> show a
 
 toOutcome :: Tx_result -> Outcome
 toOutcome (TxSuccess vs _) = Success vs
@@ -541,7 +541,7 @@ etherBalance addr w = balanceOf (worldState w) addr
 -- @coq/TypeSafety.v@), desde que o saldo caiba em @uint256@.
 deal :: Address -> Integer -> World -> World
 deal addr n w
-  | n < 0 || n >= 2 ^ (256 :: Int) = error ("deal: saldo fora de uint256: " <> show n)
+  | n < 0 || n >= 2 ^ (256 :: Int) = error ("deal: balance out of uint256 range: " <> show n)
   | otherwise = w {worldState = setBalance (worldState w) addr n}
 
 -- * Interface externa

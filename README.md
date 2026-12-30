@@ -34,15 +34,13 @@ contract SavingsTest {
 }
 ```
 
-The command line currently reports in Portuguese ("FALHOU" means "FAILED"):
-
 ```text
 $ boitata test Savings.sol
-  OK      SavingsTest[ISavings=Savings]  (2000 sequências, 23378 passos, 32% sem sucesso)
-  FALHOU  SavingsTest[ISavings=SavingsReentrant]
-          invariante quebrado: SavingsTest.invariant_solvent()
-          contraexemplo com 5 passos (...):
-            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
+  OK      SavingsTest[ISavings=Savings]  (2000 sequences, 23378 steps, 31% unsuccessful)
+  FAILED  SavingsTest[ISavings=SavingsReentrant]
+          invariant broken: SavingsTest.invariant_solvent()
+          counterexample with 5 steps (...):
+            1. actor1 → BoitataAttacker(boitataAttacker).arm_withdraw()  ⇒ ok
             ...
 ```
 

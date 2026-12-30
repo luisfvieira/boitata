@@ -15,13 +15,13 @@ interface BoitataVm {
     function getRecordedLogs() external returns (Log[] memory);
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 68): propriedade falsa: Average.property_averageBetween.
+/// Counterexample found by Boitatá (seed 1, sequence 68): property falsified: Average.property_averageBetween.
 contract AverageCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant avg = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -33,28 +33,28 @@ contract AverageCounterexample {
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
         // Average()
-        _deploy(ator1, avg, type(Average).creationCode, 0);
+        _deploy(actor1, avg, type(Average).creationCode, 0);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → Average(avg).property_averageBetween(1, 1)  ⇒ ok (false)
+        // 1. actor1 → Average(avg).property_averageBetween(1, 1)  ⇒ ok (false)
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = avg.call(abi.encodeCall(Average.property_averageBetween, (1, 1)));
         _check(1, ok, ret, true, hex"0000000000000000000000000000000000000000000000000000000000000000");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
-        require(!ok || abi.decode(ret, (bool)), "boitata: propriedade falsa: Average.property_averageBetween");
+        require(!ok || abi.decode(ret, (bool)), "boitata: property falsified: Average.property_averageBetween");
     }
 
     function _deploy(address from, address where, bytes memory init, uint256 value) private {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 

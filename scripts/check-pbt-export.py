@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PBT = ROOT / "tests/pbt"
-BAD = ("BoitataStepDiffers", "BoitataLog", "falha na implanta", "chamada do preparo", "envio do preparo",
+BAD = ("BoitataStepDiffers", "BoitataLog", "deployment failed", "setup call failed", "setup transfer failed",
        "setUp() failed")
 
 

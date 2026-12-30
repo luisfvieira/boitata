@@ -1,118 +1,118 @@
-boitata 0.3.0.0 · semente 10 · 10000 sequências de até 30 passos por campanha
+boitata 0.3.0.0 · seed 10 · 10000 sequences of up to 30 steps per campaign
 
 BlackJack.sol
-  OK      BlackJackTest[IBlackJack=BlackJack]  (10000 sequências, 116193 passos, 42% sem sucesso)
-  FALHOU  BlackJackTest[IBlackJack=BlackJackBlockRandom]
-          implantado: blackJackBlockRandom = BlackJackBlockRandom()
-          implantado: gambler = Gambler(g = blackJackBlockRandom)
-          implantado: blackJackTest = BlackJackTest(g = blackJackBlockRandom, p = gambler)
-          invariante quebrado: BlackJackTest.invariant_unpredictableDeck()
-          contraexemplo com 1 passo (semente 10, sequência 298 após 298 passos, reduzida de 1 passo):
-            1. ator1 → BlackJackTest(blackJackTest).round{value: 6}(0, 0, 16, false)  ⇒ ok
-  FALHOU  BlackJackTest[IBlackJack=BlackJackReentrant]
-          implantado: blackJackReentrant = BlackJackReentrant()
-          implantado: gambler = Gambler(g = blackJackReentrant)
-          implantado: blackJackTest = BlackJackTest(g = blackJackReentrant, p = gambler)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 2 passos (semente 10, sequência 4497 após 31468 passos, reduzida de 21 passos):
-            1. ator1 → BlackJackTest(blackJackTest).round{value: 3}(2, 7, 33, true)  ⇒ ok
-            2. ator1 → BoitataAttacker(boitataAttacker).call_Gambler_cashOut(false)  ⇒ revert Panic(0x1): assert falhou
-  FALHOU  BlackJackTest[IBlackJack=BlackJackUnchecked]
-          implantado: blackJackUnchecked = BlackJackUnchecked()
-          implantado: gambler = Gambler(g = blackJackUnchecked)
-          implantado: blackJackTest = BlackJackTest(g = blackJackUnchecked, p = gambler)
-          invariante quebrado: BlackJackTest.invariant_covered()
-          contraexemplo com 1 passo (semente 10, sequência 1141 após 2377 passos, reduzida de 3 passos):
-            1. ator1 → BlackJackTest(blackJackTest).round{value: 9}(0, 0, 44, false)  ⇒ ok
-  FALHOU  BlackJackTest[IBlackJack=BlackJackNoAccessControl]
-          implantado: blackJackNoAccessControl = BlackJackNoAccessControl()
-          implantado: gambler = Gambler(g = blackJackNoAccessControl)
-          implantado: blackJackTest = BlackJackTest(g = blackJackNoAccessControl, p = gambler)
-          invariante quebrado: BlackJackTest.invariant_onlyPlayerDraws()
-          contraexemplo com 2 passos (semente 10, sequência 4411 após 30367 passos, reduzida de 21 passos):
-            1. ator1 → BlackJackTest(blackJackTest).round{value: 3}(0, 0, 33, true)  ⇒ ok
-            2. ator1 → BlackJackNoAccessControl(blackJackNoAccessControl).hit(0)  ⇒ ok
+  OK      BlackJackTest[IBlackJack=BlackJack]  (10000 sequences, 116193 steps, 42% unsuccessful)
+  FAILED  BlackJackTest[IBlackJack=BlackJackBlockRandom]
+          deployed: blackJackBlockRandom = BlackJackBlockRandom()
+          deployed: gambler = Gambler(g = blackJackBlockRandom)
+          deployed: blackJackTest = BlackJackTest(g = blackJackBlockRandom, p = gambler)
+          invariant broken: BlackJackTest.invariant_unpredictableDeck()
+          counterexample with 1 step (seed 10, sequence 298 after 298 steps, shrunk from 1 step):
+            1. actor1 → BlackJackTest(blackJackTest).round{value: 6}(0, 0, 16, false)  ⇒ ok
+  FAILED  BlackJackTest[IBlackJack=BlackJackReentrant]
+          deployed: blackJackReentrant = BlackJackReentrant()
+          deployed: gambler = Gambler(g = blackJackReentrant)
+          deployed: blackJackTest = BlackJackTest(g = blackJackReentrant, p = gambler)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 2 steps (seed 10, sequence 4497 after 31468 steps, shrunk from 21 steps):
+            1. actor1 → BlackJackTest(blackJackTest).round{value: 3}(2, 7, 33, true)  ⇒ ok
+            2. actor1 → BoitataAttacker(boitataAttacker).call_Gambler_cashOut(false)  ⇒ revert Panic(0x1): assertion failed
+  FAILED  BlackJackTest[IBlackJack=BlackJackUnchecked]
+          deployed: blackJackUnchecked = BlackJackUnchecked()
+          deployed: gambler = Gambler(g = blackJackUnchecked)
+          deployed: blackJackTest = BlackJackTest(g = blackJackUnchecked, p = gambler)
+          invariant broken: BlackJackTest.invariant_covered()
+          counterexample with 1 step (seed 10, sequence 1141 after 2377 steps, shrunk from 3 steps):
+            1. actor1 → BlackJackTest(blackJackTest).round{value: 9}(0, 0, 44, false)  ⇒ ok
+  FAILED  BlackJackTest[IBlackJack=BlackJackNoAccessControl]
+          deployed: blackJackNoAccessControl = BlackJackNoAccessControl()
+          deployed: gambler = Gambler(g = blackJackNoAccessControl)
+          deployed: blackJackTest = BlackJackTest(g = blackJackNoAccessControl, p = gambler)
+          invariant broken: BlackJackTest.invariant_onlyPlayerDraws()
+          counterexample with 2 steps (seed 10, sequence 4411 after 30367 steps, shrunk from 21 steps):
+            1. actor1 → BlackJackTest(blackJackTest).round{value: 3}(0, 0, 33, true)  ⇒ ok
+            2. actor1 → BlackJackNoAccessControl(blackJackNoAccessControl).hit(0)  ⇒ ok
 
 ERC20.sol
-  OK      TokenTest[IERC20=Token]  (10000 sequências, 116193 passos, 39% sem sucesso)
-  FALHOU  TokenTest[IERC20=TokenSelfTransfer]
-          implantado: tokenSelfTransfer = TokenSelfTransfer(initialSupply = 1000000)
-          implantado: tokenTest = TokenTest(t = tokenSelfTransfer)
-          invariante quebrado: TokenTest.invariant_supply()
-          contraexemplo com 1 passo (semente 10, sequência 186 após 186 passos, reduzida de 1 passo):
-            1. ator1 → TokenSelfTransfer(tokenSelfTransfer).transfer(ator1, 1)  ⇒ ok (true)
-  FALHOU  TokenTest[IERC20=TokenUnchecked]
-          implantado: tokenUnchecked = TokenUnchecked(initialSupply = 1000000)
-          implantado: tokenTest = TokenTest(t = tokenUnchecked)
-          invariante quebrado: TokenTest.invariant_supply()
-          contraexemplo com 2 passos (semente 10, sequência 3467 após 19156 passos, reduzida de 12 passos):
-            1. ator2 → TokenUnchecked(tokenUnchecked).approve(boitataAttacker, 1)  ⇒ ok (true)
-            2. ator1 → BoitataAttacker(boitataAttacker).call_transferFrom(ator2, ator1, 1)  ⇒ ok
-  FALHOU  TokenTest[IERC20=TokenInfiniteAllowance]
-          implantado: tokenInfiniteAllowance = TokenInfiniteAllowance(initialSupply = 1000000)
-          implantado: tokenTest = TokenTest(t = tokenInfiniteAllowance)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 2 passos (semente 10, sequência 4286 após 28838 passos, reduzida de 12 passos):
-            1. ator1 → TokenInfiniteAllowance(tokenInfiniteAllowance).approve(tokenTest, 1)  ⇒ ok (true)
-            2. ator1 → TokenTest(tokenTest).spendAllowance(ator1, ator1, 1)  ⇒ revert Panic(0x1): assert falhou
-  FALHOU  TokenTest[IERC20=TokenOpenBurn]
-          implantado: tokenOpenBurn = TokenOpenBurn(initialSupply = 1000000)
-          implantado: tokenTest = TokenTest(t = tokenOpenBurn)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 1 passo (semente 10, sequência 170 após 170 passos, reduzida de 1 passo):
-            1. ator1 → TokenTest(tokenTest).burnWithoutAllowance(ator1, 1)  ⇒ revert Panic(0x1): assert falhou
+  OK      TokenTest[IERC20=Token]  (10000 sequences, 116193 steps, 39% unsuccessful)
+  FAILED  TokenTest[IERC20=TokenSelfTransfer]
+          deployed: tokenSelfTransfer = TokenSelfTransfer(initialSupply = 1000000)
+          deployed: tokenTest = TokenTest(t = tokenSelfTransfer)
+          invariant broken: TokenTest.invariant_supply()
+          counterexample with 1 step (seed 10, sequence 186 after 186 steps, shrunk from 1 step):
+            1. actor1 → TokenSelfTransfer(tokenSelfTransfer).transfer(actor1, 1)  ⇒ ok (true)
+  FAILED  TokenTest[IERC20=TokenUnchecked]
+          deployed: tokenUnchecked = TokenUnchecked(initialSupply = 1000000)
+          deployed: tokenTest = TokenTest(t = tokenUnchecked)
+          invariant broken: TokenTest.invariant_supply()
+          counterexample with 2 steps (seed 10, sequence 3467 after 19156 steps, shrunk from 12 steps):
+            1. actor2 → TokenUnchecked(tokenUnchecked).approve(boitataAttacker, 1)  ⇒ ok (true)
+            2. actor1 → BoitataAttacker(boitataAttacker).call_transferFrom(actor2, actor1, 1)  ⇒ ok
+  FAILED  TokenTest[IERC20=TokenInfiniteAllowance]
+          deployed: tokenInfiniteAllowance = TokenInfiniteAllowance(initialSupply = 1000000)
+          deployed: tokenTest = TokenTest(t = tokenInfiniteAllowance)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 2 steps (seed 10, sequence 4286 after 28838 steps, shrunk from 12 steps):
+            1. actor1 → TokenInfiniteAllowance(tokenInfiniteAllowance).approve(tokenTest, 1)  ⇒ ok (true)
+            2. actor1 → TokenTest(tokenTest).spendAllowance(actor1, actor1, 1)  ⇒ revert Panic(0x1): assertion failed
+  FAILED  TokenTest[IERC20=TokenOpenBurn]
+          deployed: tokenOpenBurn = TokenOpenBurn(initialSupply = 1000000)
+          deployed: tokenTest = TokenTest(t = tokenOpenBurn)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 1 step (seed 10, sequence 170 after 170 steps, shrunk from 1 step):
+            1. actor1 → TokenTest(tokenTest).burnWithoutAllowance(actor1, 1)  ⇒ revert Panic(0x1): assertion failed
 
 Bank.sol
-  OK      BankTest[IBank=Bank]  (10000 sequências, 116193 passos, 23% sem sucesso)
-  FALHOU  BankTest[IBank=BankReentrant]
-          implantado: bankReentrant = BankReentrant()
-          implantado: bankTest = BankTest(b = bankReentrant)
-          invariante quebrado: BankTest.invariant_solvent()
-          contraexemplo com 3 passos (semente 10, sequência 1107 após 2267 passos, reduzida de 4 passos):
-            1. ator1 → BoitataAttacker(boitataAttacker).arm_withdraw(1)  ⇒ ok
-            2. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
-            3. ator1 → BoitataAttacker(boitataAttacker).call_withdraw(0)  ⇒ ok
-  FALHOU  BankTest[IBank=BankUnchecked]
-          implantado: bankUnchecked = BankUnchecked()
-          implantado: bankTest = BankTest(b = bankUnchecked)
-          invariante quebrado: BankTest.invariant_solvent()
-          contraexemplo com 2 passos (semente 10, sequência 390 após 423 passos, reduzida de 2 passos):
-            1. ator1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
-            2. ator1 → BankUnchecked(bankUnchecked).withdraw(1)  ⇒ ok
-  FALHOU  BankTest[IBank=BankOpenFees]
-          implantado: bankOpenFees = BankOpenFees()
-          implantado: bankTest = BankTest(b = bankOpenFees)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 1 passo (semente 10, sequência 21 após 21 passos, reduzida de 1 passo):
-            1. ator1 → BankTest(bankTest).strangerCollects()  ⇒ revert Panic(0x1): assert falhou
+  OK      BankTest[IBank=Bank]  (10000 sequences, 116193 steps, 23% unsuccessful)
+  FAILED  BankTest[IBank=BankReentrant]
+          deployed: bankReentrant = BankReentrant()
+          deployed: bankTest = BankTest(b = bankReentrant)
+          invariant broken: BankTest.invariant_solvent()
+          counterexample with 3 steps (seed 10, sequence 1107 after 2267 steps, shrunk from 4 steps):
+            1. actor1 → BoitataAttacker(boitataAttacker).arm_withdraw(1)  ⇒ ok
+            2. actor1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
+            3. actor1 → BoitataAttacker(boitataAttacker).call_withdraw(0)  ⇒ ok
+  FAILED  BankTest[IBank=BankUnchecked]
+          deployed: bankUnchecked = BankUnchecked()
+          deployed: bankTest = BankTest(b = bankUnchecked)
+          invariant broken: BankTest.invariant_solvent()
+          counterexample with 2 steps (seed 10, sequence 390 after 423 steps, shrunk from 2 steps):
+            1. actor1 → BoitataAttacker(boitataAttacker).call_deposit{value: 1}()  ⇒ ok
+            2. actor1 → BankUnchecked(bankUnchecked).withdraw(1)  ⇒ ok
+  FAILED  BankTest[IBank=BankOpenFees]
+          deployed: bankOpenFees = BankOpenFees()
+          deployed: bankTest = BankTest(b = bankOpenFees)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 1 step (seed 10, sequence 21 after 21 steps, shrunk from 1 step):
+            1. actor1 → BankTest(bankTest).strangerCollects()  ⇒ revert Panic(0x1): assertion failed
 
 ERC4626.sol
-  OK      VaultTest[IERC4626=Vault]  (10000 sequências, 116193 passos, 31% sem sucesso)
-  FALHOU  VaultTest[IERC4626=VaultWithdrawRoundsDown]
-          implantado: asset = Asset()
-          implantado: vaultWithdrawRoundsDown = VaultWithdrawRoundsDown(a = asset)
-          implantado: depositor = Depositor(v = vaultWithdrawRoundsDown, a = asset)
-          implantado: vaultTest = VaultTest(v = vaultWithdrawRoundsDown, a = asset, d = depositor)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 2 passos (semente 10, sequência 859 após 1443 passos, reduzida de 2 passos):
-            1. ator1 → VaultTest(vaultTest).inflation(0, 1, 0)  ⇒ ok
-            2. ator1 → VaultTest(vaultTest).withdrawBurns(1)  ⇒ revert Panic(0x1): assert falhou
-  FALHOU  VaultTest[IERC4626=VaultNoOffset]
-          implantado: asset = Asset()
-          implantado: vaultNoOffset = VaultNoOffset(a = asset)
-          implantado: depositor = Depositor(v = vaultNoOffset, a = asset)
-          implantado: vaultTest = VaultTest(v = vaultNoOffset, a = asset, d = depositor)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 1 passo (semente 10, sequência 431 após 485 passos, reduzida de 2 passos):
-            1. ator1 → VaultTest(vaultTest).inflation(1, 1, 1)  ⇒ revert Panic(0x1): assert falhou
-  FALHOU  VaultTest[IERC4626=VaultOpenRedeem]
-          implantado: asset = Asset()
-          implantado: vaultOpenRedeem = VaultOpenRedeem(a = asset)
-          implantado: depositor = Depositor(v = vaultOpenRedeem, a = asset)
-          implantado: vaultTest = VaultTest(v = vaultOpenRedeem, a = asset, d = depositor)
-          chamada terminou em revert Panic(0x1): assert falhou
-          contraexemplo com 2 passos (semente 10, sequência 5063 após 39576 passos, reduzida de 29 passos):
-            1. ator1 → BoitataAttacker(boitataAttacker).call_Depositor_deposit(1)  ⇒ ok
-            2. ator1 → VaultTest(vaultTest).redeemWithoutAllowance(depositor, 1)  ⇒ revert Panic(0x1): assert falhou
+  OK      VaultTest[IERC4626=Vault]  (10000 sequences, 116193 steps, 31% unsuccessful)
+  FAILED  VaultTest[IERC4626=VaultWithdrawRoundsDown]
+          deployed: asset = Asset()
+          deployed: vaultWithdrawRoundsDown = VaultWithdrawRoundsDown(a = asset)
+          deployed: depositor = Depositor(v = vaultWithdrawRoundsDown, a = asset)
+          deployed: vaultTest = VaultTest(v = vaultWithdrawRoundsDown, a = asset, d = depositor)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 2 steps (seed 10, sequence 859 after 1443 steps, shrunk from 2 steps):
+            1. actor1 → VaultTest(vaultTest).inflation(0, 1, 0)  ⇒ ok
+            2. actor1 → VaultTest(vaultTest).withdrawBurns(1)  ⇒ revert Panic(0x1): assertion failed
+  FAILED  VaultTest[IERC4626=VaultNoOffset]
+          deployed: asset = Asset()
+          deployed: vaultNoOffset = VaultNoOffset(a = asset)
+          deployed: depositor = Depositor(v = vaultNoOffset, a = asset)
+          deployed: vaultTest = VaultTest(v = vaultNoOffset, a = asset, d = depositor)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 1 step (seed 10, sequence 431 after 485 steps, shrunk from 2 steps):
+            1. actor1 → VaultTest(vaultTest).inflation(1, 1, 1)  ⇒ revert Panic(0x1): assertion failed
+  FAILED  VaultTest[IERC4626=VaultOpenRedeem]
+          deployed: asset = Asset()
+          deployed: vaultOpenRedeem = VaultOpenRedeem(a = asset)
+          deployed: depositor = Depositor(v = vaultOpenRedeem, a = asset)
+          deployed: vaultTest = VaultTest(v = vaultOpenRedeem, a = asset, d = depositor)
+          call ended in revert Panic(0x1): assertion failed
+          counterexample with 2 steps (seed 10, sequence 5063 after 39576 steps, shrunk from 29 steps):
+            1. actor1 → BoitataAttacker(boitataAttacker).call_Depositor_deposit(1)  ⇒ ok
+            2. actor1 → VaultTest(vaultTest).redeemWithoutAllowance(depositor, 1)  ⇒ revert Panic(0x1): assertion failed
 
-resumo: 4 passaram, 14 falharam, 0 com erro (4 arquivos)
+summary: 4 passed, 14 failed, 0 with errors (4 files)

@@ -100,7 +100,7 @@ readProgram path = do
   either (fail . T.unpack . renderDiagnostic path) pure (parseProgram path src)
 
 -- | Um token M1 (de "SolPbt.Core.Examples") implantado com 100 tokens, com o
--- invariante Haskell "soma de balanceOf = totalSupply" e a forma Solidity
+-- invariante Haskell "sum of balanceOf = totalSupply" e a forma Solidity
 -- dele no mundo final (as chaves já escritas de @balanceOf@).
 tokenCampaignS :: Scontract -> IO Campaign
 tokenCampaignS src = do
@@ -117,7 +117,7 @@ tokenCampaignS src = do
             bal k = name <> "(token).balanceOf(" <> solAddress k <> ")"
         in (if null keys then "0" else foldr1 (\x y -> x <> " + " <> y) (map bal keys))
              <> " == " <> name <> "(token).totalSupply()"
-  pure (fromSetup s [tok] defaultActors [invariantWithSolidity "soma de balanceOf = totalSupply" holds sol])
+  pure (fromSetup s [tok] defaultActors [invariantWithSolidity "sum of balanceOf = totalSupply" holds sol])
 
 -- | @step()@ incrementa um contador e afirma que ele fica abaixo de 3;
 -- @reset()@ e @noise(uint256)@ são distrações.
@@ -176,7 +176,7 @@ batchCampaignS = do
             bal k = "uint256(Batch(batch).balanceOf(" <> solAddress k <> "))"
         in (if null keys then "0" else foldr1 (\x y -> x <> " + " <> y) (map bal keys))
              <> " == Batch(batch).paid()"
-  pure (fromSetup s [a] defaultActors [invariantWithSolidity "soma de balanceOf = paid" holds sol])
+  pure (fromSetup s [a] defaultActors [invariantWithSolidity "sum of balanceOf = paid" holds sol])
 
 -- | O Crowdfund com um bug: @contribute@ devolve sem registrar uma
 -- contribuição abaixo do mínimo, em vez de reverter, e o contrato fica com
@@ -200,7 +200,7 @@ crowdfundCampaignS src = do
     nameAddress a "fund"
     pure a
   let num f v = case query a1 a f [] v of Success [DVal (VInt z)] -> Just z; _ -> Nothing
-      held = invariantWithSolidity "saldo = seed + raised"
+      held = invariantWithSolidity "balance = seed + raised"
         (\v -> Just (etherBalance a v) == ((+) <$> num "seed" v <*> num "raised" v))
         (const "fund.balance == Crowdfund(fund).seed() + Crowdfund(fund).raised()")
   pure (fromSetup s [a] defaultActors [held])

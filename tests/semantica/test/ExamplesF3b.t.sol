@@ -818,7 +818,7 @@ contract ExamplesF3bVaultTest is Base {
     }
 
     /// O contraexemplo do motor PBT: um depósito de 1 wei e attack{value: 1} quebram
-    /// "soma dos saldos = totalDeposits" na variante com a ordem trocada.
+    /// "sum of balances = totalDeposits" na variante com a ordem trocada.
     function test_vaultReentrantCounterexample() public {
         VaultReentrant r = new VaultReentrant();
         Attacker a = new Attacker(Vault(address(r)));

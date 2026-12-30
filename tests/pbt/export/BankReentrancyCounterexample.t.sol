@@ -65,15 +65,15 @@ contract BoitataAttacker {
     }
 }
 
-/// Contraexemplo encontrado pelo Boitatá (semente 1, sequência 102): invariante quebrado: BankSolvencyTest.invariant_solvent().
+/// Counterexample found by Boitatá (seed 1, sequence 102): invariant broken: BankSolvencyTest.invariant_solvent().
 contract BankReentrancyCounterexample {
     BoitataVm private constant vm = BoitataVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant solvencyTest = address(uint160(0xc0000002));
     address private constant attacker = address(uint160(0xc0000001));
     address private constant bank = address(uint160(0xc0000000));
-    address private constant ator1 = address(uint160(0x10000));
-    address private constant ator2 = address(uint160(0x20000));
-    address private constant ator3 = address(uint160(0x30000));
+    address private constant actor1 = address(uint160(0x10000));
+    address private constant actor2 = address(uint160(0x20000));
+    address private constant actor3 = address(uint160(0x30000));
 
     error BoitataStepDiffers(uint256 step, bool ok, bytes ret);
     error BoitataLogCountDiffers(uint256 step, uint256 count);
@@ -84,56 +84,56 @@ contract BankReentrancyCounterexample {
         vm.warp(1);
         vm.roll(1);
         vm.prevrandao(bytes32(uint256(0)));
-        vm.deal(ator1, 1000000);
-        vm.deal(ator2, 1000000);
-        vm.deal(ator3, 1000000);
+        vm.deal(actor1, 1000000);
+        vm.deal(actor2, 1000000);
+        vm.deal(actor3, 1000000);
         // VulnerableBank()
-        _deploy(ator1, bank, type(VulnerableBank).creationCode, 0);
+        _deploy(actor1, bank, type(VulnerableBank).creationCode, 0);
         // BoitataAttacker(bank)
-        _deploy(ator1, attacker, bytes.concat(type(BoitataAttacker).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
+        _deploy(actor1, attacker, bytes.concat(type(BoitataAttacker).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
         // BankSolvencyTest(bank)
-        _deploy(ator1, solvencyTest, bytes.concat(type(BankSolvencyTest).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
+        _deploy(actor1, solvencyTest, bytes.concat(type(BankSolvencyTest).creationCode, hex"00000000000000000000000000000000000000000000000000000000c0000000"), 0);
     }
 
     function test_counterexample() public {
         bool ok;
         bytes memory ret;
         BoitataVm.Log[] memory logs;
-        // 1. ator1 → VulnerableBank(bank).deposit{value: 1}()  ⇒ ok
+        // 1. actor1 → VulnerableBank(bank).deposit{value: 1}()  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = bank.call{value: 1}(abi.encodeCall(VulnerableBank.deposit, ()));
         _check(1, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(1, logs, 0);
-        // 2. ator1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
+        // 2. actor1 → BoitataAttacker(attacker).call_deposit{value: 1}()  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = attacker.call{value: 1}(abi.encodeCall(BoitataAttacker.call_deposit, ()));
         _check(2, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(2, logs, 0);
-        // 3. ator1 → BoitataAttacker(attacker).arm_withdraw()  ⇒ ok
+        // 3. actor1 → BoitataAttacker(attacker).arm_withdraw()  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = attacker.call(abi.encodeCall(BoitataAttacker.arm_withdraw, ()));
         _check(3, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(3, logs, 0);
-        // 4. ator1 → BoitataAttacker(attacker).call_withdraw()  ⇒ ok
+        // 4. actor1 → BoitataAttacker(attacker).call_withdraw()  ⇒ ok
         vm.recordLogs();
-        vm.prank(ator1);
+        vm.prank(actor1);
         (ok, ret) = attacker.call(abi.encodeCall(BoitataAttacker.call_withdraw, ()));
         _check(4, ok, ret, true, "");
         logs = vm.getRecordedLogs();
         _logCount(4, logs, 0);
         (ok, ret) = address(this).call(abi.encodeCall(this.boitataCheck, ()));
-        require(ok && abi.decode(ret, (bool)), "boitata: invariante quebrado: BankSolvencyTest.invariant_solvent()");
+        require(ok && abi.decode(ret, (bool)), "boitata: invariant broken: BankSolvencyTest.invariant_solvent()");
     }
 
-    /// A propriedade violada no fim do contraexemplo (um revert também a viola).
+    /// The property violated at the end of the counterexample (a revert also violates it).
     function boitataCheck() external returns (bool) {
-        vm.prank(ator1);
+        vm.prank(actor1);
         return BankSolvencyTest(payable(solvencyTest)).invariant_solvent();
     }
 
@@ -141,7 +141,7 @@ contract BankReentrancyCounterexample {
         vm.etch(where, init);
         vm.prank(from);
         (bool ok, bytes memory runtime) = where.call{value: value}("");
-        require(ok, "boitata: falha na implanta\u00e7\u00e3o");
+        require(ok, "boitata: deployment failed");
         vm.etch(where, runtime);
     }
 
